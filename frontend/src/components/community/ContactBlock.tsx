@@ -14,6 +14,7 @@ import { copyText } from '@/lib/job-share';
 import { cn } from '@/lib/utils';
 import { useCommunityUi } from './CommunityUi';
 import type { Contact } from './use-contact';
+import { isOwnSiteLink, postLinkProps } from '@/lib/community/own-links';
 
 /**
  * How to reach the recruiter (docs/community-feed/PLAN.md 5.7): one tap
@@ -52,8 +53,11 @@ function Detail({
   const id = useId();
   const { inert } = useCommunityUi();
   return (
-    <li className="flex min-w-0 items-center gap-1 rounded-lg border border-slate-300 bg-white p-1">
-      <div className="min-w-0 flex-1">
+    <li className="min-w-0 rounded-lg border border-slate-300 bg-white p-1">
+      {/* The two buttons side by side and equally tall, the number under them
+          in line with the button's word (4 Dec 2026). The copy button was
+          centred on both rows, beside neither the button nor the number */}
+      <div className="flex gap-1">
         <button
           type="button"
           onClick={() => {
@@ -63,29 +67,29 @@ function Detail({
           }}
           aria-disabled={inert || undefined}
           aria-describedby={id}
-          className="focus-visible:ring-primary/50 flex min-h-11 w-full items-center gap-2 rounded-md bg-blue-50 px-3 text-sm font-semibold text-blue-950 transition-colors hover:bg-blue-100 focus-visible:ring-2 focus-visible:outline-none"
+          className="focus-visible:ring-primary/50 flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-md bg-blue-50 px-3 text-sm font-semibold text-blue-950 transition-colors hover:bg-blue-100 focus-visible:ring-2 focus-visible:outline-none"
         >
           {icon}
           {action}
         </button>
-        <p
-          id={id}
-          className="px-3 py-1.5 text-sm leading-tight [overflow-wrap:anywhere] text-[var(--text)]"
-        >
-          {shown}
-        </p>
+        <Tooltip content="Copy" className="shrink-0">
+          <button
+            type="button"
+            onClick={() => void copy(value)}
+            aria-label="Copy"
+            aria-describedby={id}
+            className="focus-visible:ring-primary/50 flex h-11 w-11 items-center justify-center rounded-md bg-slate-100 text-[var(--text-secondary)] transition-colors hover:bg-slate-200 hover:text-[var(--text)] focus-visible:ring-2 focus-visible:outline-none"
+          >
+            <Copy className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </Tooltip>
       </div>
-      <Tooltip content="Copy" className="shrink-0">
-        <button
-          type="button"
-          onClick={() => void copy(value)}
-          aria-label="Copy"
-          aria-describedby={id}
-          className="focus-visible:ring-primary/50 flex h-11 w-11 items-center justify-center rounded-md text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)] hover:text-[var(--text)] focus-visible:ring-2 focus-visible:outline-none"
-        >
-          <Copy className="h-4 w-4" aria-hidden="true" />
-        </button>
-      </Tooltip>
+      <p
+        id={id}
+        className="pt-1.5 pr-3 pb-1 pl-10 text-sm leading-tight [overflow-wrap:anywhere] text-[var(--text)]"
+      >
+        {shown}
+      </p>
     </li>
   );
 }
@@ -216,17 +220,13 @@ export function SiteButton({
       </button>
     );
   }
+  // Our own pages open here and pass their weight; others: a new tab, nofollow ugc
+  const own = isOwnSiteLink(url);
   return (
-    <a
-      href={url}
-      target="_blank"
-      rel="nofollow ugc noopener noreferrer"
-      onClick={onOpen}
-      className={look}
-    >
+    <a href={url} {...postLinkProps(url)} onClick={onOpen} className={look}>
       {words}
       <ExternalLink className="h-4 w-4 shrink-0" aria-hidden="true" />
-      <span className="sr-only">(opens in a new tab)</span>
+      {!own && <span className="sr-only">(opens in a new tab)</span>}
     </a>
   );
 }

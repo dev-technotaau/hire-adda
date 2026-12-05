@@ -119,7 +119,7 @@ export function HeaderCheckbox({
   }, [indeterminate, checked]);
   return (
     <Tooltip content={title} inline>
-      <label className="inline-flex cursor-pointer items-center">
+      <label className="relative inline-flex cursor-pointer items-center">
         <input
           ref={ref}
           type="checkbox"
@@ -155,7 +155,7 @@ export function RowCheckbox({
   onClick?: (e: React.MouseEvent) => void;
 }) {
   return (
-    <label className="inline-flex cursor-pointer items-center" onClick={onClick}>
+    <label className="relative inline-flex cursor-pointer items-center" onClick={onClick}>
       <input
         type="checkbox"
         checked={checked}

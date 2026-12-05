@@ -53,7 +53,8 @@ export default function ValueBanner() {
                   Find jobs
                 </Button>
               </Link>
-              <Link href="/auth/register/employer">
+              {/* The plans' job posting section, a public page (5 Dec 2026) */}
+              <Link href="/pricing/employer#employer_job_post">
                 <Button
                   variant="highlight"
                   size="lg"

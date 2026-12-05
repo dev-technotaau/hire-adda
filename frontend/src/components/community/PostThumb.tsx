@@ -3,6 +3,7 @@
 import { Images, Play } from 'lucide-react';
 import { srcSetOf } from '@/lib/community/media';
 import type { CommunityPost, PostMedia } from '@/lib/community/types';
+import { communityThumbAlt } from '@/lib/image-alt';
 import { cn } from '@/lib/utils';
 import { Backdrop } from './media/MediaItem';
 
@@ -37,7 +38,7 @@ export default function PostThumb({
           src={picture.url}
           srcSet={srcSetOf(picture.sizes)}
           sizes={sizes}
-          alt={first?.alt ?? ''}
+          alt={communityThumbAlt(first)}
           loading={eager ? 'eager' : 'lazy'}
           decoding="async"
           draggable={false}

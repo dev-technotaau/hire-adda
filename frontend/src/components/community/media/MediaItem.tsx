@@ -12,6 +12,7 @@ import {
   srcSetOf,
 } from '@/lib/community/media';
 import type { PostMedia } from '@/lib/community/types';
+import { communityPhotoAlt, communityVideoAlt } from '@/lib/image-alt';
 
 /**
  * One item in a post's slider or viewer (docs/community-feed/PLAN.md 5.5):
@@ -63,6 +64,8 @@ interface ItemProps {
   media: PostMedia;
   index: number;
   count: number;
+  /** The post's heading, for a photo or video picture staff gave no words (lib/image-alt.ts) */
+  heading?: string;
   /** How wide it's drawn, for the browser to choose a copy */
   sizes: string;
   /** Load it straight away: it's at the top of the page */
@@ -73,7 +76,7 @@ interface ItemProps {
   onOpen?: () => void;
 }
 
-function Photo({ media, index, count, sizes, eager, onOpen }: ItemProps) {
+function Photo({ media, index, count, heading, sizes, eager, onOpen }: ItemProps) {
   const [tries, setTries] = useState(0);
   const [failed, setFailed] = useState(false);
   if (failed) {
@@ -93,7 +96,7 @@ function Photo({ media, index, count, sizes, eager, onOpen }: ItemProps) {
       src={again(media.url, tries)}
       srcSet={tries === 0 ? srcSetOf(media.sizes) : undefined}
       sizes={sizes}
-      alt={media.alt}
+      alt={communityPhotoAlt(media, { about: heading, index, count })}
       width={media.width ?? undefined}
       height={media.height ?? undefined}
       loading={eager ? 'eager' : 'lazy'}
@@ -124,7 +127,7 @@ function Photo({ media, index, count, sizes, eager, onOpen }: ItemProps) {
   );
 }
 
-function Gif({ media, index, count, active, eager, onOpen }: ItemProps) {
+function Gif({ media, index, count, heading, active, eager, onOpen }: ItemProps) {
   const motionOk = useMotionOk();
   // Until someone presses the button, it plays unless their device asks for less motion
   const [choice, setChoice] = useState<boolean | null>(null);
@@ -148,7 +151,7 @@ function Gif({ media, index, count, active, eager, onOpen }: ItemProps) {
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         src={src}
-        alt={media.alt}
+        alt={communityPhotoAlt(media, { about: heading, index, count })}
         width={media.width ?? undefined}
         height={media.height ?? undefined}
         loading={eager ? 'eager' : 'lazy'}
@@ -188,7 +191,7 @@ function Gif({ media, index, count, active, eager, onOpen }: ItemProps) {
   );
 }
 
-function Video({ media, index, count, active }: ItemProps) {
+function Video({ media, index, count, heading, active }: ItemProps) {
   const id = useId();
   const video = useRef<HTMLVideoElement>(null);
   // Nothing is downloaded until it's tapped, to save mobile data
@@ -244,7 +247,7 @@ function Video({ media, index, count, active }: ItemProps) {
             src={media.cover.url}
             srcSet={srcSetOf(media.cover.sizes)}
             sizes="(min-width: 1024px) 55vw, 100vw"
-            alt=""
+            alt={communityVideoAlt(media, heading)}
             loading="lazy"
             decoding="async"
             draggable={false}

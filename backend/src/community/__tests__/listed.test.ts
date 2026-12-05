@@ -40,7 +40,14 @@ jest.mock('../../services/cache-tags', () => ({
 jest.mock('../../ingest/seo/ramp', () => ({ queueIndexNow: jest.fn() }));
 
 import { listedBySearch } from '../fresh';
-import { latestEntries, listedChangedAt, listedPosts, listedWhere } from '../listed';
+import {
+  latestEntries,
+  listedChangedAt,
+  listedPosts,
+  listedPostsInBucket,
+  listedWhere,
+} from '../listed';
+import { BUCKETS, bucketIdRange, type SplitLevel } from '../../utils/sitemap-buckets';
 import { DEFAULT_SETTINGS, type CommunitySettings } from '../settings';
 import { requirement, social, uuid } from './fixtures';
 
@@ -195,6 +202,134 @@ describe('the sitemap', () => {
     });
     const [item] = (await listedPosts(ALL, NOW)).items;
     expect(item.images).toEqual(['https://assets.hireadda.in/community/2026-12/1-1600.webp']);
+    // A video without a cover has no picture Google could show: not listed
+    expect(item.videos).toEqual([]);
+  });
+
+  it('lists the videos with a picture, in masked words (4 Dec 2026)', async () => {
+    await switchOn();
+    const upload = (n: number, data: object) =>
+      db.prisma.communityMedia.create({ data: { id: uuid(950 + n), ...data } });
+    await upload(1, { kind: 'VIDEO', durationMs: 41_600, files: { main: 'community/v1.mp4' } });
+    await upload(2, {
+      kind: 'PICTURE',
+      width: 1600,
+      height: 900,
+      files: { main: 'community/c2.webp', w1600: 'community/c2-1600.webp' },
+    });
+    await upload(3, { kind: 'VIDEO', files: { main: 'community/v3.mp4' } });
+    await add({
+      type: 'SOCIAL',
+      wordCount: 60,
+      content: social({
+        body: '<p>Join our Pune team. Call 98765 43210 today.</p>',
+        media: [
+          { id: uuid(951), coverId: uuid(952), caption: 'A tour of the office' },
+          // No cover: no picture
+          { id: uuid(953) },
+        ],
+        video: 'https://youtu.be/dQw4w9WgXcQ',
+      }),
+    });
+    const [item] = (await listedPosts(ALL, NOW)).items;
+    expect(item.videos).toEqual([
+      {
+        title: 'A tour of the office',
+        description: expect.stringContaining('Join our Pune team.'),
+        thumbnail: 'https://assets.hireadda.in/community/c2-1600.webp',
+        content: 'https://assets.hireadda.in/community/v1.mp4',
+        player: null,
+        duration: 42,
+        publishedAt: YESTERDAY.toISOString(),
+      },
+      {
+        // The post's headline: its first line
+        title: expect.stringContaining('Join our Pune team.'),
+        description: expect.stringContaining('Join our Pune team.'),
+        thumbnail: 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg',
+        content: null,
+        player: 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ',
+        duration: null,
+        publishedAt: YESTERDAY.toISOString(),
+      },
+    ]);
+    // Contact details never reach the sitemap
+    for (const video of item.videos) {
+      expect(JSON.stringify(video)).not.toMatch(/98765|43210/);
+    }
+  });
+});
+
+/**
+ * The sitemap's files, split by post id as the jobs' are (4 Dec 2026): one
+ * file, then 16 by the id's first hex digit, then 256 by its first two.
+ */
+describe('the sitemap’s files', () => {
+  /** A post whose id starts with `prefix` */
+  const at = (prefix: string, over: Record<string, any> = {}) =>
+    add({
+      id: `${prefix.padEnd(8, '0')}-0000-4000-8000-${String(made + 1).padStart(12, '0')}`,
+      ...over,
+    });
+
+  /** Every post in one file, a page of `limit` after another */
+  const file = async (level: SplitLevel, bucket: number, limit = 500) => {
+    const slugs: string[] = [];
+    let after: string | null = null;
+    do {
+      const page: Awaited<ReturnType<typeof listedPostsInBucket>> = await listedPostsInBucket(
+        { range: bucketIdRange(level, bucket), after, limit },
+        NOW
+      );
+      slugs.push(...page.items.map((p) => p.slug));
+      after = page.cursor;
+    } while (after);
+    return slugs;
+  };
+
+  it('has each post in exactly one file of a level, and all of them together', async () => {
+    await switchOn();
+    const slugOf: Record<string, string> = {};
+    for (const prefix of ['0a', '3a', '3b', '9f', 'f1']) slugOf[prefix] = (await at(prefix)).slug;
+    // Closed: in no file, as it's in no list
+    await at('3c', { closedAt: YESTERDAY });
+    const whole = await slugs();
+    expect(whole).toHaveLength(5);
+
+    for (const level of [0, 1, 2] as const) {
+      const files = await Promise.all(
+        Array.from({ length: BUCKETS[level] }, (_, bucket) => file(level, bucket))
+      );
+      const all = files.flat();
+      expect(new Set(all).size).toBe(all.length);
+      expect([...all].sort()).toEqual([...whole].sort());
+    }
+    // By the id's first hex digit, then its first two
+    expect(await file(1, 3)).toEqual([slugOf['3a'], slugOf['3b']]);
+    expect(await file(1, 15)).toEqual([slugOf.f1]);
+    expect(await file(2, 0x3a)).toEqual([slugOf['3a']]);
+    expect(await file(2, 0x3b)).toEqual([slugOf['3b']]);
+  });
+
+  it('reads a file a page at a time, after the last page’s id', async () => {
+    await switchOn();
+    const inFile: string[] = [];
+    for (const prefix of ['31', '32', '33']) inFile.push((await at(prefix)).slug);
+    await at('40');
+    const first = await listedPostsInBucket(
+      { range: bucketIdRange(1, 3), after: null, limit: 2 },
+      NOW
+    );
+    expect(first.items.map((p) => p.slug)).toEqual(inFile.slice(0, 2));
+    expect(first.cursor).not.toBeNull();
+    expect(await file(1, 3, 2)).toEqual(inFile);
+  });
+
+  it('has nothing while the feed is off', async () => {
+    await at('3a');
+    await expect(
+      listedPostsInBucket({ range: bucketIdRange(1, 3), after: null, limit: 500 }, NOW)
+    ).resolves.toEqual({ items: [], cursor: null });
   });
 });
 

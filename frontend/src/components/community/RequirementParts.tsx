@@ -32,6 +32,7 @@ import { PostIdContext } from '@/lib/community/reach';
 import type { CommunityPost, PostRequirement, PostRole } from '@/lib/community/types';
 import { cn } from '@/lib/utils';
 import PostText from './PostText';
+import { isOwnSiteLink, postLinkProps } from '@/lib/community/own-links';
 
 /**
  * A requirement's parts (docs/community-feed/PLAN.md 5.4): the company, the
@@ -237,8 +238,8 @@ function MoreDetails({ requirement, inert }: { requirement: PostRequirement; ine
             ) : (
               <a
                 href={website.url}
-                target="_blank"
-                rel="nofollow ugc noopener noreferrer"
+                // Our own pages open here and pass their weight; others: a new tab, nofollow ugc
+                {...postLinkProps(website.url)}
                 onClick={() => {
                   if (postId) countEvent(postId, 'link');
                 }}
@@ -246,7 +247,9 @@ function MoreDetails({ requirement, inert }: { requirement: PostRequirement; ine
               >
                 <span className="min-w-0 [overflow-wrap:anywhere]">{website.site}</span>
                 <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span className="sr-only">(opens in a new tab)</span>
+                {!isOwnSiteLink(website.url) && (
+                  <span className="sr-only">(opens in a new tab)</span>
+                )}
               </a>
             ))}
         </Block>

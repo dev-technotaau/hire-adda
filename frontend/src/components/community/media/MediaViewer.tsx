@@ -17,6 +17,7 @@ import Tooltip from '@/components/ui/Tooltip';
 import { useMotionOk } from '@/hooks/use-motion-ok';
 import { IMAGE_SIZES, itemName, srcSetOf } from '@/lib/community/media';
 import type { PostMedia } from '@/lib/community/types';
+import { communityPhotoAlt } from '@/lib/image-alt';
 import { cn } from '@/lib/utils';
 import MediaItem from './MediaItem';
 
@@ -55,12 +56,13 @@ function kept(view: View, box: { width: number; height: number }): View {
 
 function ZoomPhoto({
   media,
-  name,
+  alt,
   view,
   onView,
 }: {
   media: PostMedia;
-  name: string;
+  /** lib/image-alt.ts communityPhotoAlt */
+  alt: string;
   view: View;
   onView: Dispatch<SetStateAction<View>>;
 }) {
@@ -167,7 +169,7 @@ function ZoomPhoto({
         src={media.url}
         srcSet={srcSetOf(media.sizes)}
         sizes={IMAGE_SIZES.screen}
-        alt={media.alt || name}
+        alt={alt}
         width={media.width ?? undefined}
         height={media.height ?? undefined}
         decoding="async"
@@ -181,10 +183,13 @@ function ZoomPhoto({
 
 export default function MediaViewer({
   media,
+  heading,
   start,
   onClose,
 }: {
   media: PostMedia[];
+  /** The post's heading, for the alt of a photo staff gave no words */
+  heading?: string;
   start: number;
   /** With the one that was showing */
   onClose: (index: number) => void;
@@ -343,7 +348,7 @@ export default function MediaViewer({
                 {Math.abs(i - index) > 1 ? null : m.kind === 'IMAGE' || m.kind === 'PICTURE' ? (
                   <ZoomPhoto
                     media={m}
-                    name={itemName(m, i, count)}
+                    alt={communityPhotoAlt(m, { about: heading, index: i, count })}
                     view={i === index ? view : WHOLE}
                     onView={setView}
                   />
@@ -352,6 +357,7 @@ export default function MediaViewer({
                     media={m}
                     index={i}
                     count={count}
+                    heading={heading}
                     sizes={IMAGE_SIZES.screen}
                     active={i === index}
                   />

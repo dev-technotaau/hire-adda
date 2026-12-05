@@ -1,12 +1,15 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../config/prisma';
 import { readContent } from './content';
-import { hashtagsOf } from './derive';
+import { hashtagsOf, headlineOf } from './derive';
+import { videoLink, type VideoLink } from './links';
+import { vimeoThumbnail } from '../utils/vimeo-thumbnail';
 import { mediaView } from './media';
 import { publicPost, VIEW_COLUMNS, viewContext } from './public-view';
 import { getSettings, type CommunitySettings } from './settings';
 import { designOf, shareImageUrls } from './share-images';
 import { shareWords } from './share-text';
+import { shorten, textOf } from './text';
 import { maskContent } from './texts';
 import { visibleWhere } from './visible';
 
@@ -55,11 +58,31 @@ const changedAt = (post: { publishedAt: Date | null; editedAt: Date | null }): D
 
 // ── The sitemap ───────────────────────────────────────────────────────
 
+/**
+ * A video on a post's page, as a video sitemap lists it (4 Dec 2026): only one
+ * with a picture, which Google needs. An upload with a cover, and a YouTube
+ * link (YouTube's own picture). The words are the post's, masked.
+ */
+export interface ListedVideo {
+  title: string;
+  description: string;
+  thumbnail: string;
+  /** The file itself (an upload) */
+  content: string | null;
+  /** A player for it (a YouTube link) */
+  player: string | null;
+  /** Seconds, when known */
+  duration: number | null;
+  publishedAt: string | null;
+}
+
 export interface ListedPost {
   slug: string;
   updatedAt: string | null;
   /** Its photos, as its page shows them */
   images: string[];
+  /** Its videos with a picture */
+  videos: ListedVideo[];
 }
 
 export interface ListedPage {
@@ -73,17 +96,42 @@ export const LISTED_PAGE = 500;
 const MAX_PHOTOS = 5;
 
 /**
- * A saved post's photos and videos, in order. There can be thousands of
- * posts, so this doesn't check the rest of each one. It only reads what's
- * live: its list of uploads also has the ones in unsaved edits.
+ * A saved post's photos and videos, in order, with each video's cover. There
+ * can be thousands of posts, so this doesn't check the rest of each one. It
+ * only reads what's live: its list of uploads also has the ones in unsaved
+ * edits.
  */
-function sliderIds(content: Prisma.JsonValue): string[] {
+function sliderItems(content: Prisma.JsonValue): Array<{ id: string; coverId: string | null }> {
   const media = (content as { media?: unknown } | null)?.media;
   if (!Array.isArray(media)) return [];
-  return media.flatMap((item: { id?: unknown } | null) =>
-    typeof item?.id === 'string' ? [item.id] : []
+  return media.flatMap((item: { id?: unknown; coverId?: unknown } | null) =>
+    typeof item?.id === 'string'
+      ? [{ id: item.id, coverId: typeof item.coverId === 'string' ? item.coverId : null }]
+      : []
   );
 }
+
+/** Its YouTube or Vimeo link, as saved */
+const videoUrlOf = (content: Prisma.JsonValue): string =>
+  ((content as { video?: unknown } | null)?.video as string | undefined) ?? '';
+
+/** Google's limits for a video's words in a sitemap */
+const VIDEO_TITLE = 100;
+const VIDEO_DESCRIPTION = 2000;
+
+const LISTED_COLUMNS = {
+  id: true,
+  slug: true,
+  content: true,
+  publishedAt: true,
+  editedAt: true,
+} as const;
+
+type ListedRow = Prisma.CommunityPostGetPayload<{ select: typeof LISTED_COLUMNS }>;
+
+/** Where the next page starts: the last id, when the page is full */
+const cursorOf = (rows: ListedRow[], limit: number): string | null =>
+  rows.length === limit ? (rows.at(-1)?.id ?? null) : null;
 
 /** Posts search engines may list, a page at a time, in the order of their ids. */
 export async function listedPosts(
@@ -96,43 +144,161 @@ export async function listedPosts(
     prisma.communityPost.count({ where }),
     prisma.communityPost.findMany({
       where: after ? { AND: [where, { id: { gt: after } }] } : where,
-      select: { id: true, slug: true, content: true, publishedAt: true, editedAt: true },
+      select: LISTED_COLUMNS,
       orderBy: { id: 'asc' },
       take: limit,
     }),
   ]);
+  return { items: await listedItems(rows), cursor: cursorOf(rows, limit), pagination: { total } };
+}
 
-  const ids = new Map(rows.map((row) => [row.id, sliderIds(row.content)]));
-  const all = [...new Set([...ids.values()].flat())];
-  const photos =
+/**
+ * A page of one sitemap file's posts (4 Dec 2026): the file is a fixed range
+ * of post ids (utils/sitemap-buckets.ts), as each of the jobs' files is, so
+ * there can be 16 or 256 of them as the posts grow, and a post is in exactly
+ * one file of a level whenever each renders. No count: the sitemap reads the
+ * total once, from listedPosts, to know how many files there are.
+ */
+export async function listedPostsInBucket(
+  {
+    range,
+    after,
+    limit,
+  }: { range: { gte?: string; lt?: string }; after: string | null; limit: number },
+  now: Date = new Date()
+): Promise<{ items: ListedPost[]; cursor: string | null }> {
+  const where = listedWhere(await getSettings(), now);
+  if (!where) return { items: [], cursor: null };
+  const rows = await prisma.communityPost.findMany({
+    where: { AND: [where, { id: { ...range, ...(after ? { gt: after } : {}) } }] },
+    select: LISTED_COLUMNS,
+    orderBy: { id: 'asc' },
+    take: limit,
+  });
+  return { items: await listedItems(rows), cursor: cursorOf(rows, limit) };
+}
+
+/** Rows as the sitemap lists them, each with the photos and videos its page shows */
+async function listedItems(rows: ListedRow[]): Promise<ListedPost[]> {
+  const items = new Map(rows.map((row) => [row.id, sliderItems(row.content)]));
+  const all = [
+    ...new Set([...items.values()].flat().flatMap((i) => (i.coverId ? [i.id, i.coverId] : [i.id]))),
+  ];
+  // Photos, videos, and videos' covers (PICTURE)
+  const media =
     all.length > 0
       ? await prisma.communityMedia.findMany({
-          where: { id: { in: all }, kind: 'IMAGE', status: 'READY', deleteAfter: null },
+          where: {
+            id: { in: all },
+            kind: { in: ['IMAGE', 'PICTURE', 'VIDEO'] },
+            status: 'READY',
+            deleteAfter: null,
+          },
         })
       : [];
-  const urls = new Map(
-    photos.map((photo) => {
-      const { url, sizes } = mediaView(photo);
-      return [photo.id, sizes.at(-1)?.url ?? url];
+  const rowsById = new Map(media.map((m) => [m.id, m]));
+  /** A picture's largest copy */
+  const pictureUrl = (id: string | null, kind: 'IMAGE' | 'PICTURE'): string | null => {
+    const row = id ? rowsById.get(id) : undefined;
+    if (row?.kind !== kind) return null;
+    const { url, sizes } = mediaView(row);
+    return sizes.at(-1)?.url ?? url;
+  };
+  const listed = await Promise.all(
+    rows.map(async (row) => {
+      if (!row.slug) return null;
+      const uploads = (items.get(row.id) ?? []).flatMap((i) => {
+        const file = rowsById.get(i.id);
+        const thumbnail = pictureUrl(i.coverId, 'PICTURE');
+        return file?.kind === 'VIDEO' && thumbnail ? [{ id: i.id, file, thumbnail }] : [];
+      });
+      return {
+        slug: row.slug,
+        updatedAt: changedAt(row)?.toISOString() ?? null,
+        images: (items.get(row.id) ?? [])
+          .flatMap((i) => pictureUrl(i.id, 'IMAGE') ?? [])
+          .slice(0, MAX_PHOTOS),
+        videos: await listedVideos(row, uploads),
+      };
     })
   );
-  return {
-    items: rows.flatMap((row) =>
-      row.slug
-        ? [
-            {
-              slug: row.slug,
-              updatedAt: changedAt(row)?.toISOString() ?? null,
-              images: (ids.get(row.id) ?? [])
-                .flatMap((id) => urls.get(id) ?? [])
-                .slice(0, MAX_PHOTOS),
-            },
-          ]
-        : []
-    ),
-    cursor: rows.length === limit ? (rows.at(-1)?.id ?? null) : null,
-    pagination: { total },
-  };
+  return listed.filter((post): post is ListedPost => post !== null);
+}
+
+/**
+ * A post's videos with a picture, for the video sitemap (4 Dec 2026): its
+ * uploads with a cover (`uploads`), then its YouTube or Vimeo link (Vimeo's
+ * picture asked of Vimeo: utils/vimeo-thumbnail.ts). Its words are read only
+ * for a post that has one, from its content with contact details masked
+ * (maskContent), as everything machines read is: its caption, else its
+ * headline; and the start of its text.
+ */
+async function listedVideos(
+  row: ListedRow,
+  uploads: Array<{
+    id: string;
+    file: Parameters<typeof mediaView>[0];
+    thumbnail: string;
+  }>
+): Promise<ListedVideo[]> {
+  const link = videoLink(videoUrlOf(row.content));
+  const linked = link ? await linkedVideo(link) : null;
+  if (uploads.length === 0 && !linked) return [];
+  const safe = maskContent(readContent(row.content));
+  const title = headlineOf(safe);
+  const description = shorten(textOf(safe.body), VIDEO_DESCRIPTION) || title;
+  const publishedAt = row.publishedAt?.toISOString() ?? null;
+  const words = new Map(safe.media.map((m) => [m.id, m.caption || m.alt]));
+  return [
+    ...uploads.flatMap(({ id, file, thumbnail }) => {
+      const { url, durationMs } = mediaView(file);
+      if (!url) return [];
+      return [
+        {
+          title: shorten(words.get(id) || title, VIDEO_TITLE),
+          description,
+          thumbnail,
+          content: url,
+          player: null,
+          duration: durationMs ? Math.max(1, Math.round(durationMs / 1000)) : null,
+          publishedAt,
+        },
+      ];
+    }),
+    ...(linked
+      ? [
+          {
+            title: shorten(title, VIDEO_TITLE),
+            description,
+            thumbnail: linked.thumbnail,
+            content: null,
+            player: linked.player,
+            duration: null,
+            publishedAt,
+          },
+        ]
+      : []),
+  ];
+}
+
+/**
+ * A YouTube or Vimeo link's picture and player, as the post's page embeds
+ * it, or null without a picture (a Vimeo video Vimeo has none for).
+ */
+async function linkedVideo(link: VideoLink): Promise<{ thumbnail: string; player: string } | null> {
+  if (link.kind === 'youtube') {
+    return {
+      thumbnail: `https://i.ytimg.com/vi/${link.id}/hqdefault.jpg`,
+      player: `https://www.youtube-nocookie.com/embed/${link.id}`,
+    };
+  }
+  const thumbnail = await vimeoThumbnail(link.id, link.hash);
+  return thumbnail
+    ? {
+        thumbnail,
+        player: `https://player.vimeo.com/video/${link.id}${link.hash ? `?h=${link.hash}` : ''}`,
+      }
+    : null;
 }
 
 /** When any of them last changed, for the sitemap's index */

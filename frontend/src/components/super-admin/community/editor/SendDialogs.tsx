@@ -1,19 +1,21 @@
 'use client';
 
 import { useState } from 'react';
-import Link from 'next/link';
-import { AlertTriangle, CheckCircle2, ExternalLink, ShieldAlert } from 'lucide-react';
-import Button, { buttonVariants } from '@/components/ui/Button';
+import { AlertTriangle, ExternalLink, ShieldAlert } from 'lucide-react';
+import Button from '@/components/ui/Button';
 import Modal from '@/components/ui/Modal';
 import Textarea from '@/components/ui/Textarea';
 import { ROUTES } from '@/constants/routes';
 import { errorMessage } from '@/lib/api';
 import { postNumber } from '@/lib/community/format';
-import { exactTime, shortDate } from '@/lib/community/india-time';
+import { shortDate } from '@/lib/community/india-time';
 import type { PostChecks, PostIssue, PostStatus } from '@/types/community-admin';
-import { ShareKit } from '../ShareKit';
 
-/** The windows between pressing Post and the post going out (PLAN.md 6.2). */
+/**
+ * The windows between pressing Post and the post going out (PLAN.md 6.2).
+ * Once it's out, a message says so and the editor goes to the post's list
+ * (PostEditor `finish`).
+ */
 
 const STATUS: Record<PostStatus, string> = {
   DRAFT: 'draft',
@@ -173,72 +175,6 @@ export function OverrideDialog({
           error={problem ?? undefined}
           onChange={(e) => setReason(e.target.value)}
         />
-      </div>
-    </Modal>
-  );
-}
-
-export interface Sent {
-  kind: 'posted' | 'scheduled';
-  id: string;
-  number: number;
-  scheduledAt: string | null;
-  /** It should have been pinned, but three already are */
-  pinFull: boolean;
-}
-
-/** It's out, or it's scheduled: what to do next. */
-export function SentDialog({
-  sent,
-  pageOn,
-  onNew,
-  onClose,
-}: {
-  sent: Sent;
-  pageOn: boolean;
-  onNew: () => void;
-  onClose: () => void;
-}) {
-  const posted = sent.kind === 'posted';
-  const list = posted
-    ? { href: ROUTES.SUPER_ADMIN.COMMUNITY.FEED, label: 'Go to Feed' }
-    : { href: ROUTES.SUPER_ADMIN.COMMUNITY.SCHEDULED, label: 'Go to Scheduled' };
-  return (
-    <Modal
-      isOpen
-      onClose={onClose}
-      title={posted ? 'Your post is published' : 'Your post is scheduled'}
-      size="lg"
-      footer={
-        <div className="flex justify-end gap-2">
-          <Link href={list.href} className={buttonVariants({ variant: 'outline' })}>
-            {list.label}
-          </Link>
-          <Button onClick={onNew}>Create another post</Button>
-        </div>
-      }
-    >
-      <div className="space-y-5">
-        <div className="flex items-start gap-3 text-sm text-[var(--text)]" role="status">
-          <CheckCircle2 className="h-6 w-6 shrink-0 text-emerald-700" aria-hidden="true" />
-          <div className="space-y-1">
-            <p>
-              {posted
-                ? pageOn
-                  ? `${postNumber(sent.number)} is live on the Community Feed.`
-                  : `${postNumber(sent.number)} is published, but the Community Feed is off. Visitors will see it once the feed is switched on.`
-                : `${postNumber(sent.number)} will go out on ${
-                    sent.scheduledAt ? exactTime(sent.scheduledAt) : 'the time you chose'
-                  }.`}
-            </p>
-            {sent.pinFull && (
-              <p className="text-amber-900">
-                It isn’t pinned, because 3 posts already are. Unpin one on the Feed page first.
-              </p>
-            )}
-          </div>
-        </div>
-        {posted && <ShareKit id={sent.id} number={sent.number} />}
       </div>
     </Modal>
   );

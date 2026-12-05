@@ -10,8 +10,10 @@ import {
   organizationSchema,
   employerAggregateRatingSchema,
   companySchema,
+  companyVideoSchema,
   imageGallerySchema,
 } from '@/lib/json-ld';
+import { videoEmbedOf } from '@/lib/video-embed';
 import { generateMetadata as buildMetadata } from '@/components/common/SEO';
 // Helper + type live in a non-'use client' module so this server
 // component can import them directly. Importing from CompanyDetailTabs
@@ -25,6 +27,9 @@ import {
 // with the employer's own "Preview as candidate"
 import CompanyPublicView from '@/components/company-search/CompanyPublicView';
 import { fetchCompanyBySlug } from '@/lib/company-fetch';
+import { fetchCompanyJobsTab, fetchCompanyListPage } from '@/lib/company-list';
+import { companyJobsQuery } from '@/lib/company-jobs-tab';
+import { companyPageLinks, fetchCompanyLandingLinks } from '@/lib/site-lists';
 
 export const revalidate = 300;
 
@@ -81,6 +86,26 @@ export default async function CompanyDetailPage({
   const requested = (sp?.tab as CompanyTabKey | undefined) ?? 'overview';
   const activeTab: CompanyTabKey = availableTabs.has(requested) ? requested : 'overview';
 
+  // Its industry's and place's company pages, its jobs page, and more
+  // companies of its industry (5 Dec 2026): the page linked none of them.
+  // The Jobs tab's view, read on the server too: its jobs in the HTML
+  const jobsQuery = activeTab === 'jobs' ? companyJobsQuery(sp) : null;
+  const [landings, sameIndustry, jobsView] = await Promise.all([
+    fetchCompanyLandingLinks(),
+    company.industry ? fetchCompanyListPage({ industry: company.industry }, 1) : null,
+    jobsQuery ? fetchCompanyJobsTab(slug, jobsQuery) : null,
+  ]);
+  const links = companyPageLinks({
+    slug,
+    name: company.companyName,
+    industry: company.industry,
+    city: company.city,
+    state: company.state,
+    openJobs: data.openJobsCount ?? 0,
+    landings,
+    sameIndustry: sameIndustry?.items ?? [],
+  });
+
   // The employer's Organization, with its city and state when it has them.
   // Never LocalBusiness: that's a shop or office customers walk into, and an
   // employer isn't one (lib/json-ld.ts companySchema).
@@ -112,9 +137,25 @@ export default async function CompanyDetailPage({
         ).filter((p): p is { url: string; caption?: string; location?: string } => Boolean(p?.url))
       : [];
 
+  // The company's video, on the tabs that show it: the Overview's photos and
+  // video card, and the Gallery (4 Dec 2026)
+  const video = videoEmbedOf(company.companyVideoUrl);
+  const videoJsonLd =
+    (activeTab === 'overview' || activeTab === 'gallery') && video && video.kind !== 'link'
+      ? companyVideoSchema({
+          url: `/companies/${slug}`,
+          companyName: company.companyName,
+          tagline: company.tagline,
+          video,
+          picture: data.videoPicture,
+          uploadDate: company.createdAt,
+        })
+      : null;
+
   const jsonLd = graph(
     organizationSchema(),
     companyEntity,
+    ...(videoJsonLd ? [videoJsonLd] : []),
     ...(officePhotos.length > 0
       ? [
           imageGallerySchema({
@@ -163,6 +204,8 @@ export default async function CompanyDetailPage({
         slug={slug}
         activeTab={activeTab}
         availableTabs={availableTabs}
+        links={links}
+        initialJobs={jobsQuery && jobsView ? { query: jobsQuery, result: jobsView } : undefined}
       />
     </PublicLayout>
   );

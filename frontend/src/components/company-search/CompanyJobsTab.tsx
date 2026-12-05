@@ -42,6 +42,12 @@ import {
 import { employerService } from '@/services/employer.service';
 import { useJobMatches } from '@/hooks/use-recommendations';
 import { JOB_TYPE_LABELS, WORK_MODE_LABELS, EXPERIENCE_LEVEL_LABELS } from '@/constants/enums';
+import {
+  companyJobsQuery,
+  sameCompanyJobsQuery,
+  type CompanyJobsFilter,
+  type CompanyJobsQuery,
+} from '@/lib/company-jobs-tab';
 import { Briefcase, Filter as FilterIcon, X } from 'lucide-react';
 
 interface CompanyJobsTabProps {
@@ -76,18 +82,17 @@ interface CompanyJobsTabProps {
    * not (`/employers/me/preview/jobs`).
    */
   source?: 'public' | 'preview';
+  /**
+   * The tab's view as the company page's server read it (5 Dec 2026): its
+   * jobs are in the page's HTML from the start, where search engines read
+   * them (the browser's own fetch goes through /api/, which robots.txt keeps
+   * them out of). Refreshed once in the background, as it was fetched before.
+   */
+  initial?: { query: CompanyJobsQuery; result: CompanyJobsResult };
 }
 
-const FILTER_PARAMS = [
-  'jobType',
-  'workMode',
-  'location',
-  'experienceLevel',
-  'department',
-  'page',
-] as const;
-
-type FilterKey = Exclude<(typeof FILTER_PARAMS)[number], 'page'>;
+/** The tab's pill groups (lib/company-jobs-tab.ts, shared with the company page's server) */
+type FilterKey = CompanyJobsFilter;
 
 interface PillGroupConfig {
   key: FilterKey;
@@ -114,24 +119,21 @@ export default function CompanyJobsTab({
   isGuest,
   limit = 10,
   source = 'public',
+  initial,
 }: CompanyJobsTabProps) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
-  // Read filter state from URL.
-  const filters = useMemo(() => {
-    const out: Record<FilterKey, string | undefined> = {
-      jobType: searchParams?.get('jobType') ?? undefined,
-      workMode: searchParams?.get('workMode') ?? undefined,
-      location: searchParams?.get('location') ?? undefined,
-      experienceLevel: searchParams?.get('experienceLevel') ?? undefined,
-      department: searchParams?.get('department') ?? undefined,
-    };
-    return out;
-  }, [searchParams]);
-  const page = Math.max(1, Number(searchParams?.get('page') ?? '1') || 1);
-  const pageSize = Math.max(1, Number(searchParams?.get('limit') ?? '') || limit);
+  // Read filter state from URL, as the company page's server reads it (lib/company-jobs-tab.ts)
+  const view = useMemo(() => companyJobsQuery(searchParams, limit), [searchParams, limit]);
+  const filters: Record<FilterKey, string | undefined> = view.filters;
+  const { page, pageSize } = view;
+  // The server's read of this very view (the public tab only)
+  const serverView =
+    source === 'public' && initial && sameCompanyJobsQuery(initial.query, view)
+      ? initial.result
+      : undefined;
 
   const { data, isLoading, isFetching } = useQuery<CompanyJobsResult>({
     queryKey: ['company-jobs', source, slug, filters, page, pageSize],
@@ -144,6 +146,9 @@ export default function CompanyJobsTab({
             limit: pageSize,
           }),
     staleTime: 60 * 1000,
+    // In the HTML from the start, then refreshed once in the background
+    initialData: serverView,
+    ...(serverView ? { initialDataUpdatedAt: 0 } : {}),
   });
 
   const facets = data?.facets;
@@ -311,6 +316,8 @@ export default function CompanyJobsTab({
           {items.map((j) => (
             <li key={j.id}>
               <PublicJobCard
+                // On the company's own page its name would lead back here
+                linkCompany={false}
                 job={{
                   ...j,
                   experienceMin: (j as { experienceMin?: number }).experienceMin ?? 0,
@@ -342,6 +349,8 @@ export default function CompanyJobsTab({
             totalItems={pagination.total}
             pageSize={pageSize}
             onPageSizeChange={setPageSize}
+            // Each page a link to its own address (5 Dec 2026)
+            hrefFor={(next) => buildHref({ page: next > 1 ? String(next) : undefined })}
           />
         </div>
       )}

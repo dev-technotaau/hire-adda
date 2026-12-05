@@ -29,6 +29,8 @@ jest.mock('../public-sanitiser', () => ({
   sanitiseJobForPublic: jest.fn(),
   sanitiseCompanyForPublic: jest.fn(),
   applyGuestResultCap: jest.fn(),
+  isDrawnCover: jest.requireActual('../public-sanitiser').isDrawnCover,
+  guestCapExempt: jest.requireActual('../public-sanitiser').guestCapExempt,
 }));
 jest.mock('../../ingest/surface-scope', () => ({
   INDEXABLE_JOB_WHERE: { seoMode: { in: ['INDEX_MARKUP', 'INDEX_NO_MARKUP'] } },
@@ -37,6 +39,10 @@ jest.mock('../../ingest/surface-scope', () => ({
 jest.mock('../../ingest/job-page', () => ({
   EXTERNAL_JOB_INCLUDE: {},
   externalJobBlock: jest.fn(),
+}));
+const vimeoThumbnail = jest.fn();
+jest.mock('../../utils/vimeo-thumbnail', () => ({
+  vimeoThumbnail: (...args: unknown[]) => vimeoThumbnail(...args),
 }));
 
 import {
@@ -167,7 +173,7 @@ describe('a sitemap file by id range (6 Nov 2026)', () => {
   it("reads one file's companies the same way", async () => {
     const updatedAt = new Date('2026-11-06T00:00:00Z');
     findCompanies.mockResolvedValue([
-      { id: '0a', slug: 'acme', updatedAt, logo: null, coverImage: null },
+      { id: '0a', slug: 'acme', updatedAt, logo: null, coverImage: null, externalBranding: null },
     ]);
     const page = await listPublicCompaniesInSitemapBucket({
       range: { lt: '1' },
@@ -175,7 +181,9 @@ describe('a sitemap file by id range (6 Nov 2026)', () => {
       limit: 1,
     });
     expect(page).toEqual({
-      items: [{ slug: 'acme', updatedAt, logo: null, coverImage: null }],
+      items: [
+        { slug: 'acme', updatedAt, logo: null, coverImage: null, officePhotos: [], video: null },
+      ],
       cursor: '0a',
     });
     const { where, orderBy, take } = findCompanies.mock.calls[0][0];
@@ -183,5 +191,96 @@ describe('a sitemap file by id range (6 Nov 2026)', () => {
     expect(where.AND[1]).toEqual({ id: { lt: '1' } });
     expect(orderBy).toEqual({ id: 'asc' });
     expect(take).toBe(1);
+  });
+
+  it('leaves out a cover the jobs engine drew, not one the employer uploaded (4 Dec 2026)', async () => {
+    const updatedAt = new Date('2026-12-04T00:00:00Z');
+    const drawn = { cover: { kind: 'generated', publicId: 'external/cover-acme' } };
+    findCompanies.mockResolvedValue([
+      {
+        id: '0a',
+        slug: 'acme',
+        updatedAt,
+        logo: 'logo.png',
+        coverImage: 'https://res.cloudinary.com/x/external/cover-acme.png',
+        externalBranding: drawn,
+      },
+      {
+        id: '0b',
+        slug: 'beta',
+        updatedAt,
+        logo: null,
+        // Uploaded since the pattern was drawn: another address
+        coverImage: 'https://res.cloudinary.com/x/employer/beta-office.jpg',
+        externalBranding: drawn,
+      },
+    ]);
+    const page = await listPublicCompaniesForSitemap({ offset: 0, limit: 10 });
+    expect(page.map((c) => c.coverImage)).toEqual([
+      null,
+      'https://res.cloudinary.com/x/employer/beta-office.jpg',
+    ]);
+    expect(findCompanies.mock.calls[0][0].select.externalBranding).toBe(true);
+  });
+
+  it('lists the office photos and the video the page shows (4 Dec 2026)', async () => {
+    const updatedAt = new Date('2026-12-04T00:00:00Z');
+    const createdAt = new Date('2026-06-01T00:00:00Z');
+    const company = (over: object) => ({
+      id: '0a',
+      slug: 'acme',
+      updatedAt,
+      createdAt,
+      companyName: 'Acme Logistics',
+      tagline: 'Warehousing across Maharashtra',
+      logo: null,
+      coverImage: null,
+      externalBranding: null,
+      officePhotos: null,
+      companyVideoUrl: null,
+      ...over,
+    });
+    vimeoThumbnail.mockResolvedValueOnce('https://i.vimeocdn.com/video/1-d_1280');
+    vimeoThumbnail.mockResolvedValueOnce(null);
+    findCompanies.mockResolvedValue([
+      company({
+        officePhotos: [
+          { url: 'https://res.cloudinary.com/x/office-1.jpg', caption: 'Front desk' },
+          { caption: 'No picture' },
+          { url: 'https://res.cloudinary.com/x/office-2.jpg' },
+        ],
+        companyVideoUrl: 'https://youtu.be/dQw4w9WgXcQ',
+      }),
+      company({ companyVideoUrl: 'https://vimeo.com/76979871', tagline: null }),
+      // Vimeo has no picture for it: not a video a sitemap can list
+      company({ companyVideoUrl: 'https://vimeo.com/11111111' }),
+      // Another site: nothing plays on the page
+      company({ companyVideoUrl: 'https://example.com/our-video' }),
+    ]);
+    const [youtube, vimeo, noPicture, elsewhere] = await listPublicCompaniesForSitemap({
+      offset: 0,
+      limit: 10,
+    });
+    expect(youtube.officePhotos).toEqual([
+      'https://res.cloudinary.com/x/office-1.jpg',
+      'https://res.cloudinary.com/x/office-2.jpg',
+    ]);
+    expect(youtube.video).toEqual({
+      title: 'Acme Logistics company video',
+      description: 'Warehousing across Maharashtra',
+      thumbnail: 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg',
+      content: null,
+      player: 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ',
+      duration: null,
+      publishedAt: createdAt.toISOString(),
+    });
+    expect(vimeo.video).toMatchObject({
+      description: 'A video from Acme Logistics',
+      thumbnail: 'https://i.vimeocdn.com/video/1-d_1280',
+      player: 'https://player.vimeo.com/video/76979871',
+    });
+    expect(vimeoThumbnail).toHaveBeenCalledWith('76979871', null);
+    expect(noPicture.video).toBeNull();
+    expect(elsewhere.video).toBeNull();
   });
 });

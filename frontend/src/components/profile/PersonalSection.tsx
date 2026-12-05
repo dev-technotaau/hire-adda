@@ -133,7 +133,7 @@ function ProfileImageSection({
         </div>
         <div className="flex flex-col gap-2">
           <Tooltip content={avatarUrl ? `Change ${whose} profile photo` : 'Upload a profile photo'}>
-            <label className="cursor-pointer">
+            <label className="relative cursor-pointer">
               <input
                 type="file"
                 accept=".jpg,.jpeg,.png,.webp"

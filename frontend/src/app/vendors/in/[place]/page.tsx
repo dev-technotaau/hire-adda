@@ -10,6 +10,9 @@ import { isIndia, placeName } from '@/lib/job-slug-resolver';
 import { landingWorthIndexing } from '@/lib/landing-index';
 import type { VendorPublicCard } from '@/services/vendor.service';
 import { serverRenderHeaders } from '@/lib/server-api';
+import LinkGroupsNav from '@/components/seo/LinkGroupsNav';
+import { withLongTail } from '@/lib/long-tail';
+import { fetchVendorPlaceLinks } from '@/lib/site-lists';
 
 export const revalidate = 300;
 
@@ -70,8 +73,18 @@ export default async function VendorsInPlacePage({ params }: Params) {
   if (isIndia(place)) permanentRedirect('/vendors');
   const where = placeName(place);
   const url = `/vendors/in/${place}`;
-  const { items, total } = await fetchVendorsIn(where);
+  const [{ items, total }, placeLinks] = await Promise.all([
+    fetchVendorsIn(where),
+    fetchVendorPlaceLinks(),
+  ]);
   const heading = `Recruitment Agencies in ${where}`;
+  // The other places recruitment partners cover (5 Dec 2026): these pages
+  // were linked from nowhere on the site
+  const otherPlaces = withLongTail(
+    (placeLinks ?? []).filter((l) => l.href !== url),
+    24,
+    url,
+  ).map(({ href, label }) => ({ href, label }));
 
   const jsonLd = graph(
     collectionPageSchema({
@@ -154,6 +167,10 @@ export default async function VendorsInPlacePage({ params }: Params) {
           ) : null}
         </div>
       </div>
+      <LinkGroupsNav
+        label="Recruitment agencies in other places"
+        groups={[{ heading: 'Recruitment agencies in other places', links: otherPlaces }]}
+      />
       <div className="border-t border-[var(--border)] bg-white">
         <div className="mx-auto max-w-7xl px-4 py-4 sm:px-6 lg:px-8">
           <Breadcrumbs

@@ -13,6 +13,7 @@
  * SEO URL.
  */
 
+import type { ReactNode } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { isOptimisableImageHost } from '@/lib/image-host';
@@ -47,6 +48,7 @@ import {
 import { JOB_TYPE_LABELS, WORK_MODE_LABELS, FUNCTIONAL_AREA_LABELS } from '@/constants/enums';
 import { distanceLabel, distanceTitle, formatSalaryAsLPA, haversineKm } from '@/utils/format';
 import { formatRelativeDate, formatSalaryRange, truncate, cn, jobPostedAt } from '@/lib/utils';
+import { useClock } from '@/hooks/use-clock';
 import { htmlToText } from '@/lib/html-text';
 import {
   experienceText,
@@ -66,7 +68,7 @@ import JobShareButton from '@/components/jobs/JobShareButton';
 import type { JobShareSurface } from '@/lib/job-share';
 import {
   CompanyLogoFilter,
-  CompanyNameFilter,
+  jobCompanyHref,
   jobCompanyRef,
 } from '@/components/jobs/CompanyFilterTrigger';
 import type { JobSearchCompanyRef } from '@/services/public-jobs.service';
@@ -126,6 +128,8 @@ export interface PublicJobCardData {
   _applicationCount?: number;
   /** EXTERNAL: a job from another source, applied to on the employer's site. */
   origin?: 'NATIVE' | 'EXTERNAL' | null;
+  /** NOINDEX: an external job search engines may not index yet (left out of list markup) */
+  seoMode?: string | null;
   /** An external job's source chip ("Company site", "via …"). */
   sourceLabel?: string | null;
   /** The logo the source's licence requires on every advert (Adzuna's label) */
@@ -152,6 +156,8 @@ export interface PublicJobCardData {
     claimStatus?: string | null;
     averageRating?: number;
     totalReviews?: number;
+    /** Its page is public (the job search says so since 5 Dec 2026): the card links its name */
+    publicSearchable?: boolean | null;
   } | null;
 }
 
@@ -174,18 +180,25 @@ interface Props {
   userLat?: number;
   userLng?: number;
   /**
-   * The job listing's Company filter: the company's logo and name show only
-   * its jobs. Left out elsewhere, where they are plain.
+   * The job listing's Company filter: the company's logo shows only its jobs
+   * (its name links to its page since 5 Dec 2026). Left out elsewhere, where
+   * the logo is plain.
    */
   onCompanyFilter?: (company: JobSearchCompanyRef) => void;
+  /**
+   * Link the company's name to its page (when it has a public one). False on
+   * the company's own page, where it would only lead back to it.
+   */
+  linkCompany?: boolean;
   /** A signed-in candidate's match on it ("86% match"), when known */
   match?: MatchSummary;
 }
 
-function isPostedWithin(postedAt: string, hours: number): boolean {
+/** Posted within so many hours of `now` (none while the page hydrates: lib use-clock) */
+function isPostedWithin(postedAt: string, hours: number, now: number | null): boolean {
   const d = new Date(postedAt);
-  if (Number.isNaN(d.getTime())) return false;
-  return Date.now() - d.getTime() <= hours * 60 * 60 * 1000;
+  if (now === null || Number.isNaN(d.getTime())) return false;
+  return now - d.getTime() <= hours * 60 * 60 * 1000;
 }
 
 function jobDetailHref(job: PublicJobCardData): string {
@@ -202,9 +215,25 @@ export default function PublicJobCard({
   userLng,
   onCompanyFilter,
   match,
+  linkCompany = true,
 }: Props) {
-  // The company its logo and name can filter the listing to
+  // The company its logo can filter the listing to
   const companyRef = onCompanyFilter ? jobCompanyRef(job) : null;
+  // Its name: a link to the company's page, when it has a public one (5 Dec 2026)
+  const companyHref = linkCompany ? jobCompanyHref(job) : null;
+  const companyName = (inside: ReactNode) =>
+    companyHref ? (
+      <Link
+        href={companyHref}
+        // Not opening this result (search insights)
+        data-result-ignore
+        className="hover:text-primary min-w-0 underline-offset-2 transition-colors hover:underline"
+      >
+        {inside}
+      </Link>
+    ) : (
+      inside
+    );
   const distanceKm =
     userLat !== undefined &&
     userLng !== undefined &&
@@ -225,10 +254,12 @@ export default function PublicJobCard({
   const showLPA = (job.currency || 'INR').toUpperCase() === 'INR' && job.salaryType === 'ANNUAL';
   const external = isExternalJob(job);
   const posted = jobPostedAt(job);
-  const isNew = isPostedWithin(posted, 24);
+  // The badges by the clock: after the page hydrates (its server render has none)
+  const now = useClock();
+  const isNew = isPostedWithin(posted, 24, now);
   const isHot =
     (job.urgencyLevel === 'URGENT' || job.urgencyLevel === 'IMMEDIATE') &&
-    isPostedWithin(posted, 72);
+    isPostedWithin(posted, 72, now);
   const canQuickApply = !external && job.applyMethod === 'IN_PLATFORM';
 
   const handleApply = () => {
@@ -280,7 +311,8 @@ export default function PublicJobCard({
             ) : job.company?.logo ? (
               <Image
                 src={job.company.logo}
-                alt={job.company.companyName ?? ''}
+                // Beside the company's name: the name says it (lib/image-alt.ts)
+                alt=""
                 width={40}
                 height={40}
                 sizes="40px"
@@ -342,19 +374,17 @@ export default function PublicJobCard({
                       />{' '}
                       <span className="text-xs text-[var(--text-muted)]">
                         via {/* The client is only a name: the company is the one posting */}
-                        <CompanyNameFilter company={companyRef} onFilter={onCompanyFilter}>
-                          {job.company?.companyName}
-                        </CompanyNameFilter>
+                        {companyName(job.company?.companyName)}
                       </span>
                     </>
                   ) : (
-                    <CompanyNameFilter company={companyRef} onFilter={onCompanyFilter}>
+                    companyName(
                       <SearchHighlight
                         text={job.company?.companyName ?? ''}
                         marked={marks?.companyName}
                         query={searchKeyword}
-                      />
-                    </CompanyNameFilter>
+                      />,
+                    )
                   )}
                   {external ? (
                     // A job from another source: say where it comes from, not
@@ -418,7 +448,11 @@ export default function PublicJobCard({
                 <Briefcase className="h-3.5 w-3.5" /> {experienceText(job)}
               </span>
               <span className="flex items-center gap-1">
-                <Clock className="h-3.5 w-3.5" /> {formatRelativeDate(posted)}
+                <Clock className="h-3.5 w-3.5" />{' '}
+                {/* The server's page can be a minute older than the browser's clock */}
+                <time dateTime={posted} suppressHydrationWarning>
+                  {formatRelativeDate(posted)}
+                </time>
               </span>
               {/* Applicants apply elsewhere for an external job: no count. */}
               {!external && typeof job._applicationCount === 'number' && (
@@ -595,6 +629,8 @@ export default function PublicJobCard({
                 >
                   <ExternalLink className="h-3 w-3" />
                   Apply
+                  {/* Says which job to search engines and screen readers (5 Dec 2026) */}
+                  <span className="sr-only"> for {job.title}</span>
                 </Link>
               </Tooltip>
             )}

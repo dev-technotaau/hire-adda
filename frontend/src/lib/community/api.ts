@@ -163,6 +163,11 @@ export interface PostPage {
   listed: boolean;
   /** The picture link previews show, when the post has no photo of its own */
   picture: string | null;
+  /**
+   * Its Vimeo link's picture, which search engines need to list the video (4
+   * Dec 2026). Null without one, until Vimeo answers, and from an API from before.
+   */
+  videoPicture?: string | null;
 }
 
 /** A filter as it goes in an address: lists as repeated values, defaults left out */

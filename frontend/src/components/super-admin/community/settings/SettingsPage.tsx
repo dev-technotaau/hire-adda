@@ -118,9 +118,8 @@ function PageSection({ on }: { on: boolean }) {
       title="Page"
       about={
         <>
-          One switch for the page and everywhere it’s linked: the Services menu, the footer, the
-          sitemap and the feeds. While it’s off, posts you publish stay private, and go live when
-          it’s switched on.
+          One switch for the page and everywhere it’s linked: the Services menu, the sitemap and the
+          feeds. While it’s off, posts you publish stay private, and go live when it’s switched on.
         </>
       }
     >
@@ -493,13 +492,13 @@ function Form({ saved, onReload }: { saved: Saved; onReload: () => Promise<void>
           ? {
               title: 'Switch the Community Feed on?',
               message:
-                'Anyone can see it straight away, with every published post. It’s also linked from the menu and the footer, and search engines are told about it. Check with your lawyer first that you may show recruiters’ contact details.',
+                'Anyone can see it straight away, with every published post. It’s also linked from the menu, and search engines are told about it. Check with your lawyer first that you may show recruiters’ contact details.',
               confirmLabel: 'Switch it on',
             }
           : {
               title: 'Switch the Community Feed off?',
               message:
-                'Visitors can’t see it or any of its posts, and its links go from the menu and the footer. Nothing is deleted. If it’s off for long, Google may remove it, and only add it back some time after it’s on again.',
+                'Visitors can’t see it or any of its posts, and its link goes from the menu. Nothing is deleted. If it’s off for long, Google may remove it, and only add it back some time after it’s on again.',
               confirmLabel: 'Switch it off',
               variant: 'warning',
             },

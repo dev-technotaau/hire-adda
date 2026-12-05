@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { ExternalLink } from 'lucide-react';
 import type { CommunityPost } from '@/lib/community/types';
 import { cn } from '@/lib/utils';
+import { isOwnSiteLink, postLinkProps } from '@/lib/community/own-links';
 
 /** A link's preview: its picture, title, description and website (PLAN.md 6.2, D13). */
 export default function LinkCard({
@@ -71,11 +72,12 @@ export default function LinkCard({
   );
 
   if (inert) return <div className={look}>{inside}</div>;
+  // Our own pages open here and pass their weight; others: a new tab, nofollow ugc
+  const own = isOwnSiteLink(link.url);
   return (
     <a
       href={link.url}
-      target="_blank"
-      rel="nofollow ugc noopener noreferrer"
+      {...postLinkProps(link.url)}
       onClick={onOpen}
       className={cn(
         look,
@@ -83,7 +85,7 @@ export default function LinkCard({
       )}
     >
       {inside}
-      <span className="sr-only">(opens in a new tab)</span>
+      {!own && <span className="sr-only">(opens in a new tab)</span>}
     </a>
   );
 }

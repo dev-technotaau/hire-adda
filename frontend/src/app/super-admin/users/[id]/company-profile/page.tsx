@@ -739,7 +739,7 @@ function BrandingImage({
           )}
         </div>
         <div className="flex flex-col gap-2">
-          <label className="cursor-pointer">
+          <label className="relative cursor-pointer">
             <input
               type="file"
               accept=".jpg,.jpeg,.png,.webp"

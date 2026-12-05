@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import DashboardHeader from './DashboardHeader';
 import MobileSidebar from './MobileSidebar';
+import { NavParentProvider } from './nav-parent';
 import Sidebar from './Sidebar';
 import EmployerPlanGuard from '@/components/billing/EmployerPlanGuard';
 import TeamRouteGuard from '@/components/team/TeamRouteGuard';
@@ -139,39 +140,46 @@ export default function DashboardLayout({
   const page = user.role === 'EMPLOYER' ? <TeamRouteGuard>{children}</TeamRouteGuard> : children;
 
   return (
-    <div className="flex min-h-dvh flex-1 flex-col bg-[var(--bg-secondary)]">
-      <DashboardHeader />
-      <MobileSidebar />
-      <div className="flex flex-1">
-        <Sidebar />
-        {/* Extra bottom padding (pb-20 at every breakpoint, set after each p-* so
+    // A page whose address has no sidebar item names the one it's under
+    <NavParentProvider>
+      <div className="flex min-h-dvh flex-1 flex-col bg-[var(--bg-secondary)]">
+        <DashboardHeader />
+        <MobileSidebar />
+        <div className="flex flex-1">
+          <Sidebar />
+          {/* Extra bottom padding (pb-20 at every breakpoint, set after each p-* so
             the responsive shorthand can't override it) keeps the last row of
             content — pagination especially — clear of the fixed BackToTop button
             in the bottom-right corner. A fitScreen page never scrolls the window
             (BackToTop shows from 400px down), so it is padded evenly instead, and
-            the area is the screen less the header (h-20 and its 1px border). */}
-        {/* Dashboards show personal data: recordings and heatmaps keep a
+            the area is the screen less the header (h-20 and its 1px border).
+            Its scrolling panes are `relative` (4 Dec 2026): an absolutely placed
+            element inside one (an sr-only input, dropzone's input) with no
+            positioned box around it sits against the page instead, below the
+            fold, and the window then scrolls and shows white under the layout. */}
+          {/* Dashboards show personal data: recordings and heatmaps keep a
             placeholder for every text in here (lib/analytics/privacy.ts) */}
-        <main
-          className={
-            fitScreen
-              ? 'flex h-[calc(100dvh-5rem-1px)] flex-1 flex-col overflow-x-hidden p-4 sm:p-6 lg:p-8'
-              : 'flex flex-1 flex-col overflow-x-hidden p-4 pb-20 sm:p-6 sm:pb-20 lg:p-8 lg:pb-20'
-          }
-          {...PRIVATE}
-        >
-          {/* Meta's warnings about the WhatsApp number, for anyone who works its
+          <main
+            className={
+              fitScreen
+                ? 'flex h-[calc(100dvh-5rem-1px)] flex-1 flex-col overflow-x-hidden p-4 sm:p-6 lg:p-8'
+                : 'flex flex-1 flex-col overflow-x-hidden p-4 pb-20 sm:p-6 sm:pb-20 lg:p-8 lg:pb-20'
+            }
+            {...PRIVATE}
+          >
+            {/* Meta's warnings about the WhatsApp number, for anyone who works its
               inbox: no one page is guaranteed to be opened, and these decide whether
               the number keeps working. Nothing for everyone else. */}
-          <AccountAlertBanner />
-          {/* Candidates and employers: a mobile number to add or verify, or
+            <AccountAlertBanner />
+            {/* Candidates and employers: a mobile number to add or verify, or
               WhatsApp to switch on, linking to Settings (hides itself otherwise) */}
-          <ContactVerificationBanner />
-          {needsEmployerGuard ? <EmployerPlanGuard>{page}</EmployerPlanGuard> : page}
-        </main>
+            <ContactVerificationBanner />
+            {needsEmployerGuard ? <EmployerPlanGuard>{page}</EmployerPlanGuard> : page}
+          </main>
+        </div>
+        {/* Back from an employer's site: "Did you apply?" (candidates only) */}
+        <ApplyReturnPrompt />
       </div>
-      {/* Back from an employer's site: "Did you apply?" (candidates only) */}
-      <ApplyReturnPrompt />
-    </div>
+    </NavParentProvider>
   );
 }

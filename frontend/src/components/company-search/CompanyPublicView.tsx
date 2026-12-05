@@ -1,8 +1,11 @@
 import Link from 'next/link';
 import Image from 'next/image';
+import { coverAlt, logoAlt, officePhotoAlt, personAlt } from '@/lib/image-alt';
 import { isOptimisableImageHost } from '@/lib/image-host';
 import PublicJobCard from '@/components/job-search/PublicJobCard';
 import Breadcrumbs from '@/components/common/Breadcrumbs';
+import LinkGroupsNav from '@/components/seo/LinkGroupsNav';
+import type { CompanyPageLinks } from '@/lib/site-lists';
 import {
   Building2,
   MapPin,
@@ -22,7 +25,9 @@ import Card from '@/components/ui/Card';
 import Badge from '@/components/ui/Badge';
 import CompanyDetailTabs from '@/components/company-search/CompanyDetailTabs';
 import type { CompanyTabKey } from '@/components/company-search/company-tabs-helpers';
+import type { ComponentProps } from 'react';
 import CompanyJobsTab from '@/components/company-search/CompanyJobsTab';
+import OfficeMediaStrip, { officePhotosOf } from '@/components/company-search/OfficeMediaStrip';
 import CompanyFollowButton from '@/components/company-search/CompanyFollowButton';
 import SocialLinksBento from '@/components/common/SocialLinksBento';
 // Helper lives in a non-'use client' module so the server page can call it
@@ -96,6 +101,14 @@ export interface CompanyPublicViewProps {
   availableTabs: Set<CompanyTabKey>;
   /** The employer's own preview (see above) */
   preview?: boolean;
+  /**
+   * Its industry's and place's company pages, its jobs page and more
+   * companies of its industry, read on the server (5 Dec 2026,
+   * lib/site-lists companyPageLinks). None on the employer's preview.
+   */
+  links?: CompanyPageLinks;
+  /** The Jobs tab's view as the server read it (5 Dec 2026, CompanyJobsTab `initial`) */
+  initialJobs?: ComponentProps<typeof CompanyJobsTab>['initial'];
 }
 
 export default function CompanyPublicView({
@@ -104,6 +117,8 @@ export default function CompanyPublicView({
   activeTab,
   availableTabs,
   preview = false,
+  links,
+  initialJobs,
 }: CompanyPublicViewProps) {
   const { company, jobs, openJobsCount } = data;
   const unclaimed = Boolean(data.unclaimed);
@@ -184,6 +199,7 @@ export default function CompanyPublicView({
     ...new Set((company.employeeResourceGroups ?? []).map((g) => g.trim()).filter(Boolean)),
   ];
   const video = videoEmbedOf(company.companyVideoUrl);
+  const officePhotos = officePhotosOf(company.officePhotos);
 
   return (
     <div className="under-public-header bg-[var(--bg)]">
@@ -201,7 +217,7 @@ export default function CompanyPublicView({
         {company.coverImage ? (
           <Image
             src={company.coverImage}
-            alt={`${company.companyName} cover`}
+            alt={coverAlt(company.companyName, company.coverDrawn)}
             fill
             priority
             sizes="100vw"
@@ -236,7 +252,7 @@ export default function CompanyPublicView({
                 {company.logo ? (
                   <Image
                     src={company.logo}
-                    alt={company.companyName}
+                    alt={logoAlt(company.companyName)}
                     width={128}
                     height={128}
                     sizes="(max-width: 640px) 96px, (max-width: 1024px) 112px, 128px"
@@ -309,7 +325,18 @@ export default function CompanyPublicView({
               <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--text-muted)]">
                 {company.industry && (
                   <span className="flex items-center gap-1">
-                    <Briefcase className="h-3.5 w-3.5" /> {company.industry}
+                    <Briefcase className="h-3.5 w-3.5" />{' '}
+                    {links?.industryHref ? (
+                      // Its industry's companies (5 Dec 2026)
+                      <Link
+                        href={links.industryHref}
+                        className="hover:text-primary hover:underline"
+                      >
+                        {company.industry}
+                      </Link>
+                    ) : (
+                      company.industry
+                    )}
                     {subIndustry ? ` · ${subIndustry}` : ''}
                   </span>
                 )}
@@ -321,7 +348,14 @@ export default function CompanyPublicView({
                 {location && (
                   <span className="flex items-center gap-1">
                     <MapPin className="h-3.5 w-3.5" />
-                    {location}
+                    {links?.placeHref ? (
+                      // Its place's companies (5 Dec 2026)
+                      <Link href={links.placeHref} className="hover:text-primary hover:underline">
+                        {location}
+                      </Link>
+                    ) : (
+                      location
+                    )}
                   </span>
                 )}
                 {company.foundedYear && (
@@ -467,6 +501,14 @@ export default function CompanyPublicView({
                     />
                   </Card>
                 )}
+                {/* The video and the first office photos, where search engines see them */}
+                <OfficeMediaStrip
+                  companyName={company.companyName}
+                  city={company.city}
+                  video={video}
+                  photos={officePhotos}
+                  galleryHref={availableTabs.has('gallery') ? '?tab=gallery' : undefined}
+                />
                 {/* "What they offer": up to 8, what candidates look for first leading */}
                 {offer.length > 0 && (
                   <Card padding="lg">
@@ -635,6 +677,8 @@ export default function CompanyPublicView({
                       {jobs.slice(0, 3).map((j) => (
                         <li key={j.id}>
                           <PublicJobCard
+                            // On the company's own page its name would lead back here
+                            linkCompany={false}
                             job={{
                               ...j,
                               experienceMin: j.experienceMin ?? 0,
@@ -822,7 +866,11 @@ export default function CompanyPublicView({
                             // eslint-disable-next-line @next/next/no-img-element
                             <img
                               src={p.imageUrl}
-                              alt={p.name ?? 'Leader'}
+                              alt={personAlt({
+                                name: p.name,
+                                role: p.designation,
+                                company: company.companyName,
+                              })}
                               className="h-14 w-14 shrink-0 rounded-full object-cover"
                             />
                           )}
@@ -948,13 +996,20 @@ export default function CompanyPublicView({
                           caption?: string;
                           location?: string;
                         }>
-                      ).map((p, i) => (
+                      ).map((p, i, all) => (
                         <li key={`photo-${i}`} className="overflow-hidden rounded-xl">
                           {p.url && (
                             // eslint-disable-next-line @next/next/no-img-element
                             <img
                               src={p.url}
-                              alt={p.caption ?? `${company.companyName} office`}
+                              alt={officePhotoAlt({
+                                company: company.companyName,
+                                caption: p.caption,
+                                location: p.location,
+                                city: company.city,
+                                index: i,
+                                count: all.length,
+                              })}
                               className="aspect-video w-full object-cover"
                             />
                           )}
@@ -991,6 +1046,7 @@ export default function CompanyPublicView({
               <CompanyJobsTab
                 slug={slug}
                 source={preview ? 'preview' : 'public'}
+                initial={preview ? undefined : initialJobs}
                 company={{
                   id: company.id,
                   slug: company.slug,
@@ -1118,6 +1174,10 @@ export default function CompanyPublicView({
           </aside>
         </div>
       </section>
+
+      {/* More companies of its industry, its jobs page, its industry's and
+          place's company pages (5 Dec 2026) */}
+      {links && <LinkGroupsNav label="More companies" groups={links.groups} />}
 
       {/* Breadcrumbs — sit at the bottom of the page (above the
         site footer) instead of the traditional top placement, for

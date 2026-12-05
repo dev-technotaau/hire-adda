@@ -183,6 +183,7 @@ function FullPost({
           eager={eager}
           sizes={IMAGE_SIZES.full}
           label={`Photos and videos in ${post.title}`}
+          heading={post.title}
         />
       )}
       {post.video && <EmbedPlayer video={post.video} title={post.title} onOpenLink={opened} />}

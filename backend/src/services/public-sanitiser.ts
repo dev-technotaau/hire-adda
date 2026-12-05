@@ -207,10 +207,30 @@ export function maskConfidentialCompany(job: any): any {
 }
 
 /**
+ * Whether a company's cover is the pattern the jobs engine drew for it, from
+ * its logo's colours or its name (ingest/companies/branding.ts: `externalBranding.
+ * cover.kind` 'generated'), and still the cover: one the employer uploaded
+ * since has another address. A drawn cover is decoration: no alt text, and
+ * not a picture to list for image search (4 Dec 2026).
+ */
+export function isDrawnCover(coverImage: unknown, externalBranding: unknown): boolean {
+  if (typeof coverImage !== 'string' || !coverImage) return false;
+  const cover =
+    externalBranding && typeof externalBranding === 'object'
+      ? (externalBranding as { cover?: { kind?: unknown; publicId?: unknown } | null }).cover
+      : null;
+  if (cover?.kind !== 'generated') return false;
+  return typeof cover.publicId === 'string' && cover.publicId
+    ? coverImage.includes(cover.publicId)
+    : true;
+}
+
+/**
  * Sanitise a single company document for public consumption.
  * Strips employer-internal fields that aren't suitable for the public
  * directory. The auth-gated `/employer/profile` endpoint returns
  * everything; this trimmed view is what guests see on /companies/{slug}.
+ * `coverDrawn` says when the cover is a drawn pattern (isDrawnCover).
  */
 export function sanitiseCompanyForPublic(company: any): any {
   if (!company) return company;
@@ -248,7 +268,26 @@ export function sanitiseCompanyForPublic(company: any): any {
     longitude: _longitude,
     ...safe
   } = company;
-  return safe;
+  return 'coverImage' in company
+    ? { ...safe, coverDrawn: isDrawnCover(company.coverImage, company.externalBranding) }
+    : safe;
+}
+
+/**
+ * Whether a search goes past the guest cap freely (owner decision, 5 Dec
+ * 2026): a signed-in visitor's, a server render's, and anyone's browsing, so
+ * a list, a city or role page and a company's jobs page through to the end
+ * for every visitor and search engine alike. Only a guest's search by words
+ * (`query`) keeps the sign-in wall: those pages are never indexed, so what a
+ * guest sees there needn't match what a crawler sees. The wall stopped every
+ * guest list at 30 results before, which left page 3 on unreachable.
+ */
+export function guestCapExempt(input: {
+  authenticated?: boolean;
+  serverRender?: boolean;
+  query?: string;
+}): boolean {
+  return Boolean(input.authenticated || input.serverRender || !input.query?.trim());
 }
 
 /**
@@ -257,6 +296,7 @@ export function sanitiseCompanyForPublic(company: any): any {
  * trim the items + signal the soft-wall via `loginRequired: true`.
  * `totalMatching` keeps what a signed-in visitor would find, for the prompt's "N more":
  * `total` stops at the cap because that is all a guest can page through.
+ * Callers pass `authenticated: guestCapExempt(input)`.
  */
 export function applyGuestResultCap<T>(
   items: T[],

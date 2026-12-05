@@ -240,7 +240,11 @@ const nextConfig: NextConfig = {
         headers: [{ key: 'Content-Type', value: 'application/json' }],
       },
       {
-        // Android Digital Asset Links — JSON, standard Content-Type.
+        // Android Digital Asset Links — JSON, standard Content-Type. An empty
+        // list until an Android app exists (5 Dec 2026: it named a placeholder
+        // package with a made-up certificate fingerprint). With one, add a
+        // statement per signing key: relation delegate_permission/common.handle_all_urls,
+        // target { namespace: android_app, package_name, sha256_cert_fingerprints }.
         source: '/.well-known/assetlinks.json',
         headers: [{ key: 'Content-Type', value: 'application/json' }],
       },

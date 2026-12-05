@@ -25,8 +25,12 @@
  *
  * Behaviour:
  *   - URL <-> filter state synced via query params.
- *   - Soft-walls guests at 30 results: they page through those (2 pages of
- *     20), and LoginToContinueBanner shows after the 30th card.
+ *   - Soft-walls a guest's search by words at 30 results: they page through
+ *     those (2 pages of 20), and LoginToContinueBanner shows after the 30th
+ *     card. Browsing (a list, a city's or a role's page, filters without
+ *     words) pages through to the end for everyone (5 Dec 2026).
+ *   - The server renders the first view (`initialResults`) and each page is a
+ *     link to its own address, so search engines read every page's jobs.
  *   - Records every successful search to SearchHistory (server-side) so
  *     the chip carousel stays warm.
  *   - Multiple guest CTAs interleaved: InlineSignupCard every 8 cards,
@@ -35,7 +39,7 @@
  */
 
 import { useEffect, useMemo, useState } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { Search, Loader2, Filter as FilterIcon, SlidersHorizontal, X } from 'lucide-react';
 import Pagination from '@/components/ui/Pagination';
@@ -48,6 +52,13 @@ import PlacePicker from '@/components/search/PlacePicker';
 import PlaceSearchSummary from '@/components/search/PlaceSearchSummary';
 import { placeEntriesOf } from '@/lib/places';
 import { queryToReplace } from '@/lib/query-sync';
+import {
+  filtersFromQuery,
+  JOB_FILTER_KEYS,
+  JOB_PAGE_SIZE,
+  pageFromQuery,
+  sameFilters,
+} from '@/lib/list-address';
 import ExperienceSelect, { type ExperienceValue } from '@/components/ui/ExperienceSelect';
 import AdvancedFilters, {
   ActiveFilterTags,
@@ -70,7 +81,11 @@ import NarrowResultsCta from './NarrowResultsCta';
 import ExitIntentSaveSearchModal from './ExitIntentSaveSearchModal';
 import JobSearchHistoryChips from './JobSearchHistoryChips';
 import KeywordSyntaxHelp from './KeywordSyntaxHelp';
-import { publicJobsService, type JobSearchCompanyRef } from '@/services/public-jobs.service';
+import {
+  publicJobsService,
+  type JobSearchCompanyRef,
+  type PublicJobSearchResult,
+} from '@/services/public-jobs.service';
 import { companyFilterSection, useEmployerChoice } from '@/components/jobs/CompanyFilterField';
 import { searchHistoryService } from '@/services/search-history.service';
 import { useAuthStore } from '@/store/auth.store';
@@ -128,48 +143,23 @@ interface Props {
    * seeing they were inside it.
    */
   presetChips?: PresetChip[];
+  /**
+   * The list as the server fetched it for this address (5 Dec 2026): the
+   * filters it asked with (the page's own and the address's) and the page.
+   * Its job cards are then in the page's HTML, where search engines read
+   * them: the browser's own fetch goes through /api/, which robots.txt keeps
+   * them out of. The list refreshes it once in the background, as it fetched
+   * it before. Left out for a search by words, which a guest's list caps.
+   */
+  initialResults?: {
+    filters: Record<string, string>;
+    page: number;
+    result: PublicJobSearchResult;
+  };
 }
 
-const FILTER_KEYS = [
-  'q',
-  // What a landing page shows (its address says so; these only arrive here from old links)
-  'curated',
-  'role',
-  'title',
-  'location',
-  // The location box's picked places, aligned with `location` (lib/places.ts)
-  'place',
-  // A city's or state's search with the India-wide jobs too (the chip)
-  'panIndia',
-  'cities',
-  'skills',
-  'designation',
-  'experienceMin',
-  'experienceMax',
-  'experienceLevel',
-  'workMode',
-  'jobType',
-  'industry',
-  'department',
-  'category',
-  'qualification',
-  'shiftType',
-  'companyType',
-  // The Company filter: a company's id (a job card's logo or name sets it too)
-  'employer',
-  'educationRequired',
-  'salaryMin',
-  'salaryMax',
-  'salaryBucket',
-  'postedAfter',
-  'easyApply',
-  // What jobs offer (28 Nov 2026)
-  'benefits',
-  'latitude',
-  'longitude',
-  'radiusKm',
-  'sortBy',
-] as const;
+// The filters in the address (lib/list-address.ts, shared with the server pages)
+const FILTER_KEYS = JOB_FILTER_KEYS;
 
 /** The address's parameters this shell owns: the filters and the page */
 const SHELL_PARAMS: ReadonlySet<string> = new Set<string>([...FILTER_KEYS, 'page']);
@@ -264,12 +254,7 @@ const FILTER_SECTIONS: FilterSection[] = [
 ];
 
 function paramsToFilters(sp: URLSearchParams): Record<string, string> {
-  const filters: Record<string, string> = {};
-  for (const k of FILTER_KEYS) {
-    const v = sp.get(k);
-    if (v) filters[k] = v;
-  }
-  return filters;
+  return filtersFromQuery(sp, FILTER_KEYS);
 }
 
 /** The address's query: what the visitor chose, not what the landing page already says. */
@@ -292,8 +277,10 @@ export default function PublicJobListingShell({
   heroSubtitle,
   seoIntro,
   presetChips,
+  initialResults,
 }: Props) {
   const router = useRouter();
+  const pathname = usePathname();
   const searchParams = useSearchParams();
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const role = useAuthStore((s) => s.user?.role);
@@ -306,7 +293,8 @@ export default function PublicJobListingShell({
   // "Near me": the point jobs are measured from, and what it's called
   const hasPoint = Boolean(filters.latitude && filters.longitude);
   const nearPlace = useNearLabel(filters.latitude, filters.longitude);
-  const [page, setPage] = useState<number>(() => Number(searchParams?.get('page') ?? '1') || 1);
+  // Read as the server reads it (lib/list-address.ts), so its first view is this one
+  const [page, setPage] = useState<number>(() => pageFromQuery(searchParams));
   const [advancedOpen, setAdvancedOpen] = useState(false);
   /**
    * Which Date-Posted chip is highlighted.
@@ -335,6 +323,12 @@ export default function PublicJobListingShell({
     if (query !== null) router.replace(query ? `?${query}` : '?', { scroll: false });
   }, [filters, page, router, searchParams, initialFilters]);
 
+  // The server's fetch of this very view, while the visitor hasn't changed it
+  const serverView =
+    initialResults && initialResults.page === page && sameFilters(initialResults.filters, filters)
+      ? initialResults.result
+      : undefined;
+
   // Server query — drives the results list.
   const { data, isLoading, isFetching, isPlaceholderData } = useQuery({
     queryKey: ['public-jobs', filters, page],
@@ -342,10 +336,16 @@ export default function PublicJobListingShell({
       publicJobsService.search({
         ...filters,
         page,
-        limit: 20,
+        limit: JOB_PAGE_SIZE,
       }),
     placeholderData: (prev) => prev,
+    // In the HTML from the start (search engines read it), then refreshed once
+    // in the background as before: `initialDataUpdatedAt: 0` makes it stale
+    initialData: serverView,
+    ...(serverView ? { initialDataUpdatedAt: 0 } : {}),
   });
+  // That background refresh says nothing on screen: the list is already there
+  const refreshingServerView = Boolean(serverView) && data === serverView;
   // A spelling the jobs know better, for words that found something (the
   // server corrects words that found nothing itself: data.search)
   const { data: didYouMeanData } = useDidYouMean(filters.q ?? '', 'jobs');
@@ -679,6 +679,12 @@ export default function PublicJobListingShell({
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
+  /** A page of this list at its own address: the visitor's filters and the page number */
+  function pageHref(next: number): string {
+    const query = filtersToParams(filters, next, initialFilters).toString();
+    return `${pathname ?? ''}${query ? `?${query}` : ''}`;
+  }
+
   const items = data?.items ?? [];
   // A signed-in candidate's match on each (the listing is the same for everyone)
   const matches = useJobMatches(items.map((job) => job.id));
@@ -686,7 +692,7 @@ export default function PublicJobListingShell({
   const openHandlers = useSearchReporting('JOBS', filters, {
     ready: Boolean(data) && !isPlaceholderData && !isLoading,
     page,
-    pageSize: 20,
+    pageSize: JOB_PAGE_SIZE,
     total: data?.pagination.totalMatching ?? data?.pagination.total ?? 0,
     query: filters.q,
     location: filters.location,
@@ -700,7 +706,7 @@ export default function PublicJobListingShell({
   const totalMatching = data?.pagination.totalMatching;
   // Guests can only page through up to `cap` results before the soft-wall;
   // bound the numbered pages so we never offer pages past the guest cap.
-  const pageSize = 20;
+  const pageSize = JOB_PAGE_SIZE;
   const navigableTotal = cap ? Math.min(total, cap) : total;
   // Page numbers also stop at the search engine's result window (`maxPage`,
   // 500 pages of 20); deeper results are reachable by narrowing the search.
@@ -1080,14 +1086,15 @@ export default function PublicJobListingShell({
                 shown={navigableTotal}
               />
             )}
-            {isFetching && items.length > 0 && (
+            {isFetching && items.length > 0 && !refreshingServerView && (
               <div className="mt-3 flex items-center justify-center gap-1 text-xs text-[var(--text-muted)]">
                 <Loader2 className="h-3 w-3 animate-spin" /> Refreshing…
               </div>
             )}
 
             {/* Guests too, up to the cap. `loginRequired` can't decide this: the API sends it on
-                every page whenever more than the cap matched. */}
+                every page whenever more than the cap matched. Each page is a link
+                to its own address (5 Dec 2026), which search engines follow. */}
             {totalPages > 1 && (
               <Pagination
                 className="mt-6"
@@ -1096,6 +1103,7 @@ export default function PublicJobListingShell({
                 onPageChange={handlePageChange}
                 totalItems={navigableTotal}
                 pageSize={pageSize}
+                hrefFor={pageHref}
               />
             )}
           </div>

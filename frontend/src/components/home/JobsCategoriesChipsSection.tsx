@@ -45,8 +45,14 @@ import {
   HeartHandshake,
   type LucideIcon,
 } from 'lucide-react';
-import { curatedService, type CuratedListing } from '@/services/curated.service';
+import {
+  curatedService,
+  someCuratedLinks,
+  type CuratedLink,
+  type CuratedLinks,
+} from '@/services/curated.service';
 import { curatedHref, curatedAriaLabel } from '@/lib/curated-href';
+import { useSiteLinks } from '@/components/layout/SiteLinksContext';
 
 /** Maps slug → icon. Falls back to a generic icon for unmapped slugs. */
 const ICON_BY_SLUG: Record<string, LucideIcon> = {
@@ -108,19 +114,23 @@ interface Props {
 }
 
 export default function JobsCategoriesChipsSection({ limit = 13, className }: Props) {
-  const { data } = useQuery({
+  // The menu's links the server read for the page (5 Dec 2026): the chips are
+  // in its HTML, where search engines read them
+  const fromServer = someCuratedLinks(useSiteLinks()?.menu);
+  const { data } = useQuery<CuratedLinks>({
     queryKey: ['curated-menu-home-section1'],
     queryFn: () => curatedService.menu(),
     staleTime: 10 * 60 * 1000,
+    initialData: fromServer,
   });
 
-  const demand = (data?.JOB_DEMAND ?? []) as CuratedListing[];
-  const categories = (data?.JOB_CATEGORY ?? []) as CuratedListing[];
+  const demand = data?.JOB_DEMAND ?? [];
+  const categories = data?.JOB_CATEGORY ?? [];
 
   // Mix: ~6 demand + ~7 category, capped at `limit`.
   const demandCount = Math.min(demand.length, Math.floor(limit / 2));
   const categoryCount = Math.min(categories.length, limit - demandCount);
-  const items: CuratedListing[] = [
+  const items: CuratedLink[] = [
     ...demand.slice(0, demandCount),
     ...categories.slice(0, categoryCount),
   ].slice(0, limit);

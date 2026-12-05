@@ -16,22 +16,31 @@
  *     through the curatedHref helper internally).
  *
  * Sections are separated by a thin horizontal divider for visual rhythm.
- * Data fetched once via TanStack Query (10min staleTime).
+ * Data fetched once via TanStack Query (10min staleTime), from the links the
+ * server read for the page (5 Dec 2026, SiteLinksContext): they're in its
+ * HTML, where search engines read them (the browser's own fetch goes
+ * through /api/, which robots.txt keeps them out of).
  */
 
 import { useState } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronDown, ChevronUp } from 'lucide-react';
-import { curatedService, type CuratedListing } from '@/services/curated.service';
+import {
+  curatedService,
+  someCuratedLinks,
+  type CuratedLink,
+  type CuratedLinks,
+} from '@/services/curated.service';
 import { curatedHref, curatedAriaLabel } from '@/lib/curated-href';
+import { useSiteLinks } from './SiteLinksContext';
 
 const ROWS_DEFAULT = 5;
 const COLUMNS = 5;
 
 interface SectionProps {
   heading: string;
-  items: CuratedListing[];
+  items: CuratedLink[];
 }
 
 function FooterSection({ heading, items }: SectionProps) {
@@ -91,20 +100,19 @@ function FooterSection({ heading, items }: SectionProps) {
 }
 
 export default function FooterMegaSection() {
-  const { data } = useQuery({
+  const fromServer = someCuratedLinks(useSiteLinks()?.footer);
+  const { data } = useQuery<CuratedLinks>({
     queryKey: ['curated-footer'],
     queryFn: () => curatedService.footer(),
     staleTime: 10 * 60 * 1000,
+    initialData: fromServer,
   });
 
-  const findJobs = (data?.JOB_LOCATION ?? []) as CuratedListing[];
-  const popularJobs = [
-    ...((data?.JOB_DEMAND ?? []) as CuratedListing[]),
-    ...((data?.JOB_CATEGORY ?? []) as CuratedListing[]),
-  ].slice(0, 50);
+  const findJobs = data?.JOB_LOCATION ?? [];
+  const popularJobs = [...(data?.JOB_DEMAND ?? []), ...(data?.JOB_CATEGORY ?? [])].slice(0, 50);
   // "Jobs by Department" is temporarily hidden — restore together with its
   // section and its preceding divider in the markup below.
-  // const byDepartment = (data?.JOB_DEPARTMENT ?? []) as CuratedListing[];
+  // const byDepartment = data?.JOB_DEPARTMENT ?? [];
 
   // Hide entirely if curated data hasn't loaded yet — nothing to show.
   // byDepartment is deliberately NOT counted while its section is hidden:

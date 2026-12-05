@@ -30,6 +30,7 @@ import Button from '@/components/ui/Button';
 import { JOB_TYPE_LABELS, WORK_MODE_LABELS } from '@/constants/enums';
 import { formatSalaryAsLPA } from '@/utils/format';
 import { formatRelativeDate, formatSalaryRange, truncate, jobPostedAt } from '@/lib/utils';
+import { useClock } from '@/hooks/use-clock';
 import { htmlToText } from '@/lib/html-text';
 import { useAuthGate } from '@/hooks/use-auth-gate';
 import { candidateApplyHref } from '@/lib/job-apply';
@@ -37,6 +38,7 @@ import { analytics } from '@/lib/analytics/track';
 import { experienceText, isExternalJob, jobTypeKnown, sourceLogoOf } from '@/lib/external-jobs';
 import SourceLogo from '@/components/jobs/SourceLogo';
 import type { PublicJobCardData } from '@/components/job-search/PublicJobCard';
+import { jobCompanyHref } from '@/components/jobs/CompanyFilterTrigger';
 import ExternalApplyLink from '@/components/jobs/ExternalApplyLink';
 import JobShareButton from '@/components/jobs/JobShareButton';
 import BenefitChips from '@/components/benefits/BenefitChips';
@@ -48,10 +50,11 @@ interface Props {
 }
 
 // Copied verbatim from PublicJobCard so behaviour is identical.
-function isPostedWithin(postedAt: string, hours: number): boolean {
+/** Posted within so many hours of `now` (none while the page hydrates: lib use-clock) */
+function isPostedWithin(postedAt: string, hours: number, now: number | null): boolean {
   const d = new Date(postedAt);
-  if (Number.isNaN(d.getTime())) return false;
-  return Date.now() - d.getTime() <= hours * 60 * 60 * 1000;
+  if (now === null || Number.isNaN(d.getTime())) return false;
+  return now - d.getTime() <= hours * 60 * 60 * 1000;
 }
 function jobDetailHref(job: PublicJobCardData): string {
   return job.slug ? `/jobs/${job.slug}` : `/jobs/${job.id}`;
@@ -62,10 +65,14 @@ export default function HomeJobCard({ job, isGuest }: Props) {
   const guest = isGuest ?? !isAuthenticated;
 
   const showLPA = (job.currency || 'INR').toUpperCase() === 'INR' && job.salaryType === 'ANNUAL';
-  const isNew = isPostedWithin(jobPostedAt(job), 24);
+  // The company's page, when it has a public one (5 Dec 2026)
+  const companyHref = jobCompanyHref(job);
+  // The badges by the clock: after the page hydrates (its server render has none)
+  const now = useClock();
+  const isNew = isPostedWithin(jobPostedAt(job), 24, now);
   const isHot =
     (job.urgencyLevel === 'URGENT' || job.urgencyLevel === 'IMMEDIATE') &&
-    isPostedWithin(jobPostedAt(job), 72);
+    isPostedWithin(jobPostedAt(job), 72, now);
   // A job from another source is applied to on the employer's site.
   const external = isExternalJob(job);
   const canQuickApply = !external && job.applyMethod === 'IN_PLATFORM';
@@ -115,7 +122,8 @@ export default function HomeJobCard({ job, isGuest }: Props) {
           ) : job.company?.logo ? (
             <Image
               src={job.company.logo}
-              alt={job.company.companyName ?? ''}
+              // Beside the company's name: the name says it (lib/image-alt.ts)
+              alt=""
               width={44}
               height={44}
               sizes="44px"
@@ -150,9 +158,18 @@ export default function HomeJobCard({ job, isGuest }: Props) {
             )}
           </div>
           <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-sm text-[var(--text-secondary)]">
-            <span className="truncate">
-              {job.isConfidential ? 'Confidential Company' : (job.company?.companyName ?? '')}
-            </span>
+            {companyHref ? (
+              <Link
+                href={companyHref}
+                className="hover:text-primary truncate underline-offset-2 transition-colors hover:underline"
+              >
+                {job.company?.companyName ?? ''}
+              </Link>
+            ) : (
+              <span className="truncate">
+                {job.isConfidential ? 'Confidential Company' : (job.company?.companyName ?? '')}
+              </span>
+            )}
             {external ? (
               <>
                 <span className="inline-flex flex-none items-center gap-0.5 rounded-full bg-[var(--bg-tertiary)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]">
@@ -205,7 +222,11 @@ export default function HomeJobCard({ job, isGuest }: Props) {
           <Briefcase className="h-3.5 w-3.5" /> {experienceText(job)}
         </span>
         <span className="flex items-center gap-1">
-          <Clock className="h-3.5 w-3.5" /> {formatRelativeDate(jobPostedAt(job))}
+          <Clock className="h-3.5 w-3.5" />{' '}
+          {/* The server's page can be a minute older than the browser's clock */}
+          <time dateTime={jobPostedAt(job)} suppressHydrationWarning>
+            {formatRelativeDate(jobPostedAt(job))}
+          </time>
         </span>
       </div>
 
@@ -276,6 +297,8 @@ export default function HomeJobCard({ job, isGuest }: Props) {
               className="hover:bg-primary flex w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--border)] px-4 py-2 text-sm font-medium text-[var(--text)] transition-colors hover:border-transparent hover:text-white"
             >
               {job.applyMethod === 'EXTERNAL_URL' ? 'View & apply' : 'View job'}
+              {/* Says which job to search engines and screen readers (5 Dec 2026) */}
+              <span className="sr-only">: {job.title}</span>
             </Link>
           )}
         </div>

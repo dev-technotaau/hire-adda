@@ -28,6 +28,7 @@ jest.mock('../public-sanitiser', () => ({
   sanitiseCompanyForPublic: (company: unknown) => company,
   sanitiseJobForPublic: (job: unknown) => job,
   applyGuestResultCap: (items: unknown[], pagination: unknown) => ({ items, pagination }),
+  guestCapExempt: jest.requireActual('../public-sanitiser').guestCapExempt,
 }));
 jest.mock('../../ingest/surface-scope', () => ({ jobSurfaceWhere: jest.fn(async () => ({})) }));
 jest.mock('../../ingest/job-page', () => ({

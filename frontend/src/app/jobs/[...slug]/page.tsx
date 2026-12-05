@@ -21,8 +21,8 @@ import {
 } from '@/lib/json-ld';
 import { jobPostingInputFor } from '@/lib/job-posting-markup';
 import { generateMetadata as buildMetadata, PaginationLinks } from '@/components/common/SEO';
-
-const LISTING_PAGE_SIZE = 20;
+import LinkGroupsNav from '@/components/seo/LinkGroupsNav';
+import { listNeighbours, pageFromQuery } from '@/lib/list-address';
 import {
   parseJobSearchSlug,
   presetFromSlug,
@@ -35,8 +35,20 @@ import {
 } from '@/lib/job-slug-resolver';
 import { curatedHref } from '@/lib/curated-href';
 import { landingWorthIndexing } from '@/lib/landing-index';
-import { fetchRelatedLandings, pageFacts, relatedLandings } from '@/lib/job-landings';
-import { fetchTopJobsForPreset, fetchTotalForPreset } from '@/lib/landing-search';
+import {
+  fetchRelatedLandings,
+  jobPageLinks,
+  landingTrail,
+  pageFacts,
+  relatedLandings,
+} from '@/lib/job-landings';
+import Breadcrumbs from '@/components/common/Breadcrumbs';
+import {
+  fetchJobListView,
+  fetchTopJobsForPreset,
+  fetchTotalForPreset,
+  type PublicJobListItem,
+} from '@/lib/landing-search';
 import { fetchCuratedListing, type CuratedListing } from '@/services/curated.service';
 import { getPublicJobsFaqs } from '@/data/faqs';
 import FaqSection from '@/components/common/FaqSection';
@@ -194,26 +206,23 @@ export async function generateMetadata({
   const hero = landingHero(match, row);
   const canonical = landingCanonical(match, segments, row);
 
-  // Pagination link tags for the listing variants — same canonical
-  // points to page 1 to avoid duplicate-content; prev/next encode the
-  // adjacent pages so Bing/Yandex/screen-readers can navigate.
-  const pageNum = Math.max(1, Number(sp?.page ?? '1') || 1);
+  // Each page of the landing's own list is a page of its own (5 Dec 2026):
+  // its jobs differ from page 1's, so it credits itself, not page 1
   const preset = presetFromSlug(match);
-  const [total, landingTotal, everyJob] = await Promise.all([
-    fetchTotalForPreset(preset),
+  const [view, landingTotal, everyJob] = await Promise.all([
+    fetchJobListView(preset, sp, canonical),
     fetchTotalForPreset(preset, 'landingCounts'),
     fetchTotalForPreset({}, 'landingCounts'),
   ]);
-  const totalPages = Math.max(1, Math.ceil((total ?? 0) / LISTING_PAGE_SIZE));
-  const prev =
-    pageNum > 1 ? (pageNum === 2 ? canonical : `${canonical}?page=${pageNum - 1}`) : undefined;
-  const next = pageNum < totalPages ? `${canonical}?page=${pageNum + 1}` : undefined;
+  if (view.missing) notFound();
+  const { page, lastPage } = view;
+  const ofPages = lastPage ? ` of ${lastPage.toLocaleString('en-IN')}` : '';
+  const about = `${hero.h1}. ${hero.subtitle}. Search, save and set job alerts on Hire Adda.`;
 
   return buildMetadata({
-    title: pageNum > 1 ? `${hero.h1} — Page ${pageNum} of ${totalPages}` : hero.h1,
-    description: `${hero.h1}. ${hero.subtitle}. Search, save and set job alerts on Hire Adda.`,
-    url: canonical,
-    pagination: { prev, next },
+    title: page > 1 ? `${hero.h1} — Page ${page}${ofPages}` : hero.h1,
+    description: page > 1 ? `Page ${page}${ofPages}: ${about}` : about,
+    url: view.pageUrl,
     // Empty landings, and ones listing nearly every job (the main list under
     // another name), stay out of the index and the sitemap (task 1.20). A
     // district's or a state's page is indexed even when it shows the same jobs
@@ -231,7 +240,7 @@ export default async function JobsCatchAllPage({
 }) {
   const { slug } = await params;
   const sp = await searchParams;
-  const pageNum = Math.max(1, Number(sp?.page ?? '1') || 1);
+  const pageNum = pageFromQuery(sp);
   const segments = slug ?? [];
   const match = parseJobSearchSlug(segments);
 
@@ -249,6 +258,8 @@ export default async function JobsCatchAllPage({
     // JobPosting markup (lib/job-posting-markup.ts): every native job; a job
     // from another source only when its page shows the whole posting.
     const posting = jobPostingInputFor(data.job, `/jobs/${match.fullSlug}`);
+    // The landing pages it's on (5 Dec 2026): its breadcrumbs' place and role, and its links
+    const links = jobPageLinks(data.landings, data.job.company?.companyName);
     const jsonLd = graph(
       // Speakable on the detail page → voice answer query is "tell me about
       // <job title> at <company>". Read H1 + intro + the job-summary card.
@@ -286,13 +297,14 @@ export default async function JobsCatchAllPage({
       breadcrumbSchema([
         { name: 'Home', url: '/' },
         { name: 'Jobs', url: '/jobs' },
+        ...links.trail.map((crumb) => ({ name: crumb.name, url: crumb.href })),
         { name: data.job.title, url: `/jobs/${match.fullSlug}` },
       ]),
     );
     return (
       <PublicLayout inAppForLoggedIn>
         <JsonLd id="jsonld-job-detail" data={jsonLd} />
-        <PublicJobDetailView data={data} />
+        <PublicJobDetailView data={data} links={links} />
       </PublicLayout>
     );
   }
@@ -304,20 +316,30 @@ export default async function JobsCatchAllPage({
   const seoIntro = composeSeoIntro(match, hero.h1);
   const canonical = landingCanonical(match, segments, row);
 
-  // Concurrent fetch — top 10 results for ItemList JSON-LD + total
-  // count for pagination prev/next link tags.
-  const [topJobs, faqs, total, neighbours] = await Promise.all([
-    fetchTopJobsForPreset(preset, 10),
+  // The page of jobs the address asks for (its own HTML), the related pages
+  // and the questions, fetched together
+  const [view, faqs, neighbours] = await Promise.all([
+    fetchJobListView(preset, sp, canonical),
     Promise.resolve(getPublicJobsFaqs('en', 6)),
-    fetchTotalForPreset(preset),
     fetchRelatedLandings(canonical, pageFacts(match)),
   ]);
-  // The same role in other cities, other roles here: only pages worth indexing.
-  const related = relatedLandings(match, neighbours.landings, canonical);
-  const totalPages = Math.max(1, Math.ceil((total ?? 0) / LISTING_PAGE_SIZE));
-  const prevHref =
-    pageNum > 1 ? (pageNum === 2 ? canonical : `${canonical}?page=${pageNum - 1}`) : undefined;
-  const nextHref = pageNum < totalPages ? `${canonical}?page=${pageNum + 1}` : undefined;
+  if (view.missing) notFound();
+  const { filtered, list, pageUrl, initialResults } = view;
+  // The landing's own list, as the server fetched this page of it
+  const ownPage = !filtered && list ? list : null;
+  // Its latest 10: its first page has them already
+  const topJobs: PublicJobListItem[] =
+    ownPage && pageNum === 1 ? ownPage.items.slice(0, 10) : await fetchTopJobsForPreset(preset, 10);
+  // What the page's markup lists: its own jobs, or the latest on a view of the landing's
+  const listed: PublicJobListItem[] = ownPage ? ownPage.items : topJobs;
+  // The same role in other cities, other roles here, the places above and
+  // inside this one: only pages worth indexing.
+  const related = relatedLandings(match, neighbours.landings, canonical, 12, neighbours);
+  // Its place's pages above it, for its breadcrumbs (5 Dec 2026)
+  const trail = landingTrail(match, neighbours.landings, neighbours.parents, canonical);
+  const laterPage = pageNum > 1 && !filtered;
+  // Previous and next of the landing's own pages (a filtered view is the landing's)
+  const { prev: prevHref, next: nextHref } = listNeighbours(view, canonical);
 
   // Curated landings (category, department, qualification, collection,
   // curated, role, city) get CollectionPage; role+city + role+exp variants
@@ -334,26 +356,28 @@ export default async function JobsCatchAllPage({
     match.kind === 'state';
 
   const pageSchemaInput = {
-    url: canonical,
-    name: `${hero.h1} — Hire Adda`,
+    url: pageUrl,
+    name: pageNum > 1 && !filtered ? `${hero.h1} — Page ${pageNum}` : `${hero.h1} — Hire Adda`,
     description: `${hero.h1}. ${hero.subtitle}.`,
     speakableCssSelectors: ['h1', '.hero-subtitle', '[data-speakable]'],
   };
 
   const jsonLd = graph(
     usesCollectionPage
-      ? collectionPageSchema({ ...pageSchemaInput, numberOfItems: topJobs.length })
+      ? collectionPageSchema({ ...pageSchemaInput, numberOfItems: listed.length })
       : webPageSchema(pageSchemaInput),
     breadcrumbSchema([
       { name: 'Home', url: '/' },
       { name: 'Jobs', url: '/jobs' },
+      ...trail.map((crumb) => ({ name: crumb.name, url: crumb.href })),
       { name: hero.h1, url: canonical },
+      ...(laterPage ? [{ name: `Page ${pageNum}`, url: pageUrl }] : []),
     ]),
-    // ItemList of top results — Google extracts this for the
+    // ItemList of the jobs this page shows — Google extracts this for the
     // jobs-rich-result SERP carousel.
     jobPostingListSchema(
-      canonical,
-      topJobs
+      pageUrl,
+      listed
         .filter((j) => j.seoMode !== 'NOINDEX')
         .map((j) => ({
           url: j.slug ? `/jobs/${j.slug}` : `/jobs`,
@@ -361,9 +385,11 @@ export default async function JobsCatchAllPage({
           hiringOrganizationName: j.company?.companyName ?? 'Hire Adda',
         })),
     ),
-    // FAQPage on every listing variant, the same questions the page shows
-    // (FaqSection at the end).
-    faqPageSchema(faqs.map((f) => ({ question: f.question, answer: f.answer }))),
+    // FAQPage on every landing's own page, the same questions the page shows
+    // (FaqSection at the end); not again on each of its later pages
+    ...(pageUrl === canonical
+      ? [faqPageSchema(faqs.map((f) => ({ question: f.question, answer: f.answer })))]
+      : []),
   );
 
   return (
@@ -376,12 +402,14 @@ export default async function JobsCatchAllPage({
         heroH1={hero.h1}
         heroSubtitle={hero.subtitle}
         seoIntro={seoIntro}
+        initialResults={initialResults}
       />
 
       {/* ── Server-rendered job links ──
           Same fix as /jobs. `topJobs` was already fetched above but reached
           ONLY the ItemList JSON-LD, so all ~648 programmatic listing pages
-          shipped zero crawlable links to any job.
+          shipped zero crawlable links to any job. (The list's own cards are
+          in the HTML too since 5 Dec 2026: `initialResults`.)
 
           These are PRESET-FILTERED (`fetchTopJobsForPreset(preset, 10)`), so
           each role/city page gets its own set. That also gives these pages
@@ -421,33 +449,28 @@ export default async function JobsCatchAllPage({
           Links to the landing pages next to this one (lib/job-landings.ts), so
           every page in the sitemap is also reached from the site. Server-rendered
           and outside <Suspense> for the same reason as the list above. */}
-      {related.length > 0 && (
-        <nav aria-label="Related job searches" className="border-t border-[var(--border)] bg-white">
-          <div className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
-            {related.map((group) => (
-              <div key={group.heading}>
-                <h2 className="text-lg font-semibold text-[var(--text)]">{group.heading}</h2>
-                <ul className="mt-3 flex flex-wrap gap-2">
-                  {group.links.map((link) => (
-                    <li key={link.href}>
-                      <Link
-                        href={link.href}
-                        className="inline-flex rounded-full border border-[var(--border)] px-3 py-1 text-sm text-[var(--text-secondary)] transition-colors hover:border-[var(--primary)] hover:text-[var(--primary)] focus-visible:border-[var(--primary)] focus-visible:text-[var(--primary)]"
-                      >
-                        {link.label}
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-          </div>
-        </nav>
-      )}
+      <LinkGroupsNav label="Related job searches" groups={related} />
 
       {/* ── FAQ ── the questions the FAQPage JSON-LD above lists, shown
           (13 Nov 2026). Server-rendered, every answer in the HTML. */}
       <FaqSection faqs={faqs} />
+
+      {/* Breadcrumbs — bottom placement, as on /jobs (5 Dec 2026: the page
+          had them only in its markup). Their schema is in the JSON-LD above. */}
+      <div className="border-t border-[var(--border)] bg-white">
+        <div className="mx-auto max-w-7xl px-4 py-4 sm:px-6 lg:px-8">
+          <Breadcrumbs
+            items={[
+              { name: 'Jobs', href: '/jobs' },
+              ...trail,
+              ...(laterPage
+                ? [{ name: hero.h1, href: canonical }, { name: `Page ${pageNum}` }]
+                : [{ name: hero.h1 }]),
+            ]}
+            withSchema={false}
+          />
+        </div>
+      </div>
     </PublicLayout>
   );
 }

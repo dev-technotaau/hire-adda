@@ -39,6 +39,49 @@ interface BackendEnvelope<T> {
   data: T;
 }
 
+/** What a curated link needs: its id, its address's parts and its words (lib/curated-href.ts) */
+export type CuratedLink = Pick<CuratedListing, 'id' | 'slug' | 'type' | 'label'>;
+
+/** Curated links by type, as the menu and footer endpoints group them */
+export type CuratedLinks = Partial<Record<CuratedType, CuratedLink[]>>;
+
+/**
+ * The header's, footer's and homepage's curated links as the server read
+ * them for a page (5 Dec 2026, lib/site-links.ts): in its HTML from the
+ * start, where search engines read them, and each list's first data.
+ */
+export interface SiteLinks {
+  /** The header menu's types, the first `MENU_LINKS_PER_TYPE` of each */
+  menu: CuratedLinks;
+  /** The footer's types, all of them */
+  footer: CuratedLinks;
+}
+
+/** The menu's links of each type a page carries: the most any list shows (the phone menu's 12) */
+export const MENU_LINKS_PER_TYPE = 12;
+
+/** Curated rows as links only (a page carries no more than it shows), at most `perType` each */
+export function slimCuratedLinks(
+  groups: Partial<Record<CuratedType, CuratedListing[]>> | null | undefined,
+  perType?: number,
+): CuratedLinks {
+  const out: CuratedLinks = {};
+  for (const [type, rows] of Object.entries(groups ?? {}) as Array<
+    [CuratedType, CuratedListing[] | undefined]
+  >) {
+    if (!Array.isArray(rows)) continue;
+    out[type] = rows
+      .slice(0, perType ?? rows.length)
+      .map(({ id, slug, type: kind, label }) => ({ id, slug, type: kind, label }));
+  }
+  return out;
+}
+
+/** Links worth starting a list with: some of them; else none, and the list fetches its own */
+export function someCuratedLinks(links: CuratedLinks | null | undefined): CuratedLinks | undefined {
+  return links && Object.values(links).some((rows) => (rows?.length ?? 0) > 0) ? links : undefined;
+}
+
 /** Per page (null: couldn't be read), and everything there is to compare them with. */
 export interface CuratedCounts {
   counts: Record<string, number | null>;

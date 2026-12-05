@@ -26,6 +26,7 @@ import {
   listRecent,
   deleteEntry,
   migrateGuestHistory,
+  topPopularPages,
 } from '../services/search-history.service';
 import { BadRequestError } from '../exceptions';
 import type { SearchHistoryType } from '@prisma/client';
@@ -99,79 +100,32 @@ export const remove = async (req: Request, res: Response, next: NextFunction) =>
   }
 };
 
+/** The most pages /public/search-aggregates gives */
+const TOP_PAGES_MAX = 5_000;
+
 /**
- * Aggregate the most-frequent searches across all users, dedup by
- * filtersHash. Used by the sitemap's popular-aggregates shard to
- * surface high-traffic role+city combos in the public sitemap so
- * Googlebot can crawl them at scale.
+ * The most searched pages, the most searches first, at most 5,000: what the
+ * popular searches sitemap read whole until 4 Dec 2026, kept for a frontend
+ * from before then (a rollout). The sitemap reads every page people searched,
+ * a file at a time, from /public/sitemap/popular-searches now.
  *
- * Returns up to `limit` rows ordered by total hits descending. Each
- * row carries a canonical URL derived from the stored filters JSON.
+ * Each search keeps its page since then (`pagePath`, search-history.service
+ * `searchPagePath`), so this is one query. It was a GROUP BY over every
+ * search, then one more query for each of the 5,000 to work out its page.
+ * Searches showing the same page count as one; the plain /jobs and
+ * /companies listings, in the sitemap's main file, are left out.
  */
 export const aggregates = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const limit = Math.min(Number(req.query.limit) || 5_000, 5_000);
-    const { prisma } = await import('../config/prisma');
-    // Group by filtersHash + searchType; sum hits across users/sessions.
-    const groups = await prisma.searchHistory.groupBy({
-      by: ['filtersHash', 'searchType'],
-      _sum: { hits: true },
-      _max: { lastSeenAt: true },
-      orderBy: { _sum: { hits: 'desc' } },
-      take: limit,
+    const asked = Math.floor(Number(req.query.limit));
+    const limit = asked > 0 ? Math.min(asked, TOP_PAGES_MAX) : TOP_PAGES_MAX;
+    const pages = await topPopularPages(limit);
+    res.status(200).json({
+      status: 'success',
+      data: {
+        items: pages.map((p) => ({ url: p.path, updatedAt: p.updatedAt?.toISOString() ?? null })),
+      },
     });
-    if (groups.length === 0) {
-      res.status(200).json({ status: 'success', data: { items: [] } });
-      return;
-    }
-    // Pick one representative row per group to access the filters blob.
-    const reps = await Promise.all(
-      groups.map((g) =>
-        prisma.searchHistory.findFirst({
-          where: { filtersHash: g.filtersHash, searchType: g.searchType },
-          select: { filters: true, query: true, location: true, searchType: true, updatedAt: true },
-          orderBy: { lastSeenAt: 'desc' },
-        })
-      )
-    );
-    const { buildJobSearchUrl, buildCompanySearchUrl } = await import('../lib/slugs');
-    const items: Array<{ url: string; updatedAt: string }> = [];
-    for (const r of reps) {
-      if (!r) continue;
-      const f = r.filters as Record<string, unknown>;
-      const url =
-        r.searchType === 'COMPANY'
-          ? buildCompanySearchUrl({
-              category: typeof f.category === 'string' ? f.category : undefined,
-              industry: typeof f.industry === 'string' ? f.industry : undefined,
-              city:
-                (typeof r.location === 'string' && r.location) ||
-                (typeof f.location === 'string' ? f.location : undefined),
-              collection: typeof f.collection === 'string' ? f.collection : undefined,
-            })
-          : buildJobSearchUrl({
-              role: typeof r.query === 'string' && r.query.trim() ? r.query.trim() : undefined,
-              city:
-                (typeof r.location === 'string' && r.location) ||
-                (typeof f.location === 'string' ? f.location : undefined),
-              category:
-                typeof f.category === 'string'
-                  ? f.category
-                  : typeof f.roleCategory === 'string'
-                    ? f.roleCategory
-                    : undefined,
-              department: typeof f.department === 'string' ? f.department : undefined,
-              qualification: typeof f.qualification === 'string' ? f.qualification : undefined,
-              collection: typeof f.collection === 'string' ? f.collection : undefined,
-              experienceYears:
-                typeof f.experienceMin === 'number' ? Number(f.experienceMin) : undefined,
-              curatedPreset: typeof f.preset === 'string' ? f.preset : undefined,
-            });
-      // Skip "/jobs" or "/companies" root — already in static shard.
-      if (url === '/jobs' || url === '/companies') continue;
-      items.push({ url, updatedAt: r.updatedAt.toISOString() });
-    }
-    res.status(200).json({ status: 'success', data: { items } });
   } catch (err) {
     next(err);
   }

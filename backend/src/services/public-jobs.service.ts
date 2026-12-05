@@ -10,13 +10,35 @@
  */
 import { prisma } from '../config/prisma';
 import {
+  jobPlaceFields,
   searchService,
   type JobSearchCompany,
   type LandingFacets,
   type LandingFacetsSpec,
   type SearchScope,
 } from './search.service';
-import { sanitiseJobForPublic, applyGuestResultCap } from './public-sanitiser';
+import type { JobPageLandings } from './landing-catalogue.service';
+import type { JobCuratedFacts } from './job-curated-pages';
+
+/** The landing pages a job is on, for its page (jobLandingsOf) */
+export interface PublicJobLandings extends JobPageLandings {
+  /** The curated pages that list it, worth indexing ("IT Jobs", "Work From Home Jobs") */
+  curated: Array<{ path: string; label: string }>;
+  /** The pages its facts name: its functional area's, its department's, its role's */
+  factPages: { functionalArea?: string; department?: string; role?: string };
+}
+
+const NO_LANDINGS: PublicJobLandings = {
+  home: null,
+  places: [],
+  roles: [],
+  company: [],
+  curatedPlaces: [],
+  rolePage: null,
+  curated: [],
+  factPages: {},
+};
+import { applyGuestResultCap, guestCapExempt, sanitiseJobForPublic } from './public-sanitiser';
 import {
   RECRUITER_COMPANY_SELECT,
   directHrContactAvailable,
@@ -204,7 +226,8 @@ const RESULT_WINDOW = 10_000;
  * `status: OPEN` so guests never see closed/expired/private jobs.
  */
 export async function searchPublicJobs(input: PublicJobSearchInput) {
-  const capExempt = Boolean(input.authenticated || input.serverRender);
+  // Browsing pages through to the end for everyone; a guest's search by words keeps the wall
+  const capExempt = guestCapExempt(input);
   const limit = Math.max(
     1,
     Math.min(input.limit ?? 20, input.serverRender ? MAX_SERVER_PAGE_SIZE : MAX_PAGE_SIZE)
@@ -834,7 +857,10 @@ async function finishPublicSearch(
 
   // Attach averageRating + totalReviews per job's company so the cards
   // can render the rating badge inline.
-  await attachCompanyRatings(sanitisedItems);
+  await Promise.all([
+    attachCompanyRatings(sanitisedItems),
+    attachCompanyVisibility(sanitisedItems),
+  ]);
 
   const capped = applyGuestResultCap(
     sanitisedItems,
@@ -893,6 +919,33 @@ async function attachCompanyRatings(rows: Array<{ company?: { id?: string } }>):
     const agg = aggMap.get(r.company.id);
     (r.company as Record<string, unknown>).averageRating = agg?.averageRating ?? 0;
     (r.company as Record<string, unknown>).totalReviews = agg?.totalReviews ?? 0;
+  }
+}
+
+/**
+ * Whether each result's company has a public page (5 Dec 2026): its owner can
+ * hide it (Settings → Privacy), and its jobs stay listed. Job cards link the
+ * company name to its page only when `publicSearchable` is true. Left unset
+ * when it can't be read: the card then shows the name without a link.
+ */
+async function attachCompanyVisibility(
+  rows: Array<{ company?: { id?: string } | null }>
+): Promise<void> {
+  const ids = [...new Set(rows.map((r) => r.company?.id).filter((id): id is string => !!id))];
+  if (ids.length === 0) return;
+  try {
+    const shown = await prisma.companyProfile.findMany({
+      where: { id: { in: ids }, publicSearchable: true },
+      select: { id: true },
+    });
+    const visible = new Set(shown.map((c) => c.id));
+    for (const r of rows) {
+      if (r.company?.id) {
+        (r.company as Record<string, unknown>).publicSearchable = visible.has(r.company.id);
+      }
+    }
+  } catch (err) {
+    logger.debug('public-jobs: company visibility unread', err);
   }
 }
 
@@ -1094,12 +1147,89 @@ export async function getPublicJobBySlug(slug: string, authenticated = false) {
     { authenticated }
   );
   const sanitisedRelated = related.map((r) => sanitiseJobForPublic(r, { authenticated }));
-  await attachCompanyRatings([sanitisedJob, ...sanitisedRelated]);
+  await Promise.all([
+    attachCompanyRatings([sanitisedJob, ...sanitisedRelated]),
+    attachCompanyVisibility(sanitisedRelated),
+  ]);
 
   return {
     job: sanitisedJob,
     related: sanitisedRelated,
+    landings: await jobLandingsOf(job),
   };
+}
+
+/**
+ * The landing pages a job is on (5 Dec 2026): its city's, its role's there
+ * and across India, its company's job pages, for its page's breadcrumbs and
+ * links (landing-catalogue.service jobPageLandings). None for a confidential
+ * job's company; none at all when the catalogue can't be read.
+ */
+async function jobLandingsOf(
+  job: Omit<JobCuratedFacts, 'companyIsVerified' | 'companyType' | 'postedAt'> & {
+    location: string | null;
+    additionalLocations: string[];
+    isConfidential: boolean | null;
+    role?: string | null;
+    sourcePostedAt?: Date | null;
+    publishedAt?: Date | null;
+    createdAt?: Date | null;
+    company: {
+      slug: string | null;
+      publicSearchable: boolean | null;
+      isVerified?: boolean | null;
+      companyType?: string | null;
+    } | null;
+  }
+): Promise<PublicJobLandings> {
+  try {
+    // Imported here: the catalogue imports this module
+    const [{ jobPageLandings }, { curatedPagesOfJob }] = await Promise.all([
+      import('./landing-catalogue.service'),
+      import('./job-curated-pages'),
+    ]);
+    // The curated pages that list it (5 Dec 2026): its category, department, type…
+    const curated = await curatedPagesOfJob(
+      {
+        ...job,
+        postedAt: job.sourcePostedAt ?? job.publishedAt ?? job.createdAt ?? null,
+        companyIsVerified: job.company?.isVerified ?? null,
+        companyType: job.company?.companyType ?? null,
+      },
+      {
+        count: (slug) => countPublicJobsMatching({ curated: slug, surface: 'landingCounts' }),
+        everyJob: () => countPublicJobsMatching({ surface: 'landingCounts' }),
+      }
+    );
+    const landings = await jobPageLandings({
+      title: job.title,
+      places: jobPlaceFields(job.location, job.additionalLocations),
+      home: jobPlaceFields(job.location, []),
+      company:
+        job.isConfidential || job.company?.publicSearchable === false
+          ? null
+          : (job.company?.slug ?? null),
+      curatedRoles: curated.map((page) => page.role).filter((role): role is string => !!role),
+      roleText: job.role ?? null,
+    });
+    const about = (fact: 'functionalArea' | 'department') =>
+      curated.find((page) => page.about === fact)?.path;
+    const factPages = {
+      functionalArea: about('functionalArea'),
+      department: about('department'),
+      role: landings.rolePage?.path,
+    };
+    return {
+      ...landings,
+      curated: curated.map(({ path, label }) => ({ path, label })),
+      factPages: Object.fromEntries(
+        Object.entries(factPages).filter(([, href]) => Boolean(href))
+      ) as PublicJobLandings['factPages'],
+    };
+  } catch (err) {
+    logger.warn('public-jobs.landings failed', err);
+    return NO_LANDINGS;
+  }
 }
 
 /**

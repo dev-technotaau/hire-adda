@@ -13,7 +13,12 @@ import {
   type Prisma,
 } from '@prisma/client';
 import { prisma } from '../config/prisma';
-import { sanitiseCompanyForPublic, applyGuestResultCap } from './public-sanitiser';
+import {
+  applyGuestResultCap,
+  guestCapExempt,
+  isDrawnCover,
+  sanitiseCompanyForPublic,
+} from './public-sanitiser';
 import { maskUndisclosedSalary, sanitiseJobForPublic } from './public-sanitiser';
 import { NotFoundError } from '../exceptions';
 import { searchService } from './search.service';
@@ -38,6 +43,8 @@ import {
   openJobCounts,
 } from './curated-companies';
 import { enumCondition, picksOf, textPicksOf } from '../lib/filter-picks';
+import { videoLink } from '../community/links';
+import type { ListedVideo } from '../community/listed';
 
 /**
  * What a company page's job cards read beyond the card fields: an external
@@ -145,8 +152,9 @@ const GUEST_RESULT_CAP = 30;
 const MAX_PAGE_SIZE = 30;
 
 export async function searchPublicCompanies(input: PublicCompanySearchInput) {
-  // The cap is a sign-in prompt for people; server renders aren't people.
-  const capExempt = Boolean(input.authenticated || input.serverRender);
+  // The cap is a sign-in prompt for people searching by words; server renders
+  // aren't people, and browsing pages through to the end for everyone
+  const capExempt = guestCapExempt(input);
   const limit = Math.min(input.limit ?? 20, MAX_PAGE_SIZE);
   const page = Math.max(input.page ?? 1, 1);
 
@@ -637,10 +645,20 @@ async function buildPublicCompanyDetail(
     : null;
   const claimable = claimabilityOf({ ...company, user: owner }).claimable;
 
+  // A Vimeo video's picture, for the page's VideoObject (4 Dec 2026): asked of
+  // Vimeo in the background, never while a visitor waits
+  const video = company.companyVideoUrl ? videoLink(company.companyVideoUrl) : null;
+  let videoPicture: string | null = null;
+  if (video?.kind === 'vimeo') {
+    const { vimeoThumbnail } = await import('../utils/vimeo-thumbnail');
+    videoPicture = await vimeoThumbnail(video.id, video.hash, { wait: false });
+  }
+
   return {
     company: sanitiseCompanyForPublic(company),
     unclaimed,
     claimable,
+    videoPicture,
     // Search engines: an unclaimed profile is indexed until the employer opts out (§3.18).
     noindex: unclaimed && !company.seoIndexable,
     reviewsOpen,
@@ -923,6 +941,87 @@ export async function getCompanyJobs(input: CompanyJobsFilterInput) {
   };
 }
 
+/** What the companies sitemap reads of a company */
+const SITEMAP_COMPANY_SELECT = {
+  slug: true,
+  updatedAt: true,
+  logo: true,
+  coverImage: true,
+  externalBranding: true,
+  officePhotos: true,
+  companyVideoUrl: true,
+  companyName: true,
+  tagline: true,
+  createdAt: true,
+} satisfies Prisma.CompanyProfileSelect;
+
+type SitemapCompanyRow = Prisma.CompanyProfileGetPayload<{ select: typeof SITEMAP_COMPANY_SELECT }>;
+
+/** A company's office photos a sitemap entry lists, at most */
+const SITEMAP_OFFICE_PHOTOS = 20;
+
+/** The office photos' addresses its JSON holds */
+function officePhotoUrls(value: Prisma.JsonValue): string[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .flatMap((photo) => {
+      const url =
+        photo && typeof photo === 'object' && !Array.isArray(photo)
+          ? (photo as { url?: unknown }).url
+          : null;
+      return typeof url === 'string' && url ? [url] : [];
+    })
+    .slice(0, SITEMAP_OFFICE_PHOTOS);
+}
+
+/**
+ * A company's YouTube or Vimeo video as the video sitemap lists it (4 Dec
+ * 2026), or null: none, a link to another site (nothing plays on the page),
+ * or a Vimeo video Vimeo has no picture for. The same words and player as the
+ * company page's VideoObject (frontend lib/json-ld.ts companyVideoSchema).
+ */
+async function sitemapCompanyVideo(row: SitemapCompanyRow): Promise<ListedVideo | null> {
+  const link = row.companyVideoUrl ? videoLink(row.companyVideoUrl) : null;
+  if (!link) return null;
+  let thumbnail = `https://i.ytimg.com/vi/${link.id}/hqdefault.jpg`;
+  if (link.kind === 'vimeo') {
+    const { vimeoThumbnail } = await import('../utils/vimeo-thumbnail');
+    const picture = await vimeoThumbnail(link.id, link.hash);
+    if (!picture) return null;
+    thumbnail = picture;
+  }
+  return {
+    title: `${row.companyName} company video`.slice(0, 100),
+    description: row.tagline?.trim() || `A video from ${row.companyName}`,
+    thumbnail,
+    content: null,
+    player:
+      link.kind === 'youtube'
+        ? `https://www.youtube-nocookie.com/embed/${link.id}`
+        : `https://player.vimeo.com/video/${link.id}${link.hash ? `?h=${link.hash}` : ''}`,
+    duration: null,
+    publishedAt: row.createdAt.toISOString(),
+  };
+}
+
+/**
+ * A company as the sitemap lists it: its address, when it changed, and the
+ * pictures and video image and video search may take from its page (the
+ * office photos and video since 4 Dec 2026, when the Overview tab began
+ * showing them). A cover the jobs engine drew from the logo's colours is
+ * decoration, not a picture of the company, so it is left out (isDrawnCover).
+ */
+async function sitemapCompany(row: SitemapCompanyRow) {
+  return {
+    slug: row.slug,
+    updatedAt: row.updatedAt,
+    logo: row.logo,
+    coverImage: isDrawnCover(row.coverImage, row.externalBranding) ? null : row.coverImage,
+    officePhotos: officePhotoUrls(row.officePhotos),
+    video: await sitemapCompanyVideo(row),
+  };
+}
+
 /**
  * A page of the companies sitemap's feed. Unclaimed profiles are in until the
  * employer opts out (tasks 1.20, 2.9).
@@ -934,13 +1033,14 @@ export async function listPublicCompaniesForSitemap({
   offset: number;
   limit: number;
 }) {
-  return prisma.companyProfile.findMany({
+  const rows = await prisma.companyProfile.findMany({
     where: LISTED_COMPANY_WHERE,
-    select: { slug: true, updatedAt: true, logo: true, coverImage: true },
+    select: SITEMAP_COMPANY_SELECT,
     orderBy: { id: 'asc' },
     skip: offset,
     take: limit,
   });
+  return Promise.all(rows.map(sitemapCompany));
 }
 
 /**
@@ -959,17 +1059,12 @@ export async function listPublicCompaniesInSitemapBucket({
 }) {
   const rows = await prisma.companyProfile.findMany({
     where: { AND: [LISTED_COMPANY_WHERE, { id: { ...range, ...(after ? { gt: after } : {}) } }] },
-    select: { id: true, slug: true, updatedAt: true, logo: true, coverImage: true },
+    select: { id: true, ...SITEMAP_COMPANY_SELECT },
     orderBy: { id: 'asc' },
     take: limit,
   });
   return {
-    items: rows.map(({ slug, updatedAt, logo, coverImage }) => ({
-      slug,
-      updatedAt,
-      logo,
-      coverImage,
-    })),
+    items: await Promise.all(rows.map(sitemapCompany)),
     cursor: rows.length === limit ? rows[rows.length - 1].id : null,
   };
 }
@@ -990,33 +1085,100 @@ export async function listCompanyReviewPagesForSitemap({
 }: {
   cursor?: string;
   limit: number;
-}): Promise<{
-  items: Array<{ slug: string; totalReviews: number; refreshedAt: Date }>;
-  cursor: string | null;
-}> {
-  const { getGlobalSettings } = await import('../ingest/policy/global-settings');
-  const unclaimedOpen = (await getGlobalSettings()).unclaimedReviews !== 'off';
+}): Promise<{ items: ReviewPage[]; cursor: string | null }> {
   const rows = await prisma.companyProfile.findMany({
-    where: {
-      ...LISTED_COMPANY_WHERE,
-      ...(unclaimedOpen ? {} : { claimStatus: { not: 'UNCLAIMED' as const } }),
-    },
-    select: {
-      id: true,
-      slug: true,
-      updatedAt: true,
-      reviewAggregate: { select: { totalReviews: true, refreshedAt: true } },
-    },
+    where: await reviewPagesWhere(),
+    select: REVIEW_PAGE_COLUMNS,
     orderBy: { id: 'asc' },
     take: limit,
     ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
   });
   return {
-    items: rows.map((r) => ({
-      slug: r.slug as string,
-      totalReviews: r.reviewAggregate?.totalReviews ?? 0,
-      refreshedAt: r.reviewAggregate?.refreshedAt ?? r.updatedAt,
-    })),
+    items: rows.map(reviewPage),
     cursor: rows.length === limit ? rows[rows.length - 1].id : null,
   };
+}
+
+export interface ReviewPage {
+  slug: string;
+  totalReviews: number;
+  refreshedAt: Date;
+}
+
+/** The companies whose reviews pages search engines may index (above) */
+async function reviewPagesWhere() {
+  const { getGlobalSettings } = await import('../ingest/policy/global-settings');
+  const unclaimedOpen = (await getGlobalSettings()).unclaimedReviews !== 'off';
+  return {
+    ...LISTED_COMPANY_WHERE,
+    ...(unclaimedOpen ? {} : { claimStatus: { not: 'UNCLAIMED' as const } }),
+  };
+}
+
+const REVIEW_PAGE_COLUMNS = {
+  id: true,
+  slug: true,
+  updatedAt: true,
+  reviewAggregate: { select: { totalReviews: true, refreshedAt: true } },
+} as const;
+
+const reviewPage = (r: {
+  slug: string | null;
+  updatedAt: Date;
+  reviewAggregate: { totalReviews: number; refreshedAt: Date } | null;
+}): ReviewPage => ({
+  slug: r.slug as string,
+  totalReviews: r.reviewAggregate?.totalReviews ?? 0,
+  refreshedAt: r.reviewAggregate?.refreshedAt ?? r.updatedAt,
+});
+
+/** The same, a page from `offset`: the sitemap feed's total, and a frontend that reads it whole */
+export async function listCompanyReviewPagesByOffset({
+  offset,
+  limit,
+}: {
+  offset: number;
+  limit: number;
+}): Promise<ReviewPage[]> {
+  const rows = await prisma.companyProfile.findMany({
+    where: await reviewPagesWhere(),
+    select: REVIEW_PAGE_COLUMNS,
+    orderBy: { id: 'asc' },
+    skip: offset,
+    take: limit,
+  });
+  return rows.map(reviewPage);
+}
+
+/**
+ * A page of one sitemap file's review pages (4 Dec 2026): the file is a fixed
+ * range of company ids (utils/sitemap-buckets.ts), as each companies file is,
+ * by id, after `after`. `cursor` is the last id when the page is full.
+ */
+export async function listCompanyReviewPagesInSitemapBucket({
+  range,
+  after,
+  limit,
+}: {
+  range: { gte?: string; lt?: string };
+  after: string | null;
+  limit: number;
+}): Promise<{ items: ReviewPage[]; cursor: string | null }> {
+  const rows = await prisma.companyProfile.findMany({
+    where: {
+      AND: [await reviewPagesWhere(), { id: { ...range, ...(after ? { gt: after } : {}) } }],
+    },
+    select: REVIEW_PAGE_COLUMNS,
+    orderBy: { id: 'asc' },
+    take: limit,
+  });
+  return {
+    items: rows.map(reviewPage),
+    cursor: rows.length === limit ? rows[rows.length - 1].id : null,
+  };
+}
+
+/** How many companies have review pages search engines may index (2 addresses each) */
+export async function countCompanyReviewPages(): Promise<number> {
+  return prisma.companyProfile.count({ where: await reviewPagesWhere() });
 }

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import Input from '@/components/ui/Input';
 import { cn } from '@/lib/utils';
+import { roomStyle, usePopoverPlacement } from '@/hooks/use-popover-placement';
 import type { RecipientInputProps } from '@/components/super-admin/email/mail/props';
 import type { RecipientSuggestion } from '@/types/email-mailbox';
 
@@ -40,6 +41,8 @@ export default function RecipientInput({
   const [activeIndex, setActiveIndex] = useState<number>(0);
 
   const inputRef = useRef<HTMLInputElement>(null);
+  // The field's box: the list opens from it, below or above
+  const fieldBoxRef = useRef<HTMLDivElement>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const blurRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Monotonic request id so a slow, stale response can never clobber a newer one.
@@ -123,9 +126,12 @@ export default function RecipientInput({
   };
 
   const showDropdown = open && !disabled && suggestions.length > 0;
+  // max-h-60: up when there's no room below, in the window or the pane the
+  // message is written in (4 Dec 2026; it always opened down)
+  const dropdown = usePopoverPlacement(fieldBoxRef, showDropdown, 240);
 
   return (
-    <div className="relative">
+    <div ref={fieldBoxRef} className="relative">
       <Input
         ref={inputRef}
         id={id}
@@ -150,7 +156,11 @@ export default function RecipientInput({
 
       {showDropdown && (
         <div
-          className="absolute top-full right-0 left-0 z-50 mt-1 max-h-60 overflow-auto rounded-md border border-[var(--border)] bg-[var(--bg)] shadow-lg"
+          className={cn(
+            'scroll-inset absolute right-0 left-0 z-50 max-h-60 overflow-auto rounded-md border border-[var(--border)] bg-[var(--bg)] shadow-lg',
+            dropdown.side === 'top' ? 'bottom-full mb-1' : 'top-full mt-1',
+          )}
+          style={roomStyle(dropdown.room, '15rem')}
           role="listbox"
         >
           {suggestions.map((s, i) => (

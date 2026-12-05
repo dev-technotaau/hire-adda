@@ -43,6 +43,9 @@ import Link from 'next/link';
 import { COMMUNITY_FEEDS } from '@/lib/community/feed-files';
 import { communityOn } from '@/lib/community/switch';
 import { fetchLandingFeed, landingLabel, type JobLanding } from '@/lib/job-landings';
+import { fetchFirstCompanies } from '@/lib/company-landing-list';
+import { fetchCompanyLandingLinks, fetchVendorPlaceLinks, type SiteLink } from '@/lib/site-lists';
+import { fetchVendorList, VENDOR_PAGE_SIZE } from '@/lib/vendor-public';
 
 export const metadata: Metadata = buildMetadata({
   title: 'Site Map',
@@ -57,7 +60,16 @@ type LinkItem = {
   href: string;
   description: string;
   external?: boolean;
+  /**
+   * private: a dashboard page (sign-in needed; robots.txt keeps crawlers
+   * out), shown as text, not a link (5 Dec 2026: 24 links search engines may
+   * not follow). pattern: an address's shape, shown as text too: its example
+   * address is no real page (they were links to pages that don't exist,
+   * /companies/example-company and the like).
+   */
   badge?: 'private' | 'raw' | 'pattern';
+  /** A sign-in page: linked for people, `nofollow` for search engines (it isn't indexed) */
+  nofollow?: boolean;
 };
 
 type Section = {
@@ -297,28 +309,47 @@ const SECTIONS: Section[] = [
     accent: 'text-success bg-success-light',
     description: 'Sign in or create an account to unlock the platform.',
     links: [
-      { label: 'Login (chooser)', href: '/auth/login', description: 'Pick your role' },
-      { label: 'Candidate Login', href: '/auth/login/candidate', description: 'Job seekers' },
-      { label: 'Employer Login', href: '/auth/login/employer', description: 'Companies hiring' },
+      {
+        label: 'Login (chooser)',
+        href: '/auth/login',
+        description: 'Pick your role',
+        nofollow: true,
+      },
+      {
+        label: 'Candidate Login',
+        href: '/auth/login/candidate',
+        description: 'Job seekers',
+        nofollow: true,
+      },
+      {
+        label: 'Employer Login',
+        href: '/auth/login/employer',
+        description: 'Companies hiring',
+        nofollow: true,
+      },
       {
         label: 'Register (chooser)',
         href: '/auth/register',
         description: 'Pick your role',
+        nofollow: true,
       },
       {
         label: 'Candidate Register',
         href: '/auth/register/candidate',
         description: 'New job seekers',
+        nofollow: true,
       },
       {
         label: 'Employer Register',
         href: '/auth/register/employer',
         description: 'Companies hiring',
+        nofollow: true,
       },
       {
         label: 'Forgot Password',
         href: '/auth/forgot-password',
         description: 'Reset via email link',
+        nofollow: true,
       },
     ],
   },
@@ -327,7 +358,7 @@ const SECTIONS: Section[] = [
     title: 'For Candidates',
     accent: 'text-secondary bg-secondary-light',
     description:
-      'Features available once you sign in as a candidate. All links redirect to login if you are not yet authenticated.',
+      'What a candidate can do once signed in: sign in from Get Started above to open them.',
     links: [
       {
         label: 'Candidate Dashboard',
@@ -396,7 +427,7 @@ const SECTIONS: Section[] = [
     title: 'For Employers',
     accent: 'text-accent bg-accent-light',
     description:
-      'Public pages for employers, then the features available once you sign in as an employer (those redirect to login if you are not yet authenticated).',
+      'Public pages for employers, then what an employer can do once signed in: sign in from Get Started above to open them.',
     links: [
       {
         label: 'Job Feeds & Push API',
@@ -789,7 +820,19 @@ export default async function SitemapPage() {
     plain = false,
   ): Promise<JobLanding[]> =>
     (await fetchLandingFeed({ kinds, plain, offset: 0, limit }))?.landings ?? [];
-  const [states, cities, districts, roles, popular, experience, companies] = await Promise.all([
+  const [
+    states,
+    cities,
+    districts,
+    roles,
+    popular,
+    experience,
+    companies,
+    companyLandings,
+    companyProfiles,
+    vendorPlaces,
+    vendorList,
+  ] = await Promise.all([
     feed(['state'], 100),
     feed(['city'], 300),
     feed(['district'], 200),
@@ -797,15 +840,48 @@ export default async function SitemapPage() {
     feed(['role-city'], 150),
     feed(['experience', 'role-experience'], 60, true),
     feed(['company'], 150, true),
+    // The company and vendor pages worth indexing (5 Dec 2026): until then
+    // only the XML sitemap knew most of them
+    fetchCompanyLandingLinks(),
+    fetchFirstCompanies({}, 30),
+    fetchVendorPlaceLinks(),
+    fetchVendorList({ q: '', service: '', location: '', page: 1, limit: VENDOR_PAGE_SIZE }),
   ]);
+  const landingLinks = (items: JobLanding[]): SiteLink[] =>
+    items.map((landing) => ({ href: landing.path, label: landingLabel(landing.path, landing) }));
   const jobSearchGroups = [
-    { title: 'Jobs by state', items: states },
-    { title: 'Jobs by city', items: cities },
-    { title: 'Jobs by district', items: districts },
-    { title: 'Jobs by role', items: roles },
-    { title: 'Popular job searches', items: popular },
-    { title: 'Jobs by experience', items: experience },
-    { title: 'Jobs by company', items: companies },
+    { title: 'Jobs by state', items: landingLinks(states) },
+    { title: 'Jobs by city', items: landingLinks(cities) },
+    { title: 'Jobs by district', items: landingLinks(districts) },
+    { title: 'Jobs by role', items: landingLinks(roles) },
+    { title: 'Popular job searches', items: landingLinks(popular) },
+    { title: 'Jobs by experience', items: landingLinks(experience) },
+    { title: 'Jobs by company', items: landingLinks(companies) },
+  ].filter((group) => group.items.length > 0);
+  const companyGroups = [
+    { title: 'Companies by place', items: companyLandings?.places.slice(0, 150) ?? [] },
+    { title: 'Companies by industry', items: companyLandings?.industries.slice(0, 100) ?? [] },
+    {
+      title: 'Industries by place',
+      items: companyLandings?.industryPlaces.slice(0, 100) ?? [],
+    },
+    {
+      title: 'Company categories and collections by place',
+      items: companyLandings?.listingPlaces.slice(0, 100) ?? [],
+    },
+    {
+      title: 'Company profiles',
+      items: companyProfiles.map((c) => ({ href: `/companies/${c.slug}`, label: c.companyName })),
+    },
+  ].filter((group) => group.items.length > 0);
+  const vendorGroups = [
+    { title: 'Recruitment agencies by place', items: vendorPlaces?.slice(0, 150) ?? [] },
+    {
+      title: 'Recruitment partner profiles',
+      items: (vendorList?.items ?? [])
+        .filter((v) => v.slug && v.businessName)
+        .map((v) => ({ href: `/vendors/${v.slug}`, label: v.businessName })),
+    },
   ].filter((group) => group.items.length > 0);
 
   // Build the JSON-LD graph: WebPage + Breadcrumb + SiteNavigationElement
@@ -818,7 +894,7 @@ export default async function SitemapPage() {
   ]);
   const allLinkItems = sections.flatMap((s) =>
     s.links
-      .filter((l) => l.badge !== 'pattern' && l.badge !== 'private')
+      .filter((l) => l.badge !== 'pattern' && l.badge !== 'private' && !l.nofollow)
       .map((l) => ({ name: l.label, url: l.href, description: l.description })),
   );
   const navSchema = siteNavigationSchema(allLinkItems.map((l) => ({ name: l.name, url: l.url })));
@@ -929,15 +1005,31 @@ export default async function SitemapPage() {
                       </>
                     );
 
+                    // An address's shape (its example is no real page) and a
+                    // dashboard page (sign-in needed, robots.txt keeps crawlers
+                    // out): text, not links
+                    if (link.badge === 'pattern' || link.badge === 'private') {
+                      return (
+                        <li key={link.href}>
+                          <div className="flex items-start gap-3 rounded-lg px-3 py-2">
+                            {linkContent}
+                          </div>
+                        </li>
+                      );
+                    }
+                    // Sign-in pages: for people, not search engines
+                    const rel = [
+                      ...(link.external ? ['noopener', 'noreferrer'] : []),
+                      ...(link.nofollow ? ['nofollow'] : []),
+                    ].join(' ');
                     return (
                       <li key={link.href}>
                         <Tooltip content={`Open ${link.label}`}>
                           <Link
                             href={link.href}
                             className="group flex items-start gap-3 rounded-lg px-3 py-2 transition-colors hover:bg-[var(--bg-secondary)]"
-                            {...(link.external
-                              ? { target: '_blank', rel: 'noopener noreferrer' }
-                              : {})}
+                            {...(link.external ? { target: '_blank' } : {})}
+                            {...(rel ? { rel } : {})}
                           >
                             {linkContent}
                           </Link>
@@ -952,41 +1044,31 @@ export default async function SitemapPage() {
         </div>
 
         {/* Job searches: the landing pages worth indexing, by city, role and experience */}
-        {jobSearchGroups.length > 0 && (
-          <div className="mt-12 rounded-2xl border border-[var(--border)] bg-white p-6 shadow-sm sm:p-8">
-            <div className="mb-2 flex items-start gap-4">
-              <div className="text-primary bg-primary-light flex h-12 w-12 shrink-0 items-center justify-center rounded-xl">
-                <Briefcase className="h-6 w-6" />
-              </div>
-              <div>
-                <h2 className="text-xl font-semibold text-[var(--text)] sm:text-2xl">
-                  Job searches
-                </h2>
-                <p className="mt-1 text-sm text-[var(--text-muted)]">
-                  Every job search page with enough openings, by city, role and experience. Updated
-                  every few hours.
-                </p>
-              </div>
-            </div>
-            {jobSearchGroups.map((group) => (
-              <div key={group.title} className="mt-6">
-                <h3 className="text-base font-semibold text-[var(--text)]">{group.title}</h3>
-                <ul className="mt-3 flex flex-wrap gap-2">
-                  {group.items.map((landing) => (
-                    <li key={landing.path}>
-                      <Link
-                        href={landing.path}
-                        className="inline-flex rounded-full border border-[var(--border)] px-3 py-1 text-sm text-[var(--text-secondary)] transition-colors hover:border-[var(--primary)] hover:text-[var(--primary)] focus-visible:border-[var(--primary)] focus-visible:text-[var(--primary)]"
-                      >
-                        {landingLabel(landing.path, landing)}
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-          </div>
-        )}
+        <LinkGroupsCard
+          icon={Briefcase}
+          accent="text-primary bg-primary-light"
+          title="Job searches"
+          description="Every job search page with enough openings, by city, role and experience. Updated every few hours."
+          groups={jobSearchGroups}
+        />
+
+        {/* Company pages: by place and industry, and the companies themselves (5 Dec 2026) */}
+        <LinkGroupsCard
+          icon={Building2}
+          accent="text-secondary bg-secondary-light"
+          title="Company pages"
+          description="Companies by place, industry, category and collection, and company profiles. Updated every few hours."
+          groups={companyGroups}
+        />
+
+        {/* Recruitment partners: by the places they cover, and their pages (5 Dec 2026) */}
+        <LinkGroupsCard
+          icon={Globe}
+          accent="text-info bg-info-light"
+          title="Recruitment partners"
+          description="Staffing agencies and recruitment consultants by the places they cover, and their profiles."
+          groups={vendorGroups}
+        />
 
         {/* Footer note */}
         <div className="mt-12 rounded-2xl border border-dashed border-[var(--border)] bg-[var(--bg-secondary)] p-6 text-center text-sm text-[var(--text-muted)] sm:p-8">
@@ -1019,6 +1101,53 @@ export default async function SitemapPage() {
         </div>
       </div>
     </PublicLayout>
+  );
+}
+
+/** A card of link groups, as chips: job searches, company pages, recruitment partners */
+function LinkGroupsCard({
+  icon: Icon,
+  accent,
+  title,
+  description,
+  groups,
+}: {
+  icon: typeof Home;
+  accent: string;
+  title: string;
+  description: string;
+  groups: Array<{ title: string; items: SiteLink[] }>;
+}) {
+  if (groups.length === 0) return null;
+  return (
+    <div className="mt-12 rounded-2xl border border-[var(--border)] bg-white p-6 shadow-sm sm:p-8">
+      <div className="mb-2 flex items-start gap-4">
+        <div className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl ${accent}`}>
+          <Icon className="h-6 w-6" />
+        </div>
+        <div>
+          <h2 className="text-xl font-semibold text-[var(--text)] sm:text-2xl">{title}</h2>
+          <p className="mt-1 text-sm text-[var(--text-muted)]">{description}</p>
+        </div>
+      </div>
+      {groups.map((group) => (
+        <div key={group.title} className="mt-6">
+          <h3 className="text-base font-semibold text-[var(--text)]">{group.title}</h3>
+          <ul className="mt-3 flex flex-wrap gap-2">
+            {group.items.map((item) => (
+              <li key={item.href}>
+                <Link
+                  href={item.href}
+                  className="inline-flex rounded-full border border-[var(--border)] px-3 py-1 text-sm text-[var(--text-secondary)] transition-colors hover:border-[var(--primary)] hover:text-[var(--primary)] focus-visible:border-[var(--primary)] focus-visible:text-[var(--primary)]"
+                >
+                  {item.label}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
   );
 }
 

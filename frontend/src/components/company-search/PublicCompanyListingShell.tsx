@@ -19,7 +19,7 @@
  */
 
 import { useEffect, useMemo, useState } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { Search, Loader2, Filter as FilterIcon, SlidersHorizontal } from 'lucide-react';
 import Button from '@/components/ui/Button';
@@ -33,6 +33,13 @@ import PlacePicker from '@/components/search/PlacePicker';
 import PlaceSearchSummary from '@/components/search/PlaceSearchSummary';
 import { placeEntriesOf } from '@/lib/places';
 import { queryToReplace } from '@/lib/query-sync';
+import {
+  COMPANY_FILTER_KEYS,
+  COMPANY_PAGE_SIZE,
+  filtersFromQuery,
+  pageFromQuery,
+  sameFilters,
+} from '@/lib/list-address';
 import AdvancedFilters, {
   ActiveFilterTags,
   withOptions,
@@ -50,7 +57,10 @@ import SidebarSignupCard from '@/components/job-search/SidebarSignupCard';
 import StickyMobileBottomCta from '@/components/job-search/StickyMobileBottomCta';
 import CandidatePremiumCard from '@/components/job-search/CandidatePremiumCard';
 import JobSearchHistoryChips from '@/components/job-search/JobSearchHistoryChips';
-import { publicCompaniesService } from '@/services/public-companies.service';
+import {
+  publicCompaniesService,
+  type PublicCompanySearchResult,
+} from '@/services/public-companies.service';
 import { searchHistoryService } from '@/services/search-history.service';
 import { useAuthStore } from '@/store/auth.store';
 import { useDidYouMean } from '@/hooks/use-search';
@@ -79,6 +89,18 @@ interface Props {
    * you (the candidate panel's Find Companies). Relevance otherwise.
    */
   defaultSort?: 'fit';
+  /**
+   * The list as the server fetched it for this address (5 Dec 2026,
+   * lib/company-list.ts): the filters it asked with and the page. Its
+   * company cards are then in the page's HTML, where search engines read
+   * them: the browser's own fetch goes through /api/, which robots.txt keeps
+   * them out of. Refreshed once in the background, as it was fetched before.
+   */
+  initialResults?: {
+    filters: Record<string, string>;
+    page: number;
+    result: PublicCompanySearchResult;
+  };
 }
 
 /** The orders the companies search offers (its index holds no open-jobs count). */
@@ -90,26 +112,8 @@ const SORT_OPTIONS = [
 /** A signed-in candidate's own order: their best-fitting companies first. */
 const FIT_SORT_OPTION = { value: 'fit', label: 'Best fit for you' };
 
-const FILTER_KEYS = [
-  'q',
-  // What a landing page shows (its address says so; this only arrives here from old links)
-  'curated',
-  'industry',
-  'location',
-  // The location box's picked places, aligned with `location` (lib/places.ts)
-  'place',
-  'city',
-  'cities',
-  'size',
-  'category',
-  'companyType',
-  'isVerified',
-  'hasOpenJobs',
-  // What companies offer (28 Nov 2026, D6)
-  'benefits',
-  'featured',
-  'sortBy',
-] as const;
+// The filters in the address (lib/list-address.ts, shared with the server pages)
+const FILTER_KEYS = COMPANY_FILTER_KEYS;
 
 /** The address's parameters this shell owns: the filters and the page */
 const SHELL_PARAMS: ReadonlySet<string> = new Set<string>([...FILTER_KEYS, 'page']);
@@ -163,12 +167,7 @@ const FILTER_SECTIONS: FilterSection[] = [
 ];
 
 function paramsToFilters(sp: URLSearchParams): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const k of FILTER_KEYS) {
-    const v = sp.get(k);
-    if (v) out[k] = v;
-  }
-  return out;
+  return filtersFromQuery(sp, FILTER_KEYS);
 }
 
 /** The address's query: what the visitor chose, not what the landing page already says. */
@@ -191,8 +190,10 @@ export default function PublicCompanyListingShell({
   heroSubtitle,
   seoIntro,
   defaultSort,
+  initialResults,
 }: Props) {
   const router = useRouter();
+  const pathname = usePathname();
   const searchParams = useSearchParams();
   // Remember the search for "Back to companies" links
   useRememberAddress();
@@ -204,7 +205,8 @@ export default function PublicCompanyListingShell({
     ...(initialFilters ?? {}),
     ...paramsToFilters(searchParams ?? new URLSearchParams()),
   }));
-  const [page, setPage] = useState<number>(() => Number(searchParams?.get('page') ?? '1') || 1);
+  // Read as the server reads it (lib/list-address.ts), so its first view is this one
+  const [page, setPage] = useState<number>(() => pageFromQuery(searchParams));
   const [advancedOpen, setAdvancedOpen] = useState(false);
 
   // Filters → address. Not when it has them already in another order, and what
@@ -226,22 +228,40 @@ export default function PublicCompanyListingShell({
     filters.sortBy && (filters.sortBy !== 'fit' || isCandidate) ? filters.sortBy : defaultSortBy;
   const featured = filters.featured === 'true';
   const byFit = sortBy === 'fit' && isCandidate && !featured;
+  // The server's fetch of this very view, while the visitor hasn't changed it
+  const serverView =
+    initialResults &&
+    !byFit &&
+    initialResults.page === page &&
+    sameFilters(initialResults.filters, filters)
+      ? initialResults.result
+      : undefined;
   const { data, isLoading, isFetching, isPlaceholderData } = useQuery({
     queryKey: byFit
       ? QUERY_KEYS.RECOMMENDATIONS.COMPANIES_SEARCH({ ...filters, page })
       : ['public-companies', filters, page],
     queryFn: () =>
       byFit
-        ? recommendationService.searchCompaniesForYou({ ...filters, page, limit: 20 })
+        ? recommendationService.searchCompaniesForYou({
+            ...filters,
+            page,
+            limit: COMPANY_PAGE_SIZE,
+          })
         : publicCompaniesService.search({
             ...filters,
             // Relevance is the search's own default (one shared cache entry)
             sortBy: sortBy === 'relevance' || sortBy === 'fit' ? undefined : sortBy,
             page,
-            limit: 20,
+            limit: COMPANY_PAGE_SIZE,
           }),
     placeholderData: (prev) => prev,
+    // In the HTML from the start (search engines read it), then refreshed once
+    // in the background as before: `initialDataUpdatedAt: 0` makes it stale
+    initialData: serverView,
+    ...(serverView ? { initialDataUpdatedAt: 0 } : {}),
   });
+  // That background refresh says nothing on screen: the list is already there
+  const refreshingServerView = Boolean(serverView) && data === serverView;
   // A company name spelled the way the directory has it, for words that
   // found something (words that found nothing are corrected by the server)
   const { data: didYouMeanData } = useDidYouMean(filters.q ?? '', 'companies');
@@ -388,6 +408,12 @@ export default function PublicCompanyListingShell({
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
+  /** A page of this list at its own address: the visitor's filters and the page number */
+  function pageHref(next: number): string {
+    const query = filtersToParams(filters, next, initialFilters).toString();
+    return `${pathname ?? ''}${query ? `?${query}` : ''}`;
+  }
+
   const items = data?.items ?? [];
   // A signed-in candidate: how each company's open jobs fit them (the
   // best-fit order brings its own)
@@ -404,7 +430,7 @@ export default function PublicCompanyListingShell({
   const totalMatching = data?.pagination.totalMatching;
   // Guests can only page through up to `cap` results before the soft-wall;
   // bound the numbered pages so we never offer pages past the guest cap.
-  const pageSize = 20;
+  const pageSize = COMPANY_PAGE_SIZE;
   const navigableTotal = cap ? Math.min(total, cap) : total;
   const totalPages = Math.ceil(navigableTotal / pageSize);
   // A page past the end has nothing to show (an old link, or a guest's ?page=3): go to the
@@ -665,13 +691,14 @@ export default function PublicCompanyListingShell({
                 shown={navigableTotal}
               />
             )}
-            {isFetching && items.length > 0 && (
+            {isFetching && items.length > 0 && !refreshingServerView && (
               <div className="mt-3 flex items-center justify-center gap-1 text-xs text-[var(--text-muted)]">
                 <Loader2 className="h-3 w-3 animate-spin" /> Refreshing…
               </div>
             )}
             {/* Guests too, up to the cap. `loginRequired` can't decide this: the API sends it on
-                every page whenever more than the cap matched. */}
+                every page whenever more than the cap matched. Each page is a link
+                to its own address (5 Dec 2026), which search engines follow. */}
             {totalPages > 1 && (
               <Pagination
                 className="mt-6"
@@ -680,6 +707,7 @@ export default function PublicCompanyListingShell({
                 onPageChange={handlePageChange}
                 totalItems={navigableTotal}
                 pageSize={pageSize}
+                hrefFor={pageHref}
               />
             )}
           </div>

@@ -711,19 +711,11 @@ body:has(.community-bar) {
     transform: translateY(-50%);
   }
 }
-@keyframes community-bob {
-  50% {
-    transform: translateY(-7px);
-  }
-}
 .community-appear {
   animation: community-appear 0.8s ease-out;
 }
 .community-drift {
   animation: community-drift 80s linear infinite;
-}
-.community-bob {
-  animation: community-bob 7s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -733,8 +725,7 @@ body:has(.community-bar) {
   .community-roll-in,
   .community-arrive,
   .community-appear,
-  .community-drift,
-  .community-bob {
+  .community-drift {
     animation: none;
   }
   .community-burst,
@@ -838,6 +829,14 @@ body:has(.community-bar) {
 }
 .scrollbar-hide::-webkit-scrollbar {
   display: none;
+}
+
+/* A list that scrolls inside rounded corners (a dropdown's): the scrollbar's
+   thumb stops short of the top and bottom, so it never pokes out past the
+   corners' curve (4 Dec 2026). The corners stay as they are. Firefox clips its
+   own scrollbar to the corners. */
+.scroll-inset::-webkit-scrollbar-track {
+  margin-block: 0.5rem;
 }
 
 /* No hand-written .line-clamp-1/2/3 here: Tailwind's own line-clamp-*

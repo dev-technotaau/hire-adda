@@ -14,6 +14,8 @@ import { createHash } from 'node:crypto';
  *   level 0   one file
  *   level 1   16 files, by the key's first hex digit
  *   level 2   256 files, by its first two
+ *   level 3   4,096 files, by its first three (4 Dec 2026): for a list past
+ *             2.3 million, about 40 million at 10,000 a file
  *
  * Ids are UUIDs (v4, so their hex digits are uniform). A bucket is a range of
  * them compared as strings, its bounds the next hex digits: bucket "3" holds
@@ -22,10 +24,10 @@ import { createHash } from 'node:crypto';
  * bucket is the first hex digits of its address's MD5.
  */
 
-export type SplitLevel = 0 | 1 | 2;
+export type SplitLevel = 0 | 1 | 2 | 3;
 
 /** Files at each level. */
-export const BUCKETS: Record<SplitLevel, number> = { 0: 1, 1: 16, 2: 256 };
+export const BUCKETS: Record<SplitLevel, number> = { 0: 1, 1: 16, 2: 256, 3: 4096 };
 
 /** A level and bucket from a request, or null when they aren't one. */
 export function parseBucket(
@@ -35,7 +37,7 @@ export function parseBucket(
   const l = Number(level);
   const b = Number(bucket);
   if (!Number.isInteger(l) || !Number.isInteger(b)) return null;
-  if (l !== 0 && l !== 1 && l !== 2) return null;
+  if (l !== 0 && l !== 1 && l !== 2 && l !== 3) return null;
   if (b < 0 || b >= BUCKETS[l]) return null;
   return { level: l, bucket: b };
 }
@@ -50,8 +52,17 @@ export function bucketIdRange(level: SplitLevel, bucket: number): { gte?: string
   };
 }
 
+/**
+ * A key's hash, which its bucket is the first hex digits of: its MD5 in hex.
+ * Kept with a row so its file can be read as a range of them, as ids are
+ * (bucketIdRange): the popular searches' pages (4 Dec 2026).
+ */
+export function keyHash(key: string): string {
+  return createHash('md5').update(key).digest('hex');
+}
+
 /** The bucket a key falls in by its hash: the first `level` hex digits of its MD5. */
 export function hashBucket(key: string, level: SplitLevel): number {
   if (level === 0) return 0;
-  return parseInt(createHash('md5').update(key).digest('hex').slice(0, level), 16);
+  return parseInt(keyHash(key).slice(0, level), 16);
 }

@@ -51,6 +51,7 @@ import RatingBadge from '@/components/reviews/RatingBadge';
 import HiringTeamCard from '@/components/jobs/HiringTeamCard';
 import JobMatchCard from '@/components/matching/JobMatchCard';
 import ReportJobModal from '@/components/jobs/ReportJobModal';
+import JobSafetyNotice from '@/components/jobs/JobSafetyNotice';
 import { experienceText, jobTypeKnown, sourceLogoOf } from '@/lib/external-jobs';
 import SourceLogo from '@/components/jobs/SourceLogo';
 import { employmentTypeFor } from '@/lib/json-ld';
@@ -1360,6 +1361,9 @@ export default function JobDetailPage() {
             )}
           </div>
         </Card>
+
+        {/* Job scams, then the disclaimer: after all of the job's cards (5 Dec 2026) */}
+        <JobSafetyNotice onReport={() => setReportOpen(true)} />
 
         {/* Sticky apply on the employer's site (a job from another source) */}
         {applyAction?.kind === 'source' && !appliedOnSite && (

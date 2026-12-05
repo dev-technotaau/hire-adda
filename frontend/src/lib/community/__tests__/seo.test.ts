@@ -67,14 +67,16 @@ const node = (data: any, type: string): any => nodes(data).find((n) => n['@type'
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
 describe('the feed page', () => {
-  it('stands for its later and filtered pages', () => {
-    for (const [query, at] of [
-      ['', 1],
-      ['page=2', 2],
-      ['place=Noida&q=sales', 1],
+  it('credits each page of its own list to itself, and a search, filter or order to the feed', () => {
+    for (const [query, at, canonical] of [
+      ['', 1, '/community'],
+      ['page=2', 2, '/community?page=2'],
+      ['place=Noida&q=sales', 1, '/community'],
+      ['place=Noida&page=3', 3, '/community'],
+      ['sort=useful&page=2', 2, '/community'],
     ] as const) {
       const meta = feedMetadata(settings, state(query), { page: at, pages: 8 });
-      expect(meta.alternates?.canonical).toBe('/community');
+      expect(meta.alternates?.canonical).toBe(canonical);
       expect(meta.robots ?? null).not.toMatchObject({ index: false });
     }
     expect(feedMetadata(settings, state('page=2'), { page: 2, pages: 8 }).title).toBe(
@@ -184,6 +186,17 @@ describe('a post’s page', () => {
     expect(count(page({}, { media: [{ ...video, cover }] }))).toBe(1);
     expect(count(page({}, { media: [{ ...video, cover: null }] }))).toBe(0);
     expect(count(page({}, { video: { kind: 'youtube', id: 'dQw4w9WgXcQ' } }))).toBe(1);
+    // A Vimeo link only once Vimeo has given its picture (4 Dec 2026)
+    const vimeo = { video: { kind: 'vimeo', id: '76979871', hash: null, start: null } };
+    expect(count(page({}, vimeo))).toBe(0);
+    const withPicture = page(
+      { videoPicture: 'https://i.vimeocdn.com/video/452001751-d_1280' },
+      vimeo,
+    );
+    expect(count(withPicture)).toBe(1);
+    expect(JSON.stringify(postJsonLd(withPicture))).toContain(
+      '"embedUrl":"https://player.vimeo.com/video/76979871"',
+    );
   });
 
   it('never has contact details in its preview, even when the post shows them', () => {

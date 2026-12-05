@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import {
   Building2,
@@ -35,6 +36,8 @@ import { useUrlNumber, useUrlPageSize, useUrlSearch } from '@/hooks/use-url-stat
 import { ROUTES } from '@/constants/routes';
 import type { ApiError } from '@/types/api';
 import type { VendorMatchPreview } from '@/services/vendor.service';
+import type { VendorListQuery, VendorListResult } from '@/lib/vendor-public';
+import LinkGroupsNav from '@/components/seo/LinkGroupsNav';
 import { analytics } from '@/lib/analytics/track';
 import { errorCodeOf, formFailed, formSucceeded } from '@/lib/analytics/funnel';
 
@@ -43,8 +46,23 @@ function matchedLine(m: VendorMatchPreview): string {
   return [...m.matched.services, ...m.matched.locations, ...m.matched.industries].join(' · ');
 }
 
-export default function VendorsDirectoryPage() {
+/**
+ * `initial`: the list as the server read it for this address (5 Dec 2026,
+ * lib/vendor-public.ts): its vendors are in the page's HTML, where search
+ * engines read them (the browser's own fetch goes through /api/, which
+ * robots.txt keeps them out of). Refreshed once in the background.
+ */
+export default function VendorsDirectoryPage({
+  initial,
+  placeLinks = [],
+}: {
+  initial?: { query: VendorListQuery; result: VendorListResult };
+  /** The places recruitment partners cover, each a page (5 Dec 2026, server-read) */
+  placeLinks?: Array<{ href: string; label: string }>;
+}) {
   const { user } = useAuth();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
   const isEmployer =
     user?.role === 'EMPLOYER' || user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN';
   // Authenticated candidates/employers get the dashboard chrome here (see
@@ -145,6 +163,17 @@ export default function VendorsDirectoryPage() {
     },
   });
 
+  // The server's read of this very view, while the visitor hasn't changed it
+  const serverView =
+    initial &&
+    initial.query.q === q &&
+    initial.query.service === service &&
+    initial.query.location === location &&
+    initial.query.page === page &&
+    initial.query.limit === limit
+      ? initial.result
+      : undefined;
+
   const { data, isLoading } = useQuery({
     queryKey: ['vendors', 'public', { q, service, location, page, limit }],
     queryFn: () =>
@@ -155,7 +184,18 @@ export default function VendorsDirectoryPage() {
         page,
         limit,
       }),
+    initialData: serverView,
+    ...(serverView ? { initialDataUpdatedAt: 0 } : {}),
   });
+
+  /** A page of the list at its own address: this view's search and size kept */
+  function pageHref(next: number): string {
+    const params = new URLSearchParams(searchParams?.toString() ?? '');
+    if (next > 1) params.set('page', String(next));
+    else params.delete('page');
+    const qs = params.toString();
+    return `${pathname ?? '/vendors'}${qs ? `?${qs}` : ''}`;
+  }
 
   const total = data?.pagination.total ?? 0;
   const totalPages = data?.pagination.pages ?? Math.ceil(total / limit);
@@ -257,7 +297,8 @@ export default function VendorsDirectoryPage() {
                             // eslint-disable-next-line @next/next/no-img-element
                             <img
                               src={v.logo}
-                              alt={v.businessName}
+                              // Beside the vendor's name: the name says it (lib/image-alt.ts)
+                              alt=""
                               className="h-12 w-12 rounded-xl object-contain"
                             />
                           ) : (
@@ -332,6 +373,7 @@ export default function VendorsDirectoryPage() {
                 onPageChange={setPage}
                 totalItems={total}
                 pageSize={limit}
+                hrefFor={pageHref}
                 onPageSizeChange={(s) => {
                   setLimit(s);
                   setPage(1);
@@ -434,7 +476,8 @@ export default function VendorsDirectoryPage() {
                         // eslint-disable-next-line @next/next/no-img-element
                         <img
                           src={m.logo}
-                          alt={m.businessName}
+                          // Beside the vendor's name: the name says it (lib/image-alt.ts)
+                          alt=""
                           className="h-12 w-12 object-contain"
                         />
                       ) : (
@@ -513,6 +556,13 @@ export default function VendorsDirectoryPage() {
           )}
         </Modal>
       )}
+
+      {/* The places recruitment partners cover (5 Dec 2026): their pages were
+          linked from nowhere on the site */}
+      <LinkGroupsNav
+        label="Recruitment agencies by place"
+        groups={[{ heading: 'Recruitment agencies by place', links: placeLinks }]}
+      />
 
       {/* Breadcrumbs — public marketing shell only. No `breadcrumbSchema`
           is declared at page level, so the component emits its own

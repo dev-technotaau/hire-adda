@@ -33,9 +33,22 @@ import {
   countPublicCompanies,
   listPublicCompaniesForSitemap,
   listPublicCompaniesInSitemapBucket,
+  countCompanyReviewPages,
+  listCompanyReviewPagesByOffset,
+  listCompanyReviewPagesInSitemapBucket,
 } from '../services/public-companies.service';
 import { listCompanyLandings } from '../services/public-stats.service';
-import { listVendorLandings } from '../services/vendor.service';
+import {
+  countPopularPages,
+  listPopularPagesByOffset,
+  listPopularPagesInBucket,
+} from '../services/search-history.service';
+import {
+  countPublicVendorsForSitemap,
+  listPublicVendorsForSitemap,
+  listPublicVendorsInSitemapBucket,
+  listVendorLandings,
+} from '../services/vendor.service';
 import { BadRequestError } from '../exceptions';
 import { isServerRender } from '../utils/server-render';
 import { bucketIdRange, parseBucket } from '../utils/sitemap-buckets';
@@ -326,6 +339,43 @@ export const sitemapCompanies = sitemapFeed(
   listPublicCompaniesInSitemapBucket
 );
 
+/**
+ * GET /public/sitemap/company-reviews: each listed company whose reviews pages
+ * search engines may index (2 pages each), split by company id as the
+ * companies are (4 Dec 2026). /public/companies-with-reviews-sitemap still
+ * reads them whole, for a frontend from before the split.
+ */
+export const sitemapCompanyReviews = sitemapFeed(
+  listCompanyReviewPagesByOffset,
+  countCompanyReviewPages,
+  listCompanyReviewPagesInSitemapBucket
+);
+
+/**
+ * GET /public/sitemap/vendors: every vendor the directory lists, split by
+ * vendor id as the companies are (4 Dec 2026). The sitemap read the
+ * directory's own search before, which gives 50 a page: it asked for 100 and
+ * stopped at the first page.
+ */
+export const sitemapVendors = sitemapFeed(
+  listPublicVendorsForSitemap,
+  countPublicVendorsForSitemap,
+  listPublicVendorsInSitemapBucket
+);
+
+/**
+ * GET /public/sitemap/popular-searches: every page people searched, once each
+ * however many searches show it (`path`, and `updatedAt`, when it was last
+ * searched), split by a hash of the address as the landing pages are (4 Dec
+ * 2026). It was the top 5,000 searches, read whole from
+ * /public/search-aggregates, which a frontend from before still reads.
+ */
+export const sitemapPopularSearches = sitemapFeed(
+  listPopularPagesByOffset,
+  countPopularPages,
+  listPopularPagesInBucket
+);
+
 /** GET /public/sitemap/company-landings: the city and industry pages, and what each lists. */
 export const sitemapCompanyLandings = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -355,6 +405,10 @@ export const sitemapVendorLandings = async (req: Request, res: Response, next: N
 /**
  * GET /public/sitemap/community: the community posts search engines may list,
  * a page at a time after the last page's `cursor`. None while the feed is off.
+ * With a `level` and `bucket`, one sitemap file's posts (4 Dec 2026): a fixed
+ * range of post ids, as the jobs' files are, so the posts can fill 16 or 256
+ * files. The answer names the file, so the sitemap knows this backend split
+ * it. Without them, the page and the total, as before the split.
  */
 export const sitemapCommunity = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -362,12 +416,30 @@ export const sitemapCommunity = async (req: Request, res: Response, next: NextFu
       res.status(403).json({ status: 'error', message: 'Server renders only' });
       return;
     }
-    const { LISTED_PAGE, listedPosts } = await import('../community/listed');
+    const { LISTED_PAGE, listedPosts, listedPostsInBucket } = await import('../community/listed');
     const limit = Math.min(
       Math.max(Math.floor(toInt(req.query.limit) ?? LISTED_PAGE), 1),
       LISTED_PAGE
     );
     const after = sitemapCursor(req.query.after);
+    if (req.query.level !== undefined || req.query.bucket !== undefined) {
+      const split = parseBucket(req.query.level, req.query.bucket);
+      if (!split) throw new BadRequestError('No such sitemap file');
+      const page = await listedPostsInBucket({
+        range: bucketIdRange(split.level, split.bucket),
+        after,
+        limit,
+      });
+      res.status(200).json({
+        status: 'success',
+        data: {
+          items: page.items,
+          bucket: { level: split.level, index: split.bucket },
+          cursor: page.cursor,
+        },
+      });
+      return;
+    }
     res.status(200).json({ status: 'success', data: await listedPosts({ after, limit }) });
   } catch (err) {
     next(err);

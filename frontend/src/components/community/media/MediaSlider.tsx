@@ -24,6 +24,7 @@ export default function MediaSlider({
   eager = false,
   label = 'Photos and videos',
   rounded = false,
+  heading,
 }: {
   media: PostMedia[];
   sizes?: string;
@@ -31,6 +32,8 @@ export default function MediaSlider({
   eager?: boolean;
   label?: string;
   rounded?: boolean;
+  /** The post's heading: the alt of a photo staff gave no words (lib/image-alt.ts) */
+  heading?: string;
 }) {
   const track = useRef<HTMLDivElement>(null);
   const [index, setIndex] = useState(0);
@@ -130,6 +133,7 @@ export default function MediaSlider({
                 media={item}
                 index={i}
                 count={count}
+                heading={heading}
                 sizes={sizes}
                 eager={eager && i === 0}
                 active={i === current && viewing === null}
@@ -208,6 +212,7 @@ export default function MediaSlider({
       {viewing !== null && (
         <MediaViewer
           media={media}
+          heading={heading}
           start={viewing}
           onClose={(last) => {
             setViewing(null);

@@ -12,6 +12,7 @@
  */
 
 import type { ReactNode } from 'react';
+import Link from 'next/link';
 import { CalendarDays, Clock, Info, MapPin } from 'lucide-react';
 import Card from '@/components/ui/Card';
 import Tag from '@/components/ui/Tag';
@@ -111,8 +112,29 @@ export function JobSkillsCard({ job }: { job: Job }) {
   );
 }
 
-/** The job's facts as label and value, and its lists as chips */
-export function JobFactsCard({ job }: { job: Job }) {
+/** A fact's words as a link to its page, when it has one (5 Dec 2026) */
+function factLink(value: string | null | undefined, href: string | undefined): ReactNode {
+  if (!value) return null;
+  return href ? (
+    <Link href={href} className="text-primary hover:underline">
+      {value}
+    </Link>
+  ) : (
+    value
+  );
+}
+
+/**
+ * The job's facts as label and value, and its lists as chips. `factHrefs`:
+ * the pages its Role and Department name (5 Dec 2026), as links.
+ */
+export function JobFactsCard({
+  job,
+  factHrefs = {},
+}: {
+  job: Job;
+  factHrefs?: { department?: string; role?: string };
+}) {
   const age = job.ageMin || job.ageMax ? `${job.ageMin || '—'} – ${job.ageMax || '—'} years` : null;
   const notice = (job.noticePeriodPreference ?? [])
     .map((n) => NOTICE_PERIOD_PREFERENCE_LABELS[n] ?? n)
@@ -120,9 +142,9 @@ export function JobFactsCard({ job }: { job: Job }) {
   const rows: Array<[string, ReactNode]> = (
     [
       // As the big Indian job sites name them (28 Nov 2026)
-      ['Role', job.role?.trim() || null],
+      ['Role', factLink(job.role?.trim(), factHrefs.role)],
       ['Industry type', job.industry],
-      ['Department', job.department],
+      ['Department', factLink(job.department, factHrefs.department)],
       [
         'Employment type',
         job.external && job.external.jobTypeKnown === false

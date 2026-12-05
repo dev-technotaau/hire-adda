@@ -15,7 +15,8 @@
  */
 
 export type VideoEmbed =
-  | { kind: 'youtube' | 'vimeo'; embedUrl: string; watchUrl: string }
+  /** `id`: YouTube's or Vimeo's (YouTube's picture of it is at an address it gives) */
+  | { kind: 'youtube' | 'vimeo'; id: string; embedUrl: string; watchUrl: string }
   | { kind: 'link'; watchUrl: string };
 
 const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
@@ -59,6 +60,7 @@ export function videoEmbedOf(raw: string | null | undefined): VideoEmbed | null 
     const start = startSeconds(url);
     return {
       kind: 'youtube',
+      id: ytId,
       embedUrl: `https://www.youtube-nocookie.com/embed/${ytId}${start ? `?start=${start}` : ''}`,
       watchUrl,
     };
@@ -76,6 +78,7 @@ export function videoEmbedOf(raw: string | null | undefined): VideoEmbed | null 
       const query = new URLSearchParams({ dnt: '1', ...(hash ? { h: hash } : {}) });
       return {
         kind: 'vimeo',
+        id: parts[at],
         embedUrl: `https://player.vimeo.com/video/${parts[at]}?${query.toString()}`,
         watchUrl,
       };

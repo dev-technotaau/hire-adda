@@ -20549,8 +20549,8 @@ contact the recruiter, react, vote and share, with no account.
 ids they keep say which staff member did what. Posts never appear in job search, matching, alerts,
 company pages or the job feeds, and nothing a visitor does is saved against an account.
 
-**It starts switched off.** One setting (`page.on`) controls the page, its menu item and footer link,
-its sitemap entries and its feeds (§13.6.10). The plan, its 19 locked decisions, and the files and tests
+**It starts switched off.** One setting (`page.on`) controls the page, its menu item, its sitemap
+entries and its feeds (§13.6.10). The footer doesn't link to it (removed 4 Dec 2026). The plan, its 19 locked decisions, and the files and tests
 behind each of the owner's 54 requests are in `docs/community-feed/PLAN.md`.
 
 #### 13.6.1 Where everything is

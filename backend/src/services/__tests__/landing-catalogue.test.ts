@@ -392,3 +392,134 @@ describe('the catalogue as sitemap files (6 Nov 2026)', () => {
     }
   });
 });
+
+describe('the place hierarchy and a job page’s landings (5 Dec 2026)', () => {
+  it('knows the places above a place’s page', () => {
+    expect(catalogue.parentPlaceSlugs('thane', 'city')).toEqual(['thane-district', 'maharashtra']);
+    expect(catalogue.parentPlaceSlugs('thane-district', 'district')).toEqual(['maharashtra']);
+    expect(catalogue.parentPlaceSlugs('maharashtra', 'state')).toEqual([]);
+  });
+
+  it('gives a place page the places above it and a state’s page the places inside it', async () => {
+    await catalogue.buildJobLandingCatalogue();
+    const thane = await catalogue.landingNeighbours({ path: '/jobs/in/thane', city: 'thane' });
+    expect(thane.parents.map((l) => l.path)).toEqual([
+      '/jobs/in/thane-district',
+      '/jobs/in/maharashtra',
+    ]);
+    expect(thane.landings.map((l) => l.path)).toEqual(
+      expect.arrayContaining(['/jobs/in/thane-district', '/jobs/in/maharashtra'])
+    );
+    const state = await catalogue.landingNeighbours({
+      path: '/jobs/in/maharashtra',
+      city: 'maharashtra',
+    });
+    expect(state.parents).toEqual([]);
+    expect(state.children.map((l) => l.path)).toEqual(
+      expect.arrayContaining([
+        '/jobs/in/thane',
+        '/jobs/in/pune',
+        '/jobs/in/thane-district',
+        '/jobs/in/pune-district',
+      ])
+    );
+    expect(state.children.map((l) => l.path)).not.toContain('/jobs/in/nelamangala');
+  });
+
+  it('gives a role in a place that role in the places above it', async () => {
+    await catalogue.buildJobLandingCatalogue();
+    const near = await catalogue.landingNeighbours({
+      path: '/jobs/relationship-manager-jobs-in-thane',
+      role: 'relationship-manager',
+      city: 'thane',
+    });
+    expect(near.parents.map((l) => l.path)).toEqual([
+      '/jobs/in/thane-district',
+      '/jobs/relationship-manager-jobs-in-thane-district',
+      '/jobs/in/maharashtra',
+      '/jobs/relationship-manager-jobs-in-maharashtra',
+    ]);
+  });
+
+  it('finds the pages a job is on: its places, its role there and its company’s', async () => {
+    await catalogue.buildJobLandingCatalogue();
+    const thane = {
+      placeCities: ['Thane'],
+      placeDistricts: ['Thane, Maharashtra'],
+      placeStates: ['Maharashtra'],
+    };
+    const on = await catalogue.jobPageLandings({
+      title: 'Relationship Manager - Home Loans',
+      places: thane,
+      home: thane,
+      company: 'acme',
+    });
+    expect(on.home?.path).toBe('/jobs/in/thane');
+    expect(on.places.map((l) => l.path)).toEqual([
+      '/jobs/in/thane',
+      '/jobs/in/thane-district',
+      '/jobs/in/maharashtra',
+    ]);
+    expect(on.roles.map((l) => l.path)).toEqual([
+      '/jobs/relationship-manager-jobs-in-thane',
+      '/jobs/relationship-manager-jobs-in-thane-district',
+      '/jobs/relationship-manager-jobs-in-maharashtra',
+      '/jobs/relationship-manager-jobs',
+    ]);
+    expect(on.company.map((l) => l.path)).toEqual([
+      '/companies/acme/jobs',
+      '/companies/acme/jobs/in/thane',
+      '/companies/acme/jobs/relationship-manager-jobs',
+    ]);
+    // A confidential job names no company
+    const hidden = await catalogue.jobPageLandings({
+      title: 'Relationship Manager',
+      places: thane,
+      home: thane,
+      company: null,
+    });
+    expect(hidden.company).toEqual([]);
+  });
+
+  it('finds none before the first build', async () => {
+    const none = await catalogue.jobPageLandings({
+      title: 'Banker',
+      places: { placeCities: ['Pune'], placeDistricts: [], placeStates: [] },
+      home: { placeCities: ['Pune'], placeDistricts: [], placeStates: [] },
+    });
+    expect(none).toEqual({
+      home: null,
+      places: [],
+      roles: [],
+      company: [],
+      curatedPlaces: [],
+      rolePage: null,
+    });
+  });
+});
+
+describe('a job page’s curated pages in its places and its Role fact’s page (5 Dec 2026)', () => {
+  it('finds the curated pages’ roles in its places, and its role’s page', async () => {
+    await catalogue.buildJobLandingCatalogue();
+    const pune = {
+      placeCities: ['Pune'],
+      placeDistricts: ['Pune, Maharashtra'],
+      placeStates: ['Maharashtra'],
+    };
+    const on = await catalogue.jobPageLandings({
+      title: 'Banker',
+      places: pune,
+      home: pune,
+      curatedRoles: ['it', 'full-time', 'not a role'],
+      roleText: 'Relationship Manager',
+    });
+    expect(on.curatedPlaces.map((l) => l.path)).toEqual([
+      '/jobs/it-jobs-in-pune',
+      '/jobs/full-time-jobs-in-pune',
+    ]);
+    expect(on.rolePage?.path).toBe('/jobs/relationship-manager-jobs');
+    const none = await catalogue.jobPageLandings({ title: 'Banker', places: pune, home: pune });
+    expect(none.curatedPlaces).toEqual([]);
+    expect(none.rolePage).toBeNull();
+  });
+});

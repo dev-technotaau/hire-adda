@@ -15,7 +15,7 @@ import {
   type CommunityRoleContent,
 } from './content';
 import { dateColumn } from './india-time';
-import { readPlaces } from './places';
+import { isRemotePlace, readPlaces } from './places';
 import {
   hashtagKey,
   hashtagsIn,
@@ -60,8 +60,35 @@ function perYear(
   return Math.min(MAX_INT, Math.round(amount * PER_YEAR[period]));
 }
 
-const placeOf = (role: CommunityRoleContent) =>
-  role.places[0] ?? (role.workMode === 'REMOTE' ? 'Remote' : '');
+/** Each text once, whatever its capitals; empty ones left out */
+const uniqueText = (values: string[]): string[] => {
+  const seen = new Set<string>();
+  return values.filter((v) => v && !seen.has(v.toLowerCase()) && seen.add(v.toLowerCase()));
+};
+
+/**
+ * Where a role is, as a written headline says it (4 Dec 2026): " in Pune",
+ * " in Pune and Nashik", " in Pune, Nashik and Thane", " in Pune, Nashik and
+ * 3 more places", " (remote)", or nothing. It named the first place only, so
+ * a role in five cities read as one in the first. One place reads as typed;
+ * several by each one's first part ("Indore" of "Indore, Madhya Pradesh"), so
+ * a typed state doesn't read as another place.
+ */
+function whereText(role: CommunityRoleContent): string {
+  const typed = role.places.map((p) => p.trim()).filter(Boolean);
+  const named = typed.filter((p) => !isRemotePlace(p));
+  if (named.length === 0) {
+    return role.workMode === 'REMOTE' || typed.length > 0 ? ' (remote)' : '';
+  }
+  if (named.length === 1) return ` in ${named[0]}`;
+  // "Pune" and "Pune, Maharashtra" are one
+  const names = uniqueText(named.map((p) => p.split(',')[0].trim()));
+  if (names.length === 1) return ` in ${names[0]}`;
+  if (names.length <= 3) {
+    return ` in ${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+  }
+  return ` in ${names[0]}, ${names[1]} and ${names.length - 2} more places`;
+}
 
 /** A post's headline: its own, or one written from it. */
 export function headlineOf(c: CommunityContent): string {
@@ -72,8 +99,7 @@ export function headlineOf(c: CommunityContent): string {
     const titles = roles.map((r) => r.title).filter(Boolean);
     if (titles.length === 0) return at ? `Hiring${at}` : 'New hiring requirement';
     if (titles.length === 1) {
-      const place = placeOf(roles.find((r) => r.title) as CommunityRoleContent);
-      const where = place === 'Remote' ? ' (remote)' : place ? ` in ${place}` : '';
+      const where = whereText(roles.find((r) => r.title) as CommunityRoleContent);
       return shorten(`${titles[0]}${where}${at}`, 160);
     }
     const rest = titles.length - 2;
@@ -147,11 +173,6 @@ export function experienceText(role: CommunityRoleContent): string {
 /** A role's places; a remote one with none is in "Remote". */
 const rolePlaces = (r: CommunityRoleContent): string[] =>
   r.places.length === 0 && r.workMode === 'REMOTE' ? ['Remote'] : r.places;
-
-const uniqueText = (values: string[]): string[] => {
-  const seen = new Set<string>();
-  return values.filter((v) => v && !seen.has(v.toLowerCase()) && seen.add(v.toLowerCase()));
-};
 
 /** A contact as it's kept: numbers in international form where they can be read. */
 export function cleanContact(c: CommunityContactContent): CommunityContactContent {

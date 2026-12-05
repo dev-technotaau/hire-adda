@@ -82,14 +82,25 @@ const MAX_TITLE_WORD_LENGTH = 30;
  * and they are capped so it can't grow too large for OpenSearch to compile.
  */
 export function titleClause(text: string): Clause | null {
+  const value = titlePattern(text);
+  return value
+    ? { regexp: { 'title.keyword': { value, case_insensitive: true, flags: 'NONE' } } }
+    : null;
+}
+
+/**
+ * The pattern a whole job title matches for these words (titleClause), or
+ * null when they have none. Letters and digits only, so it reads the same as
+ * a JavaScript pattern (5 Dec 2026: a job's page checks its title with it).
+ */
+export function titlePattern(text: string): string | null {
   const words = text
     .split(/[^\p{L}\p{N}]+/u)
     .filter(Boolean)
     .slice(0, MAX_TITLE_WORDS)
     .map((word) => word.slice(0, MAX_TITLE_WORD_LENGTH));
   if (words.length === 0) return null;
-  const value = `(.*${NOT_WORD})?${words.join(BETWEEN_WORDS)}s?(${NOT_WORD}.*)?`;
-  return { regexp: { 'title.keyword': { value, case_insensitive: true, flags: 'NONE' } } };
+  return `(.*${NOT_WORD})?${words.join(BETWEEN_WORDS)}s?(${NOT_WORD}.*)?`;
 }
 
 function titlesClause(value: unknown): Clause | null {

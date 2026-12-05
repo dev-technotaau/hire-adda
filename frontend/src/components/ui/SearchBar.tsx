@@ -35,7 +35,7 @@ import {
   useClearSearchHistory,
 } from '@/hooks/use-search';
 import { useSuggest } from '@/hooks/use-suggestions';
-import { usePopoverPlacement } from '@/hooks/use-popover-placement';
+import { roomStyle, usePopoverPlacement } from '@/hooks/use-popover-placement';
 import { useAuthStore } from '@/store/auth.store';
 import Spinner from '@/components/ui/Spinner';
 import type { AutocompleteResult, SuggestionType } from '@/types/search';
@@ -211,8 +211,9 @@ export default function SearchBar({
      values"). */
   const reactId = useId();
   const listboxId = `search-listbox-${reactId.replace(/[:]/g, '')}`;
-  // max-h-[400px] + padding — flip upward when there's not enough room below
-  const dropdownPlacement = usePopoverPlacement(containerRef, isOpen, 420);
+  // max-h-[400px] + padding: up when there's no room below, in the window or
+  // the pane the bar is in
+  const dropdown = usePopoverPlacement(containerRef, isOpen, 420);
 
   /* ---- queries ---- */
   const { data: autocompleteData, isLoading: isLoadingAutocomplete } = useAutocomplete(
@@ -675,12 +676,13 @@ export default function SearchBar({
           data-lenis-prevent
           className={cn(
             'absolute right-0 left-0 z-50',
-            'max-h-[400px] overflow-y-auto overscroll-contain',
+            'scroll-inset max-h-[400px] overflow-y-auto overscroll-contain',
             'rounded-xl border border-[var(--border)] bg-white shadow-lg',
             'animate-slide-down',
-            dropdownPlacement === 'top' ? 'bottom-full mb-1' : 'top-full mt-1',
+            dropdown.side === 'top' ? 'bottom-full mb-1' : 'top-full mt-1',
             styles.dropdown,
           )}
+          style={roomStyle(dropdown.room, '400px')}
         >
           {debouncedQuery.length >= 2 && (
             <div className="py-1">

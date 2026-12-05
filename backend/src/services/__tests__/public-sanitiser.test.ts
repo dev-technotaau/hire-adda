@@ -5,6 +5,7 @@
  */
 import {
   applyGuestResultCap,
+  guestCapExempt,
   sanitiseJobForCandidate,
   sanitiseJobForPublic,
 } from '../public-sanitiser';
@@ -98,5 +99,18 @@ describe('applyGuestResultCap', () => {
     );
     expect(out.items).toHaveLength(20);
     expect(out.pagination.total).toBe(500);
+  });
+});
+
+describe('guestCapExempt (5 Dec 2026)', () => {
+  it('lets every visitor page through browsing to the end', () => {
+    expect(guestCapExempt({})).toBe(true);
+    expect(guestCapExempt({ query: '   ' })).toBe(true);
+  });
+
+  it('keeps the wall for a guest’s search by words only', () => {
+    expect(guestCapExempt({ query: 'sales' })).toBe(false);
+    expect(guestCapExempt({ query: 'sales', authenticated: true })).toBe(true);
+    expect(guestCapExempt({ query: 'sales', serverRender: true })).toBe(true);
   });
 });

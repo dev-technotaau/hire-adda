@@ -57,14 +57,24 @@ export function pageLinks(
   state: FeedState,
   feed: Pick<FeedPage, 'page' | 'pages'>,
 ): { prev?: string; next?: string } {
-  if (!isPlain(state)) return {};
+  if (!isPlain(state) || state.sort) return {};
   return {
     prev: feed.page > 1 ? pageHref(feed.page - 1) : undefined,
     next: feed.page < feed.pages ? pageHref(feed.page + 1) : undefined,
   };
 }
 
-/** The feed's main page stands for its later and filtered pages, as on /jobs. */
+/**
+ * The address search engines credit for a page of the feed (5 Dec 2026, as on
+ * /jobs): each page of its own list is a page of its own, with its own posts;
+ * a search, a filter or another order is a view of the feed. Every page
+ * credited the first until then.
+ */
+export function feedPageUrl(state: FeedState, feed: Pick<FeedPage, 'page'>): string {
+  return isPlain(state) && !state.sort ? pageHref(feed.page) : PATH;
+}
+
+/** The feed's metadata: its own address for each page of its own list (feedPageUrl). */
 export function feedMetadata(
   page: Page,
   state: FeedState,
@@ -73,7 +83,7 @@ export function feedMetadata(
   return buildMetadata({
     title: feed.page > 1 ? `${page.seoTitle} (page ${feed.page} of ${feed.pages})` : page.seoTitle,
     description: page.seoDescription,
-    url: PATH,
+    url: feedPageUrl(state, feed),
     keywords: [
       'hiring requirements',
       'walk-in interviews',
@@ -92,9 +102,11 @@ export function feedJsonLd(
   page: Page,
   feed: FeedPage,
   faqs: ReadonlyArray<{ question: string; answer: string }>,
+  /** The page's own address (feedPageUrl): the feed's for its first page and its views */
+  url: string = PATH,
 ) {
   const about = {
-    url: PATH,
+    url,
     name: page.seoTitle,
     description: page.seoDescription,
     speakableCssSelectors: SPEAKABLE,
@@ -108,12 +120,13 @@ export function feedJsonLd(
       { name: NAME, url: PATH },
     ]),
     itemListSchema({
-      url: PATH,
+      url,
       name: NAME,
       items: shown.map((post) => ({ url: postUrl(post), name: post.title })),
       numberOfItems: feed.total,
     }),
-    faqPageSchema(faqs),
+    // Its questions once, on the feed's own page, not again on each later page
+    ...(url === PATH ? [faqPageSchema(faqs)] : []),
   );
 }
 
@@ -175,7 +188,7 @@ export function postMetadata(page: PostPage): Metadata {
 }
 
 /** A video's data, when there's everything Google needs for it (a picture, above all) */
-function videos({ post, about }: PostPage) {
+function videos({ post, about, videoPicture }: PostPage) {
   const uploadDate = post.publishedAt;
   if (!uploadDate) return [];
   const description = about.text || about.title;
@@ -205,6 +218,20 @@ function videos({ post, about }: PostPage) {
         uploadDate,
         contentUrl: `https://www.youtube.com/watch?v=${id}`,
         embedUrl: `https://www.youtube-nocookie.com/embed/${id}`,
+      }),
+    );
+  }
+  // Vimeo's picture is asked of Vimeo (4 Dec 2026): without it, nothing to say
+  if (post.video?.kind === 'vimeo' && videoPicture) {
+    const { id, hash } = post.video;
+    found.push(
+      videoObjectSchema({
+        name: post.title,
+        description,
+        thumbnailUrl: videoPicture,
+        uploadDate,
+        contentUrl: `https://vimeo.com/${id}${hash ? `/${hash}` : ''}`,
+        embedUrl: `https://player.vimeo.com/video/${id}${hash ? `?h=${hash}` : ''}`,
       }),
     );
   }

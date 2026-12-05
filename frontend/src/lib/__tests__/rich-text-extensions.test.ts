@@ -9,7 +9,12 @@ import Placeholder from '@tiptap/extension-placeholder';
 import TextAlign from '@tiptap/extension-text-align';
 import { TextStyle, Color } from '@tiptap/extension-text-style';
 import Highlight from '@tiptap/extension-highlight';
-import { HEADING_LEVELS, richTextExtensions } from '../rich-text-extensions';
+import {
+  HEADING_LEVELS,
+  richTextExtensions,
+  toggleListByLines,
+  type RichTextKind,
+} from '../rich-text-extensions';
 import { chatTextHtml, cleanPastedHtml, plainTextListsHtml } from '../rich-text-paste';
 
 const output = (extensions: Extensions, content: string): string => {
@@ -155,4 +160,178 @@ describe('a message pasted from WhatsApp', () => {
     expect(chatTextHtml('  ')).toBeNull();
     expect(chatTextHtml('')).toBeNull();
   });
+});
+
+/**
+ * The list buttons (4 Dec 2026): each line becomes an item of its own. A
+ * pasted message keeps its lines in one paragraph, joined by line breaks, and
+ * a list made of it used to have every line in one item.
+ */
+describe('making a list', () => {
+  const mounted: Editor[] = [];
+  /** On the page, as in the app: the list buttons put the cursor back in it */
+  const editorWith = (content: string, kind: RichTextKind = 'post'): Editor => {
+    const element = document.createElement('div');
+    document.body.append(element);
+    const editor = new Editor({ element, extensions: richTextExtensions(kind), content });
+    mounted.push(editor);
+    return editor;
+  };
+  afterEach(() => {
+    for (const editor of mounted.splice(0)) editor.destroy();
+    document.body.replaceChildren();
+  });
+
+  /**
+   * Its HTML, less the empty paragraph the editor keeps after a list that
+   * ends it, to type on after (StarterKit's TrailingNode, as it always was)
+   */
+  const htmlOf = (editor: Editor): string => editor.getHTML().replace(/<p><\/p>$/, '');
+
+  /** The place `offset` letters into the first `text` */
+  const placeOf = (editor: Editor, text: string, offset = 0): number => {
+    let place = -1;
+    editor.state.doc.descendants((node, pos) => {
+      if (place < 0 && node.isText && node.text?.includes(text)) {
+        place = pos + node.text.indexOf(text) + offset;
+      }
+      return place < 0;
+    });
+    if (place < 0) throw new Error(`No "${text}" in the editor`);
+    return place;
+  };
+
+  it('makes each line of a pasted message an item, and the cursor stays where it was', () => {
+    const message = chatTextHtml('Role: Sales\nPlace: Delhi\nPay: 3 LPA');
+    expect(message).toBe('<p>Role: Sales<br>Place: Delhi<br>Pay: 3 LPA</p>');
+    for (const [list, tag] of [
+      ['bulletList', 'ul'],
+      ['orderedList', 'ol'],
+    ] as const) {
+      const editor = editorWith(message as string);
+      editor.commands.setTextSelection(placeOf(editor, 'Place', 3));
+      expect(toggleListByLines(editor, list)).toBe(true);
+      expect(htmlOf(editor)).toBe(
+        `<${tag}><li><p>Role: Sales</p></li><li><p>Place: Delhi</p></li><li><p>Pay: 3 LPA</p></li></${tag}>`,
+      );
+      const { $from, empty } = editor.state.selection;
+      expect(empty).toBe(true);
+      expect($from.parent.textContent).toBe('Place: Delhi');
+      expect($from.parentOffset).toBe(3);
+    }
+  });
+
+  it('makes items only of the lines a selection reaches; the others stay as they were', () => {
+    const editor = editorWith('<p>One<br>Two<br>Three<br>Four<br>Five</p>');
+    editor.commands.setTextSelection({
+      from: placeOf(editor, 'Two', 1),
+      to: placeOf(editor, 'Three', 3),
+    });
+    toggleListByLines(editor, 'bulletList');
+    expect(htmlOf(editor)).toBe(
+      '<p>One</p><ul><li><p>Two</p></li><li><p>Three</p></li></ul><p>Four<br>Five</p>',
+    );
+    const { from, to } = editor.state.selection;
+    expect(editor.state.doc.textBetween(from, to, '|')).toBe('wo|Thr');
+  });
+
+  it('leaves out empty lines and breaks at either end, and keeps each line’s marks', () => {
+    const editor = editorWith(
+      '<p><br><strong>One</strong><br><br><em>Two</em> and <u>three</u><br><br></p>',
+    );
+    const lines = editor.state.doc.firstChild;
+    expect(lines?.firstChild?.type.name).toBe('hardBreak');
+    expect(lines?.lastChild?.type.name).toBe('hardBreak');
+    editor.commands.setTextSelection(placeOf(editor, 'Two'));
+    toggleListByLines(editor, 'bulletList');
+    expect(htmlOf(editor)).toBe(
+      '<ul><li><p><strong>One</strong></p></li><li><p><em>Two</em> and <u>three</u></p></li></ul>',
+    );
+  });
+
+  it('keeps how the lines were aligned, and works inside a quote', () => {
+    const aligned = editorWith('<p style="text-align: center;">One<br>Two</p>');
+    aligned.commands.setTextSelection(placeOf(aligned, 'One'));
+    toggleListByLines(aligned, 'orderedList');
+    expect(htmlOf(aligned)).toBe(
+      '<ol><li><p style="text-align: center;">One</p></li><li><p style="text-align: center;">Two</p></li></ol>',
+    );
+    const quote = editorWith('<p>Before</p><blockquote><p>One<br>Two</p></blockquote>');
+    quote.commands.setTextSelection(placeOf(quote, 'Two'));
+    toggleListByLines(quote, 'bulletList');
+    expect(htmlOf(quote)).toBe(
+      '<p>Before</p><blockquote><ul><li><p>One</p></li><li><p>Two</p></li></ul></blockquote>',
+    );
+  });
+
+  it('takes in every block when everything is selected, and keeps everything selected', () => {
+    const editor = editorWith('<p>Intro</p><p>One<br>Two</p>');
+    editor.commands.selectAll();
+    toggleListByLines(editor, 'bulletList');
+    expect(htmlOf(editor)).toBe(
+      '<ul><li><p>Intro</p></li><li><p>One</p></li><li><p>Two</p></li></ul>',
+    );
+    const { from, to } = editor.state.selection;
+    expect([from, to]).toEqual([0, editor.state.doc.content.size]);
+  });
+
+  it('never splits an item that’s already in a list: off, or to the other kind', () => {
+    const editor = editorWith('<ul><li><p>One<br>Two</p></li></ul>');
+    editor.commands.setTextSelection(placeOf(editor, 'One'));
+    toggleListByLines(editor, 'orderedList');
+    expect(htmlOf(editor)).toBe('<ol><li><p>One<br>Two</p></li></ol>');
+    toggleListByLines(editor, 'orderedList');
+    expect(htmlOf(editor)).toBe('<p>One<br>Two</p>');
+  });
+
+  it('is undone in one go', () => {
+    const editor = editorWith('<p>One<br>Two</p>');
+    editor.commands.setTextSelection(placeOf(editor, 'Two'));
+    toggleListByLines(editor, 'bulletList');
+    editor.commands.undo();
+    expect(htmlOf(editor)).toBe('<p>One<br>Two</p>');
+  });
+
+  it('does the same from the keyboard (Ctrl+Shift+8 and Ctrl+Shift+7)', () => {
+    const editor = editorWith('<p>One<br>Two</p>');
+    editor.commands.setTextSelection(placeOf(editor, 'One'));
+    const press = (key: string, keyCode: number) => {
+      const event = new KeyboardEvent('keydown', {
+        key,
+        ctrlKey: true,
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      // What the shortcut is matched on with Shift held
+      Object.defineProperty(event, 'keyCode', { value: keyCode });
+      editor.view.dom.dispatchEvent(event);
+    };
+    press('*', 56);
+    expect(htmlOf(editor)).toBe('<ul><li><p>One</p></li><li><p>Two</p></li></ul>');
+    press('&', 55);
+    expect(htmlOf(editor)).toBe('<ol><li><p>One</p></li><li><p>Two</p></li></ol>');
+  });
+
+  it.each(['page', 'email', 'post'] as const)(
+    'is exactly the old toggle where there are no line breaks (%s)',
+    (kind) => {
+      const content = '<p>Intro</p><p>Second</p><blockquote><p>Quote</p></blockquote>';
+      for (const list of ['bulletList', 'orderedList'] as const) {
+        const ours = editorWith(content, kind);
+        const old = editorWith(content, kind);
+        for (const editor of [ours, old]) {
+          editor.commands.setTextSelection({
+            from: placeOf(editor, 'Intro', 2),
+            to: placeOf(editor, 'Second', 3),
+          });
+        }
+        toggleListByLines(ours, list);
+        const chain = old.chain().focus();
+        (list === 'bulletList' ? chain.toggleBulletList() : chain.toggleOrderedList()).run();
+        expect(ours.getHTML()).toBe(old.getHTML());
+        expect(ours.state.selection.eq(old.state.selection)).toBe(true);
+      }
+    },
+  );
 });

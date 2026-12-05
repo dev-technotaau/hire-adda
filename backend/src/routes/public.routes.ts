@@ -316,8 +316,9 @@ router.post('/job-shares', jobShareLimiter, optionalAuth, jobSharesCtrl.record);
 router.post('/track', trackingLimiter, optionalAuth, trackingCtrl.record);
 router.get('/tracking-config', publicLimiter, trackingCtrl.publicConfig);
 
-// Aggregate popular searches across all owners — used by the sitemap
-// popular-aggregates shard. Cached for 24h since it's a heavy GROUP BY.
+// The most searched pages, the top 5,000: what the popular searches sitemap
+// read whole before /sitemap/popular-searches (4 Dec 2026), kept for a
+// frontend from before then. Cached for 24h, as it was.
 router.get(
   '/search-aggregates',
   publicLimiter,
@@ -331,6 +332,9 @@ router.get(
 // renders only; the controller checks).
 router.get('/sitemap/jobs', publicLimiter, publicCtrl.sitemapJobs);
 router.get('/sitemap/companies', publicLimiter, publicCtrl.sitemapCompanies);
+router.get('/sitemap/company-reviews', publicLimiter, publicCtrl.sitemapCompanyReviews);
+router.get('/sitemap/vendors', publicLimiter, publicCtrl.sitemapVendors);
+router.get('/sitemap/popular-searches', publicLimiter, publicCtrl.sitemapPopularSearches);
 router.get('/sitemap/company-landings', publicLimiter, publicCtrl.sitemapCompanyLandings);
 router.get('/sitemap/job-landings', publicLimiter, publicCtrl.sitemapJobLandings);
 router.get('/sitemap/job-landings/related', publicLimiter, publicCtrl.sitemapJobLandingsRelated);

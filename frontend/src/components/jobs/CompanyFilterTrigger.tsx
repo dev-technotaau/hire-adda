@@ -4,7 +4,9 @@
  * A job card's company logo and name as the job search's Company filter
  * (12 Nov 2026): on the job listings (/jobs and its landing pages, and
  * /candidate/jobs) clicking either shows only that company's jobs, as picking
- * the company in the Company filter does.
+ * the company in the Company filter does. Since 5 Dec 2026 the public cards'
+ * name links to the company's page instead (jobCompanyHref), and only their
+ * logo filters; the candidate's compact card keeps both.
  *
  * Without `onFilter` (every other place a card is shown) they render exactly
  * as before, a plain box and plain text.
@@ -27,6 +29,21 @@ export function jobCompanyRef(job: {
   const name = job.company?.companyName?.trim();
   if (job.isConfidential || !job.companyId || !name) return null;
   return { id: job.companyId, name, logo: job.company?.logo ?? null };
+}
+
+/**
+ * The company page a job card links its company's name to (5 Dec 2026): only
+ * a company whose page is public (`publicSearchable` true, as the job search
+ * says it: its owner can hide the page, and its jobs stay listed), never a
+ * confidential job's. Null otherwise: the name is plain words.
+ */
+export function jobCompanyHref(job: {
+  isConfidential?: boolean | null;
+  company?: { slug?: string | null; publicSearchable?: boolean | null } | null;
+}): string | null {
+  const slug = job.company?.slug;
+  if (job.isConfidential || !slug || job.company?.publicSearchable !== true) return null;
+  return `/companies/${encodeURIComponent(slug)}`;
 }
 
 const FOCUS_RING =

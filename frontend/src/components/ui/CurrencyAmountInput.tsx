@@ -5,7 +5,7 @@ import { ChevronDown, Search } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useFieldId } from '@/hooks/use-field-id';
 import { CURRENCIES, getCurrency, type Currency } from '@/constants/currencies';
-import { usePopoverPlacement } from '@/hooks/use-popover-placement';
+import { roomStyle, usePopoverPlacement } from '@/hooks/use-popover-placement';
 
 /**
  * CurrencyAmountInput — the currency analogue of PhoneInput: a currency
@@ -79,7 +79,7 @@ export default function CurrencyAmountInput({
   const searchInputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const amountInputRef = useRef<HTMLInputElement>(null);
-  const placement = usePopoverPlacement(dropdownRef, open, 300);
+  const { side, room } = usePopoverPlacement(dropdownRef, open, 300);
 
   useEffect(() => {
     if (!open) return;
@@ -199,10 +199,12 @@ export default function CurrencyAmountInput({
           {open && (
             <div
               className={cn(
-                // Capped so it ends inside a 280-320px phone's screen
-                'absolute left-0 z-50 w-72 max-w-[calc(100vw-3rem)] rounded-lg border border-[var(--border)] bg-[var(--bg)] shadow-lg',
-                placement === 'top' ? 'bottom-full mb-1' : 'top-full mt-1',
+                // Capped so it ends inside a 280-320px phone's screen. A
+                // column, so the list gives way when there's little room
+                'absolute left-0 z-50 flex w-72 max-w-[calc(100vw-3rem)] flex-col rounded-lg border border-[var(--border)] bg-[var(--bg)] shadow-lg',
+                side === 'top' ? 'bottom-full mb-1' : 'top-full mt-1',
               )}
+              style={roomStyle(room)}
             >
               <div className="border-b border-[var(--border)] p-2">
                 <div className="flex items-center gap-2 rounded-md bg-[var(--bg-secondary)] px-2.5">
@@ -225,7 +227,7 @@ export default function CurrencyAmountInput({
               <div
                 ref={listRef}
                 data-lenis-prevent
-                className="max-h-60 overflow-y-auto overscroll-contain py-1"
+                className="scroll-inset max-h-60 min-h-0 overflow-y-auto overscroll-contain py-1"
                 role="listbox"
                 aria-label="Currencies"
               >

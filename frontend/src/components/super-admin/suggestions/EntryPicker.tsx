@@ -1,10 +1,11 @@
 'use client';
 
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Loader2, Search, X } from 'lucide-react';
 import Badge from '@/components/ui/Badge';
 import { cn } from '@/lib/utils';
+import { roomStyle, usePopoverPlacement } from '@/hooks/use-popover-placement';
 import { suggestionsAdminService } from '@/services/suggestions-admin.service';
 import type { SuggestionEntryRow } from '@/types/suggestions-admin';
 import { STATUS_BADGE, STATUS_LABEL, fmtNum } from './labels';
@@ -68,6 +69,11 @@ export default function EntryPicker({
   });
   const options = (data?.items ?? []).filter((e) => !exclude.includes(e.id));
   const exact = options.some((o) => o.text.toLowerCase() === term.toLowerCase());
+  // The input's box: the list opens from it, below or above. max-h-72: up
+  // when there's no room below, in the window or the pane (4 Dec 2026; it
+  // always opened down)
+  const fieldBoxRef = useRef<HTMLDivElement>(null);
+  const placement = usePopoverPlacement(fieldBoxRef, open && !value, 288);
 
   if (value) {
     return (
@@ -102,7 +108,7 @@ export default function EntryPicker({
           {label}
         </label>
       )}
-      <div className="relative">
+      <div ref={fieldBoxRef} className="relative">
         <Search
           className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]"
           aria-hidden
@@ -130,62 +136,66 @@ export default function EntryPicker({
             aria-hidden
           />
         )}
-      </div>
-      {open && (
-        <ul
-          id={`${id}-options`}
-          role="listbox"
-          className="absolute z-50 mt-1 max-h-72 w-full overflow-y-auto rounded-lg border border-[var(--border)] bg-white py-1 shadow-lg"
-        >
-          {options.map((o) => (
-            <li key={o.id} role="option" aria-selected={false}>
-              <button
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => {
-                  onChange({ id: o.id, text: o.text, status: o.status, useCount: o.useCount });
-                  setTyped('');
-                  setOpen(false);
-                }}
-                className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm hover:bg-[var(--bg-secondary)]"
-              >
-                <span className="min-w-0 truncate text-[var(--text)]">{o.text}</span>
-                <span className="flex shrink-0 items-center gap-2">
-                  <span className="text-xs text-[var(--text-muted)] tabular-nums">
-                    {fmtNum(o.useCount)}
+        {open && (
+          <ul
+            id={`${id}-options`}
+            role="listbox"
+            className={cn(
+              'scroll-inset absolute z-50 max-h-72 w-full overflow-y-auto rounded-lg border border-[var(--border)] bg-white py-1 shadow-lg',
+              placement.side === 'top' ? 'bottom-full mb-1' : 'top-full mt-1',
+            )}
+            style={roomStyle(placement.room, '18rem')}
+          >
+            {options.map((o) => (
+              <li key={o.id} role="option" aria-selected={false}>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    onChange({ id: o.id, text: o.text, status: o.status, useCount: o.useCount });
+                    setTyped('');
+                    setOpen(false);
+                  }}
+                  className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm hover:bg-[var(--bg-secondary)]"
+                >
+                  <span className="min-w-0 truncate text-[var(--text)]">{o.text}</span>
+                  <span className="flex shrink-0 items-center gap-2">
+                    <span className="text-xs text-[var(--text-muted)] tabular-nums">
+                      {fmtNum(o.useCount)}
+                    </span>
+                    <Badge variant={STATUS_BADGE[o.status]} size="sm">
+                      {STATUS_LABEL[o.status]}
+                    </Badge>
                   </span>
-                  <Badge variant={STATUS_BADGE[o.status]} size="sm">
-                    {STATUS_LABEL[o.status]}
-                  </Badge>
-                </span>
-              </button>
-            </li>
-          ))}
-          {options.length === 0 && !isFetching && (
-            <li className="px-3 py-2 text-sm text-[var(--text-muted)]">
-              {term ? 'No entry of this list matches.' : 'Type to search the list.'}
-            </li>
-          )}
-          {onAddTyped && term && !exact && (
-            <li>
-              <button
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => {
-                  onAddTyped(term);
-                  setTyped('');
-                  setOpen(false);
-                }}
-                className={cn(
-                  'text-primary w-full border-t border-[var(--border)] px-3 py-2 text-left text-sm font-medium hover:bg-[var(--bg-secondary)]',
-                )}
-              >
-                Add “{term}”
-              </button>
-            </li>
-          )}
-        </ul>
-      )}
+                </button>
+              </li>
+            ))}
+            {options.length === 0 && !isFetching && (
+              <li className="px-3 py-2 text-sm text-[var(--text-muted)]">
+                {term ? 'No entry of this list matches.' : 'Type to search the list.'}
+              </li>
+            )}
+            {onAddTyped && term && !exact && (
+              <li>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    onAddTyped(term);
+                    setTyped('');
+                    setOpen(false);
+                  }}
+                  className={cn(
+                    'text-primary w-full border-t border-[var(--border)] px-3 py-2 text-left text-sm font-medium hover:bg-[var(--bg-secondary)]',
+                  )}
+                >
+                  Add “{term}”
+                </button>
+              </li>
+            )}
+          </ul>
+        )}
+      </div>
     </div>
   );
 }

@@ -75,7 +75,8 @@ export default function CompaniesForYouRail({ className }: { className?: string 
                     {company.logo ? (
                       <Image
                         src={company.logo}
-                        alt={company.companyName}
+                        // Beside the company's name: the name says it (lib/image-alt.ts)
+                        alt=""
                         width={36}
                         height={36}
                         sizes="36px"

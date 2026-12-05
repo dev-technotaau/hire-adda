@@ -8,14 +8,19 @@ import PublicJobListingShell, {
 import Breadcrumbs from '@/components/common/Breadcrumbs';
 import JsonLd from '@/components/seo/JsonLd';
 import { generateMetadata as buildMetadata, PaginationLinks } from '@/components/common/SEO';
+import LinkGroupsNav from '@/components/seo/LinkGroupsNav';
 import { breadcrumbSchema, collectionPageSchema, graph, jobPostingListSchema } from '@/lib/json-ld';
 import { fetchCompanyBySlug } from '@/lib/company-fetch';
 import { isIndia, placeName, roleLabel } from '@/lib/job-slug-resolver';
 import { landingWorthIndexing } from '@/lib/landing-index';
-import { fetchTopJobsForPreset, fetchTotalForPreset } from '@/lib/landing-search';
+import {
+  fetchJobListView,
+  fetchTopJobsForPreset,
+  fetchTotalForPreset,
+  type PublicJobListItem,
+} from '@/lib/landing-search';
+import { listNeighbours, type ListQuery } from '@/lib/list-address';
 import { companyJobsLabel, fetchRelatedLandings, relatedCompanyLandings } from '@/lib/job-landings';
-
-const PAGE_SIZE = 20;
 
 /**
  * One company's open jobs: "{Company} Jobs", "{Company} Jobs in {place}",
@@ -31,7 +36,8 @@ export interface CompanyJobsPage {
   role: string | null;
   /** A place's address word ("pune", "pune-district", "maharashtra") */
   place: string | null;
-  pageNum: number;
+  /** The address's query: its page, and any filters the visitor chose */
+  query: ListQuery;
 }
 
 /** The page's address. */
@@ -74,7 +80,7 @@ function presetChipsOf(name: string, { slug, role, place }: CompanyJobsPage): Pr
 }
 
 export async function companyJobsMetadata(page: CompanyJobsPage): Promise<Metadata> {
-  const { slug, role, place, pageNum } = page;
+  const { slug, role, place, query } = page;
   const url = companyJobsPath(slug, role, place);
   if (place && isIndia(place)) {
     return buildMetadata({ title: 'Jobs', url: companyJobsPath(slug, role, null) });
@@ -90,28 +96,30 @@ export async function companyJobsMetadata(page: CompanyJobsPage): Promise<Metada
   const name = data.company.companyName;
   const heading = companyJobsLabel(name, role, place);
   const preset = presetOf(page);
-  const [total, landingTotal, everyJob] = await Promise.all([
+  // Each page of the company's list is a page of its own (5 Dec 2026)
+  const [view, total, landingTotal, everyJob] = await Promise.all([
+    fetchJobListView(preset, query, url),
     fetchTotalForPreset(preset),
     fetchTotalForPreset(preset, 'landingCounts'),
     fetchTotalForPreset({}, 'landingCounts'),
   ]);
-  const totalPages = Math.max(1, Math.ceil((total ?? 0) / PAGE_SIZE));
-  const prev = pageNum > 1 ? (pageNum === 2 ? url : `${url}?page=${pageNum - 1}`) : undefined;
-  const next = pageNum < totalPages ? `${url}?page=${pageNum + 1}` : undefined;
+  if (view.missing) notFound();
+  const { page: pageNum, lastPage } = view;
+  const ofPages = lastPage ? ` of ${lastPage.toLocaleString('en-IN')}` : '';
   const what = role ? `${roleLabel(role)} jobs` : 'jobs';
   const where = place ? ` in ${placeName(place)}` : ' across India';
+  const about = `${total ?? 'All'} open ${what} at ${name}${where}. Search by experience, salary and work mode, and apply on Hire Adda.`;
   return buildMetadata({
-    title: pageNum > 1 ? `${heading} — Page ${pageNum} of ${totalPages}` : heading,
-    description: `${total ?? 'All'} open ${what} at ${name}${where}. Search by experience, salary and work mode, and apply on Hire Adda.`,
-    url,
-    pagination: { prev, next },
+    title: pageNum > 1 ? `${heading} — Page ${pageNum}${ofPages}` : heading,
+    description: pageNum > 1 ? `Page ${pageNum}${ofPages}: ${about}` : about,
+    url: view.pageUrl,
     // An empty page: out of the index and the sitemap, by the catalogue's rules.
     noindex: !landingWorthIndexing(landingTotal, everyJob),
   });
 }
 
 export default async function CompanyJobsLanding(page: CompanyJobsPage) {
-  const { slug, role, place, pageNum } = page;
+  const { slug, role, place, query } = page;
   // India is every job: the company's page without a place.
   if (place && isIndia(place)) permanentRedirect(companyJobsPath(slug, role, null));
   const data = await fetchCompanyBySlug(slug);
@@ -126,15 +134,22 @@ export default async function CompanyJobsLanding(page: CompanyJobsPage) {
   const where = place ? placeName(place) : null;
   const what = role ? `${roleLabel(role)} ` : '';
   const preset = presetOf(page);
-  const [topJobs, total, neighbours] = await Promise.all([
-    fetchTopJobsForPreset(preset, 10),
-    fetchTotalForPreset(preset),
+  const [view, neighbours] = await Promise.all([
+    fetchJobListView(preset, query, url),
     fetchRelatedLandings(url, { company: slug, role, city: place }),
   ]);
+  if (view.missing) notFound();
+  const { page: pageNum, filtered, list, pageUrl, initialResults } = view;
+  // The company's own list, as the server fetched this page of it
+  const ownPage = !filtered && list ? list : null;
+  // Its latest 10: its first page has them already
+  const topJobs: PublicJobListItem[] =
+    ownPage && pageNum === 1 ? ownPage.items.slice(0, 10) : await fetchTopJobsForPreset(preset, 10);
+  // What the page's markup lists: its own jobs, or the latest on a view of the page's
+  const listed: PublicJobListItem[] = ownPage ? ownPage.items : topJobs;
   const related = relatedCompanyLandings(slug, name, role, place, neighbours.landings, url);
-  const totalPages = Math.max(1, Math.ceil((total ?? 0) / PAGE_SIZE));
-  const prevHref = pageNum > 1 ? (pageNum === 2 ? url : `${url}?page=${pageNum - 1}`) : undefined;
-  const nextHref = pageNum < totalPages ? `${url}?page=${pageNum + 1}` : undefined;
+  const { prev: prevHref, next: nextHref } = listNeighbours(view, url);
+  const laterPage = pageNum > 1 && !filtered;
 
   const crumbs = [
     { name: 'Home', url: '/' },
@@ -145,19 +160,20 @@ export default async function CompanyJobsLanding(page: CompanyJobsPage) {
       ? [{ name: companyJobsLabel(name, role, null), url: companyJobsPath(slug, role, null) }]
       : []),
     ...(place && where ? [{ name: `In ${where}`, url }] : []),
+    ...(laterPage ? [{ name: `Page ${pageNum}`, url: pageUrl }] : []),
   ];
   const jsonLd = graph(
     collectionPageSchema({
-      url,
-      name: `${heading} — Hire Adda`,
+      url: pageUrl,
+      name: laterPage ? `${heading} — Page ${pageNum}` : `${heading} — Hire Adda`,
       description: `Open ${what}jobs at ${name}${where ? ` in ${where}` : ''} on Hire Adda.`,
-      numberOfItems: topJobs.length,
+      numberOfItems: listed.length,
       speakableCssSelectors: ['h1', '.hero-subtitle', '[data-speakable]'],
     }),
     breadcrumbSchema(crumbs),
     jobPostingListSchema(
-      url,
-      topJobs
+      pageUrl,
+      listed
         .filter((j) => j.seoMode !== 'NOINDEX')
         .map((j) => ({
           url: j.slug ? `/jobs/${j.slug}` : '/jobs',
@@ -181,10 +197,12 @@ export default async function CompanyJobsLanding(page: CompanyJobsPage) {
             : `${name}'s open ${what}roles across India`
         }
         seoIntro={`Browse every open ${what}job at ${name}${where ? ` in ${where}` : ' across India'} on Hire Adda. Filter by experience, salary and work mode, save the jobs you like, and set alerts for new openings at ${name}. Free for candidates.`}
+        initialResults={initialResults}
       />
 
       {/* Server-rendered, outside <Suspense>: crawlable links to the jobs
-          and to the company's other pages, as on every landing page. */}
+          and to the company's other pages, as on every landing page (the
+          list's own cards are in the HTML too since 5 Dec 2026). */}
       {topJobs.length > 0 && (
         <nav aria-label={`Latest ${heading}`} className="border-t border-[var(--border)] bg-white">
           <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
@@ -215,29 +233,7 @@ export default async function CompanyJobsLanding(page: CompanyJobsPage) {
         </nav>
       )}
 
-      {related.length > 0 && (
-        <nav aria-label="Related job searches" className="border-t border-[var(--border)] bg-white">
-          <div className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
-            {related.map((group) => (
-              <div key={group.heading}>
-                <h2 className="text-lg font-semibold text-[var(--text)]">{group.heading}</h2>
-                <ul className="mt-3 flex flex-wrap gap-2">
-                  {group.links.map((link) => (
-                    <li key={link.href}>
-                      <Link
-                        href={link.href}
-                        className="inline-flex rounded-full border border-[var(--border)] px-3 py-1 text-sm text-[var(--text-secondary)] transition-colors hover:border-[var(--primary)] hover:text-[var(--primary)] focus-visible:border-[var(--primary)] focus-visible:text-[var(--primary)]"
-                      >
-                        {link.label}
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-          </div>
-        </nav>
-      )}
+      <LinkGroupsNav label="Related job searches" groups={related} />
 
       <div className="border-t border-[var(--border)] bg-white">
         <div className="mx-auto max-w-7xl px-4 py-4 sm:px-6 lg:px-8">

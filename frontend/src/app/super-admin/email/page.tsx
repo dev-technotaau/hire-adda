@@ -316,7 +316,7 @@ export default function SuperAdminEmailInboxPage() {
                 <span>Select page</span>
               </div>
             )}
-            <div ref={threadListRef} className="flex-1 overflow-y-auto" data-lenis-prevent>
+            <div ref={threadListRef} className="relative flex-1 overflow-y-auto" data-lenis-prevent>
               {isLoading && (
                 <p className="p-4 text-center text-sm text-[var(--text-muted)]">Loading…</p>
               )}
@@ -694,7 +694,7 @@ function ThreadDetail({ threadId }: { threadId: string }) {
         onTouchMove={() => {
           userScrolled.current = true;
         }}
-        className="flex-1 space-y-3 overflow-y-auto p-4"
+        className="relative flex-1 space-y-3 overflow-y-auto p-4"
         data-lenis-prevent
       >
         {messages.map((m) => (

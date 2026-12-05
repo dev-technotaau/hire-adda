@@ -7,11 +7,12 @@ import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import { type PublicJobCardData } from '@/components/job-search/PublicJobCard';
 import HomeJobCard from '@/components/home/HomeJobCard';
-import { publicJobsService } from '@/services/public-jobs.service';
+import { publicJobsService, type PublicJobSearchResult } from '@/services/public-jobs.service';
+import { LATEST_JOBS_LIMIT } from './latest-jobs';
 import SectionBackdrop from '@/components/home/SectionBackdrop';
 import { useSnapSlider } from '@/hooks/use-snap-slider';
 
-const LIMIT = 6;
+const LIMIT = LATEST_JOBS_LIMIT;
 
 /**
  * LatestJobsSection — a live glimpse of real open roles on the homepage,
@@ -24,14 +25,20 @@ const LIMIT = 6;
  * (`useSnapSlider` + a snap-mandatory track), so paging, prev/next disabled
  * state and swipe behaviour are identical across the page. Shows 3 cards at a
  * time on desktop — matching the 1 / 2 / 3 grid this section used before.
+ *
+ * `initial`: the jobs as the homepage's server fetched them (5 Dec 2026), so
+ * the cards and their links are in the page's HTML, where search engines
+ * read them (the browser's own fetch goes through /api/, which robots.txt
+ * keeps them out of).
  */
-export default function LatestJobsSection() {
+export default function LatestJobsSection({ initial }: { initial?: PublicJobSearchResult | null }) {
   const { data, isLoading } = useQuery({
     queryKey: ['public-jobs-latest', LIMIT],
     // The homepage surface: external jobs only where their source allows it,
     // and in the order the homepage mode sets (native only / first / mixed).
     queryFn: () => publicJobsService.search({ limit: LIMIT, surface: 'homepage' }),
     staleTime: 5 * 60 * 1000,
+    initialData: initial && initial.items.length > 0 ? initial : undefined,
   });
 
   const jobs = data?.items ?? [];

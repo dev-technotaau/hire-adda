@@ -10,7 +10,7 @@ import {
   takeListEntries,
   type ListSeparators,
 } from '@/lib/list-entry';
-import { usePopoverPlacement } from '@/hooks/use-popover-placement';
+import { roomStyle, usePopoverPlacement } from '@/hooks/use-popover-placement';
 
 interface SuggestionInputProps {
   /** When something has to find the field (useFieldId) */
@@ -87,6 +87,9 @@ export default function SuggestionInput({
     return refused ?? '';
   };
   const wrapperRef = useRef<HTMLDivElement>(null);
+  // The input's box: the list opens from it, not from below the label, an
+  // error or hint, or a grid row the field is stretched to (4 Dec 2026)
+  const fieldBoxRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   // Suppresses the next onFocus-opens-dropdown when we programmatically refocus
@@ -100,8 +103,9 @@ export default function SuggestionInput({
       : (emptySuggestions ?? []).slice(0, 12);
 
   const showDropdown = isOpen && filtered.length > 0;
-  // max-h-48 = 192px + padding; flip up if not enough room below
-  const dropdownPlacement = usePopoverPlacement(wrapperRef, showDropdown, 220);
+  // max-h-48 = 192px + padding; up when there's no room below, in the window
+  // or the pane the field is in
+  const dropdown = usePopoverPlacement(fieldBoxRef, showDropdown, 220);
 
   // Close on outside click
   useEffect(() => {
@@ -169,7 +173,7 @@ export default function SuggestionInput({
           {required && <span className="text-error ml-0.5">*</span>}
         </label>
       )}
-      <div className="relative">
+      <div ref={fieldBoxRef} className="relative">
         {leftIcon && (
           <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-[var(--text-muted)]">
             {leftIcon}
@@ -224,37 +228,38 @@ export default function SuggestionInput({
           aria-expanded={showDropdown}
           aria-autocomplete="list"
         />
-      </div>
 
-      {showDropdown && (
-        <ul
-          ref={listRef}
-          data-lenis-prevent
-          className={cn(
-            'absolute z-30 max-h-48 w-full overflow-auto overscroll-contain rounded-lg border border-[var(--border)] bg-white py-1 shadow-lg',
-            dropdownPlacement === 'top' ? 'bottom-full mb-1' : 'top-full mt-1',
-          )}
-          role="listbox"
-        >
-          {filtered.map((item, i) => (
-            <li
-              key={item}
-              role="option"
-              aria-selected={i === highlightIndex}
-              onClick={() => handleSelect(item)}
-              onMouseEnter={() => setHighlightIndex(i)}
-              className={cn(
-                'cursor-pointer px-3 py-2 text-sm transition-colors',
-                i === highlightIndex
-                  ? 'bg-primary-light text-primary'
-                  : 'text-[var(--text)] hover:bg-[var(--bg-secondary)]',
-              )}
-            >
-              {item}
-            </li>
-          ))}
-        </ul>
-      )}
+        {showDropdown && (
+          <ul
+            ref={listRef}
+            data-lenis-prevent
+            className={cn(
+              'scroll-inset absolute z-30 max-h-48 w-full overflow-auto overscroll-contain rounded-lg border border-[var(--border)] bg-white py-1 shadow-lg',
+              dropdown.side === 'top' ? 'bottom-full mb-1' : 'top-full mt-1',
+            )}
+            style={roomStyle(dropdown.room, '12rem')}
+            role="listbox"
+          >
+            {filtered.map((item, i) => (
+              <li
+                key={item}
+                role="option"
+                aria-selected={i === highlightIndex}
+                onClick={() => handleSelect(item)}
+                onMouseEnter={() => setHighlightIndex(i)}
+                className={cn(
+                  'cursor-pointer px-3 py-2 text-sm transition-colors',
+                  i === highlightIndex
+                    ? 'bg-primary-light text-primary'
+                    : 'text-[var(--text)] hover:bg-[var(--bg-secondary)]',
+                )}
+              >
+                {item}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
 
       {error && <p className="text-error mt-1 text-xs">{error}</p>}
       {entryError && !error && (

@@ -28,7 +28,7 @@ import type {
   SavedPublisher,
   SavedState,
 } from '@/types/community-admin';
-import BackToList from '../BackToList';
+import BackToList, { LISTS } from '../BackToList';
 import { COMMUNITY_KEYS } from '../keys';
 import ScheduleDialog from '../ScheduleDialog';
 import ActionBar from './ActionBar';
@@ -36,7 +36,7 @@ import { EditorProvider, goToField, type EditorContextValue } from './context';
 import Notice from './Notice';
 import PostFields from './PostFields';
 import PreviewPanel from './PreviewPanel';
-import { OverrideDialog, SentDialog, WarningsDialog, type Sent } from './SendDialogs';
+import { OverrideDialog, WarningsDialog } from './SendDialogs';
 import { CHECK_MS, loadChecks, loadPreview, PREVIEW_MS, useFollowing } from './use-following';
 import { useLeaveGuard } from './use-leave-guard';
 import { startFrom, usePostEditor, type EditorStart } from './use-post-editor';
@@ -144,7 +144,6 @@ export default function PostEditor({
   const [scheduling, setScheduling] = useState(false);
   const [warning, setWarning] = useState<{ how: Sending; checks: PostChecks } | null>(null);
   const [overriding, setOverriding] = useState<{ how: Sending; issues: PostIssue[] } | null>(null);
-  const [sent, setSent] = useState<Sent | null>(null);
   const [previewing, setPreviewing] = useState(false);
 
   /** Show what's wrong, and go to the first of them. */
@@ -159,7 +158,13 @@ export default function PostEditor({
     requestAnimationFrame(() => goToField(issues[0].field));
   }, []);
 
-  const refreshLists = () => {
+  /**
+   * The lists and the post's own pages show what changed. `leaving`: this
+   * page is going, so its own copy of the post isn't read again here. A post
+   * read again as no longer a draft takes Create Post to its edit page, over
+   * wherever it was going instead.
+   */
+  const refreshLists = (leaving = false) => {
     for (const queryKey of [
       COMMUNITY_KEYS.lists,
       COMMUNITY_KEYS.calendar,
@@ -167,47 +172,85 @@ export default function PostEditor({
     ]) {
       void client.invalidateQueries({ queryKey });
     }
-    void client.invalidateQueries({ queryKey: COMMUNITY_KEYS.post(id) });
+    void client.invalidateQueries({
+      queryKey: COMMUNITY_KEYS.post(id),
+      refetchType: leaving ? 'none' : 'active',
+    });
     void client.invalidateQueries({ queryKey: COMMUNITY_KEYS.history(id) });
+  };
+
+  /**
+   * Sent: say so, then go to the list it's in (4 Dec 2026): a post that's
+   * out, or an update to one, goes to the Feed. A "published" window used
+   * to open here, but the post leaving Drafts swapped the editor for its
+   * edit page at once, and nothing said it had gone.
+   */
+  const finish = (how: Sending, saved: SavedState, pinFull: boolean) => {
+    const number = postNumber(saved.number);
+    if (how.kind === 'post') {
+      showToast.success(
+        'Post published',
+        setup.pageOn
+          ? `${number} is live on the Community Feed.`
+          : `${number} is published. Visitors will see it once the Community Feed is switched on.`,
+      );
+    } else if (how.kind === 'schedule') {
+      showToast.success(
+        'Post scheduled',
+        `${number} will go out on ${exactTime(saved.scheduledAt ?? how.at)}.`,
+      );
+    } else {
+      const changes: Partial<Record<SavedState['status'], string>> = {
+        PUBLISHED: `Visitors see the changes to ${number} now.`,
+        SCHEDULED: saved.scheduledAt
+          ? `${number} goes out with them on ${exactTime(saved.scheduledAt)}.`
+          : undefined,
+        ARCHIVED: `${number} is archived. The changes will show if it’s unarchived.`,
+      };
+      showToast.success('Post updated', changes[saved.status]);
+    }
+    if (pinFull) {
+      showToast.warning(
+        'It isn’t pinned',
+        '3 posts already are. Unpin one on the Feed page first.',
+      );
+    }
+    // Someone who can't open the lists writes the next one, or stays
+    if (can(PERM.COMMUNITY_POSTS_VIEW)) router.replace(LISTS[saved.status].href);
+    else if (how.kind !== 'update' && can(PERM.COMMUNITY_POSTS_CREATE)) {
+      router.replace(ROUTES.SUPER_ADMIN.COMMUNITY.NEW);
+    }
   };
 
   /** Send it. The server's checks have the last word. */
   const send = async (how: Sending, overrideReason?: string): Promise<void> => {
     const from = content;
     try {
-      if (how.kind === 'update') {
-        await editor.commit(async (postId, now, saved) => ({
-          state: await communityAdmin.update(postId, {
-            content: now,
-            version: saved.version,
-            pendingAt: saved.pendingAt,
-            overrideReason,
-          }),
-        }));
-        showToast.success('Post updated');
-      } else {
-        const done = await editor.commit<{ state: SavedState; pinFull?: boolean }>(
-          (postId, now, saved) => {
-            const body = { content: now, version: saved.version, overrideReason };
-            return how.kind === 'post'
-              ? communityAdmin.publish(postId, body)
-              : communityAdmin.schedule(postId, { ...body, at: how.at });
-          },
-        );
-        setSent({
-          kind: how.kind === 'post' ? 'posted' : 'scheduled',
-          id: done.state.id,
-          number: done.state.number,
-          scheduledAt: done.state.scheduledAt,
-          pinFull: done.pinFull ?? false,
-        });
-      }
+      const done = await editor.commit<{ state: SavedState; pinFull?: boolean }>(
+        async (postId, now, saved) => {
+          if (how.kind === 'update') {
+            return {
+              state: await communityAdmin.update(postId, {
+                content: now,
+                version: saved.version,
+                pendingAt: saved.pendingAt,
+                overrideReason,
+              }),
+            };
+          }
+          const body = { content: now, version: saved.version, overrideReason };
+          return how.kind === 'post'
+            ? communityAdmin.publish(postId, body)
+            : communityAdmin.schedule(postId, { ...body, at: how.at });
+        },
+      );
       setTried(false);
       setRefused(null);
       setFill(null);
       setScheduling(false);
       setOverriding(null);
-      refreshLists();
+      refreshLists(true);
+      finish(how, done.state, done.pinFull ?? false);
     } catch (err) {
       const { code, details } = (err ?? {}) as { code?: string; details?: unknown };
       const issues = code === 'COMMUNITY_CHECKS' ? ((details as PostIssue[]) ?? []) : [];
@@ -396,7 +439,7 @@ export default function PostEditor({
           <div
             data-lenis-prevent
             // Room for the fields' focus rings, which scrolling would cut off
-            className="-m-1 min-w-0 flex-1 overflow-y-auto overscroll-contain p-1"
+            className="relative -m-1 min-w-0 flex-1 overflow-y-auto overscroll-contain p-1"
           >
             <div className="mx-auto max-w-4xl space-y-4">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -539,7 +582,7 @@ export default function PostEditor({
           <aside
             aria-label="Preview"
             data-lenis-prevent
-            className="hidden w-[25rem] shrink-0 overflow-y-auto overscroll-contain rounded-xl border border-[var(--border)] bg-[var(--bg-tertiary)] p-4 min-[1800px]:w-[46.5rem] xl:block 2xl:w-[30rem]"
+            className="relative hidden w-[25rem] shrink-0 overflow-y-auto overscroll-contain rounded-xl border border-[var(--border)] bg-[var(--bg-tertiary)] p-4 min-[1800px]:w-[46.5rem] xl:block 2xl:w-[30rem]"
           >
             {previewPanel}
           </aside>
@@ -602,17 +645,6 @@ export default function PostEditor({
           }
           onConfirm={(reason) => send(overriding.how, reason)}
           onClose={() => setOverriding(null)}
-        />
-      )}
-      {sent && (
-        <SentDialog
-          sent={sent}
-          pageOn={setup.pageOn}
-          onNew={() => {
-            setSent(null);
-            router.push(ROUTES.SUPER_ADMIN.COMMUNITY.NEW);
-          }}
-          onClose={() => setSent(null)}
         />
       )}
     </EditorProvider>

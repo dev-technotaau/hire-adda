@@ -1,29 +1,9 @@
 {
-  "_comment": "iOS Universal Links (https://developer.apple.com/documentation/xcode/supporting-universal-links-in-your-app). When tapped in Mail/Messages/Safari, matched URLs open directly in the native iOS app instead of Safari. Must be served at /.well-known/apple-app-site-association with Content-Type: application/json and NO file extension (Apple's crawler is strict). Replace TEAMID.BUNDLE with real Apple Developer Team ID + bundle identifier once the iOS app is registered.",
+  "_comment": "iOS Universal Links (https://developer.apple.com/documentation/xcode/supporting-universal-links-in-your-app). Hire Adda has no iOS app yet, so no app is named (5 Dec 2026: the placeholder TEAMID.in.hireadda.app claimed one that does not exist). Once the app is registered, add its TEAMID.bundle-id to applinks.details (with paths such as /jobs/* and /companies/*, never /admin/*, /super-admin/*, /auth/* or /api/*) and to webcredentials.apps. Must be served at /.well-known/apple-app-site-association as application/json with no file extension (next.config.ts).",
   "applinks": {
-    "apps": [],
-    "details": [
-      {
-        "appID": "TEAMID.in.hireadda.app",
-        "paths": [
-          "/",
-          "/about",
-          "/jobs/*",
-          "/companies/*",
-          "/candidate/*",
-          "/employer/*",
-          "NOT /admin/*",
-          "NOT /super-admin/*",
-          "NOT /auth/*",
-          "NOT /api/*"
-        ]
-      }
-    ]
+    "details": []
   },
   "webcredentials": {
-    "apps": ["TEAMID.in.hireadda.app"]
-  },
-  "appclips": {
     "apps": []
   }
 }

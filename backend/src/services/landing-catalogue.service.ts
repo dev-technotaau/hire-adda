@@ -6,13 +6,14 @@ import { env } from '../config/env';
 import {
   DISTRICTS,
   districtKey,
+  districtOf,
   placeLevelOf,
   type IndiaDistrict,
 } from '../ingest/geo/india-districts';
 import { kebabize, parseJobSearchSlug, slugDisplayName } from '../lib/slugs';
 import { LANDING_REGIONS, experienceFilter, landingFacetsFor } from './public-jobs.service';
 import { LISTED_COMPANY_WHERE } from './curated-companies';
-import { BUCKETS, hashBucket, type SplitLevel } from '../utils/sitemap-buckets';
+import { BUCKETS, hashBucket, keyHash, type SplitLevel } from '../utils/sitemap-buckets';
 import { searchService, type FacetCounts, type LandingFacetsSpec } from './search.service';
 
 /**
@@ -928,6 +929,8 @@ interface CatalogueIndex {
   feeds: Map<string, JobLanding[]>;
   /** A filtered list split into sitemap files by address, each sorted by address, by filter and level */
   buckets: Map<string, JobLanding[][]>;
+  /** The place pages in each district's and state's page, by its word (built on first use) */
+  placeChildren?: Map<string, JobLanding[]>;
 }
 
 /** How often a pod checks whether a newer catalogue was built. */
@@ -1154,6 +1157,167 @@ export async function landingFeedBucket(opts: {
 const isPlacePage = (l: JobLanding) =>
   l.kind === 'city' || l.kind === 'district' || l.kind === 'state';
 
+/**
+ * The places above a place's page, as page words, the closest first (5 Dec
+ * 2026): a town's or city's district and state, a district's state. None for
+ * a state or a region (Delhi NCR). Landing pages linked only places of their
+ * own level until then.
+ */
+export function parentPlaceSlugs(slug: string, level: LandingPlace | undefined): string[] {
+  if (level === 'state') return [];
+  const read = placeLevelOf(
+    level === 'district'
+      ? `${slugDisplayName(slug.replace(/-district$/, ''))} District`
+      : slugDisplayName(slug)
+  );
+  if (read.level === 'district') return [kebabize(read.district.state)].filter(Boolean);
+  if (read.level !== 'city') return [];
+  const district = districtOf(read.city, read.state);
+  return [
+    ...(district ? [`${kebabize(district.name)}-district`] : []),
+    ...(read.state ? [kebabize(read.state)] : []),
+  ].filter((word) => word && word !== '-district' && word !== slug);
+}
+
+/** The place pages in each district's and state's page, biggest first (once per catalogue) */
+function placeChildrenOf(index: CatalogueIndex): Map<string, JobLanding[]> {
+  if (index.placeChildren) return index.placeChildren;
+  const children = new Map<string, JobLanding[]>();
+  for (const landing of index.all) {
+    if (!landing.city || (landing.kind !== 'city' && landing.kind !== 'district')) continue;
+    for (const parent of parentPlaceSlugs(landing.city, landing.place ?? landing.kind)) {
+      const list = children.get(parent);
+      if (list) list.push(landing);
+      else children.set(parent, [landing]);
+    }
+  }
+  index.placeChildren = children;
+  return children;
+}
+
+/** Smaller pages each list adds after its biggest: picked by the page's own address */
+const LONG_TAIL = 3;
+
+/** A job page's links to the landing pages it's on (5 Dec 2026) */
+export interface JobPageLandings {
+  /**
+   * The page of the place its own location names, the closest listed: its
+   * city's, else its region's, district's or state's (its breadcrumbs' place)
+   */
+  home: JobLanding | null;
+  /** Its places' pages: each city it names (and a region it's in), then their districts and states */
+  places: JobLanding[];
+  /** Its title's roles, the most precise first: in its places, then across India */
+  roles: JobLanding[];
+  /** Its company's job pages: across India, in its places, and by its roles */
+  company: JobLanding[];
+  /** Its curated pages' role in its places ("IT Jobs in Pune"), from `curatedRoles` */
+  curatedPlaces: JobLanding[];
+  /** The page of the role its "Role" fact names ("Sales Manager Jobs"), when listed */
+  rolePage: JobLanding | null;
+}
+
+/** The most pages of each sort a job page links */
+const JOB_PAGE_LINKS = 8;
+
+/** A job's places as the jobs index files them (search.service jobPlaceFields) */
+interface JobPlaceFields {
+  placeCities: string[];
+  placeDistricts: string[];
+  placeStates: string[];
+}
+
+/** The places' page words, the closest first: cities, Delhi NCR for its cities, districts, states */
+function placeSlugsOf({ placeCities, placeDistricts, placeStates }: JobPlaceFields): string[] {
+  const keys = [
+    ...placeCities.map((city) => `c:${city}`),
+    ...LANDING_REGIONS.filter((region) =>
+      region.cities.some((city) => placeCities.includes(city))
+    ).map((region) => `r:${region.label}`),
+    ...placeDistricts.map((district) => `d:${district}`),
+    ...placeStates.map((state) => `s:${state}`),
+  ];
+  const slugs: string[] = [];
+  for (const key of keys) {
+    const place = placeOfKey(key);
+    if (place && !slugs.includes(place.slug)) slugs.push(place.slug);
+  }
+  return slugs;
+}
+
+/**
+ * The landing pages a job is on (5 Dec 2026), for its page's breadcrumbs and
+ * links: its places' pages (a city, its district, its state; Delhi NCR for
+ * its cities), its title's roles there and across India (titleRolesOf, as
+ * the catalogue names them), and its company's job pages. Only pages in the
+ * catalogue, so every link leads to a page that lists jobs and indexes
+ * itself; none before the first build. Job pages linked none of these until
+ * then: 0 links to a city or a role page.
+ */
+export async function jobPageLandings(job: {
+  title: string;
+  /** Every place the job names */
+  places: JobPlaceFields;
+  /** The places its own location names (its location line's) */
+  home: JobPlaceFields;
+  /** Its company's page slug; none for a confidential job */
+  company?: string | null;
+  /** The curated pages that list it, by the role the catalogue gives them ("it", "full-time") */
+  curatedRoles?: string[];
+  /** Its "Role" fact as its employer wrote it ("Sales Manager") */
+  roleText?: string | null;
+}): Promise<JobPageLandings> {
+  const index = await catalogueIndex();
+  if (index.all.length === 0) {
+    return { home: null, places: [], roles: [], company: [], curatedPlaces: [], rolePage: null };
+  }
+  const slugs = placeSlugsOf(job.places);
+  const home =
+    placeSlugsOf(job.home)
+      .map((slug) => index.byPath.get(`/jobs/in/${slug}`))
+      .find((landing): landing is JobLanding => Boolean(landing)) ?? null;
+  const listed = (paths: string[]) => {
+    const out: JobLanding[] = [];
+    for (const path of new Set(paths)) {
+      const landing = index.byPath.get(path);
+      if (landing) out.push(landing);
+      if (out.length >= JOB_PAGE_LINKS) break;
+    }
+    return out;
+  };
+  // "area-sales-manager" before "sales-manager": the closest page first
+  const roles = [...new Set(titleRolesOf(job.title))].reverse();
+  const company = job.company && /^[a-z0-9-]{1,120}$/.test(job.company) ? job.company : null;
+  return {
+    home,
+    places: listed(slugs.map((slug) => `/jobs/in/${slug}`)),
+    roles: listed(
+      roles.flatMap((role) => [
+        ...slugs.map((slug) => `/jobs/${role}-jobs-in-${slug}`),
+        `/jobs/${role}-jobs`,
+      ])
+    ),
+    company: company
+      ? listed([
+          `/companies/${company}/jobs`,
+          ...slugs.map((slug) => `/companies/${company}/jobs/in/${slug}`),
+          ...roles.map((role) => `/companies/${company}/jobs/${role}-jobs`),
+        ])
+      : [],
+    curatedPlaces: listed(
+      (job.curatedRoles ?? [])
+        .filter((role) => /^[a-z0-9-]{1,80}$/.test(role))
+        .flatMap((role) => slugs.map((slug) => `/jobs/${role}-jobs-in-${slug}`))
+    ),
+    // The most precise role its "Role" fact names that has a page
+    rolePage:
+      [...new Set(titleRolesOf(job.roleText ?? ''))]
+        .reverse()
+        .map((role) => index.byPath.get(`/jobs/${role}-jobs`))
+        .find((landing): landing is JobLanding => landing?.kind === 'role') ?? null,
+  };
+}
+
 /** The most neighbours of each sort a page is given. */
 const NEIGHBOURS = 40;
 
@@ -1171,21 +1335,42 @@ export async function landingNeighbours(page: {
   city?: string;
   years?: number;
   company?: string;
-}): Promise<{ listed: boolean | null; landings: JobLanding[] }> {
+}): Promise<{
+  listed: boolean | null;
+  landings: JobLanding[];
+  /** The places above the page's place (its district's, its state's), the closest first; with a role, that role there too */
+  parents: JobLanding[];
+  /** The places inside a district's or a state's page (with a role, that role there), biggest first */
+  children: JobLanding[];
+}> {
   const index = await catalogueIndex();
-  if (index.all.length === 0) return { listed: null, landings: [] };
+  if (index.all.length === 0) return { listed: null, landings: [], parents: [], children: [] };
   const picked = new Map<string, JobLanding>();
+  // A few of the smaller pages too, the same few for this page every time,
+  // different from its neighbours' (5 Dec 2026): pages past the biggest
+  // were reached only from the sitemap
+  let seed = parseInt(keyHash(page.path).slice(0, 8), 16);
   const take = (
     list: JobLanding[] | undefined,
     n: number,
-    keep: (l: JobLanding) => boolean = () => true
+    keep: (l: JobLanding) => boolean = () => true,
+    into: Map<string, JobLanding> = picked
   ) => {
     let taken = 0;
+    const rest: JobLanding[] = [];
     for (const landing of list ?? []) {
-      if (taken >= n) break;
       if (landing.path === page.path || !keep(landing)) continue;
-      picked.set(landing.path, landing);
-      taken++;
+      if (taken < n) {
+        into.set(landing.path, landing);
+        taken++;
+      } else if (n >= 10) {
+        rest.push(landing);
+      }
+    }
+    for (let i = 0; i < LONG_TAIL && rest.length > 0; i++) {
+      const [landing] = rest.splice(seed % rest.length, 1);
+      into.set(landing.path, landing);
+      seed = Math.imul(seed ^ (seed >>> 15), 0x2c1b3c6d) >>> 0;
     }
   };
   const { role, city, years, company } = page;
@@ -1227,5 +1412,45 @@ export async function landingNeighbours(page: {
       take(index.byKind.get(level), NEIGHBOURS);
     }
   }
-  return { listed: index.byPath.has(page.path), landings: [...picked.values()] };
+
+  // The places above and below this one (5 Dec 2026): a city's district and
+  // state, a state's districts and cities; for a role in a place, that role
+  // there too. The page's breadcrumbs name its parents.
+  const parents: JobLanding[] = [];
+  const children = new Map<string, JobLanding>();
+  if (city && !company) {
+    const own = here?.find(isPlacePage);
+    const level = own?.place ?? (own?.kind as LandingPlace | undefined);
+    for (const parent of parentPlaceSlugs(city, level)) {
+      const placePage = index.byPath.get(`/jobs/in/${parent}`);
+      if (!placePage) continue;
+      const rolePage = role ? index.byPath.get(`/jobs/${role}-jobs-in-${parent}`) : undefined;
+      parents.push(placePage);
+      picked.set(placePage.path, placePage);
+      if (rolePage) {
+        parents.push(rolePage);
+        picked.set(rolePage.path, rolePage);
+      }
+    }
+    const inside = placeChildrenOf(index).get(city);
+    if (inside && years === undefined) {
+      if (role) {
+        const cities = new Set(inside.map((l) => l.city));
+        take(
+          index.byRole.get(role),
+          NEIGHBOURS,
+          (l) => l.kind === 'role-city' && cities.has(l.city),
+          children
+        );
+      } else {
+        take(inside, NEIGHBOURS, () => true, children);
+      }
+    }
+  }
+  return {
+    listed: index.byPath.has(page.path),
+    landings: [...picked.values()],
+    parents,
+    children: [...children.values()],
+  };
 }

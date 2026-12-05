@@ -66,6 +66,11 @@ export interface PublicCompanyDetailResult {
   reviewsOpen?: boolean;
   /** The company can be claimed: unclaimed, or registered but not verified. */
   claimable?: boolean;
+  /**
+   * Its Vimeo video's picture, which search engines need to list the video
+   * (4 Dec 2026). Null without one, until Vimeo answers, and from an API from before.
+   */
+  videoPicture?: string | null;
   company: PublicCompanyCardData & {
     description?: string | null;
     website?: string | null;
@@ -83,6 +88,10 @@ export interface PublicCompanyDetailResult {
     officePhotos?: unknown;
     socialLinks?: unknown;
     coverImage?: string | null;
+    /** The cover is a pattern drawn for a company without one: decoration, so alt="" (4 Dec 2026) */
+    coverDrawn?: boolean;
+    /** When its page was made: its video's upload date for search engines */
+    createdAt?: string;
     companyVideoUrl?: string | null;
     missionStatement?: string | null;
     visionStatement?: string | null;

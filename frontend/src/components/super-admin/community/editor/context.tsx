@@ -97,7 +97,11 @@ export function Field({
       aria-describedby={issue && !quiet ? id : undefined}
       className={cn(
         'min-w-0 scroll-mt-32',
-        check && '-m-1.5 rounded-lg bg-amber-50 p-1.5 ring-1 ring-amber-300',
+        // The box is drawn inside the field's own space (4 Dec 2026). It used to
+        // reach 6px past it on every side (-m-1.5), so two marked fields 12px
+        // apart (Responsibilities, Requirements) overlapped, and a marked one
+        // touched the row below or the field beside it
+        check && 'rounded-lg bg-amber-50 p-2 ring-1 ring-amber-300',
         className,
       )}
     >

@@ -113,6 +113,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { cn, resolveActiveNavHref } from '@/lib/utils';
+import { useNavParentHref } from './nav-parent';
 import { useAuthStore } from '@/store/auth.store';
 import { useUIStore } from '@/store/ui.store';
 import { ROUTES } from '@/constants/routes';
@@ -135,6 +136,11 @@ export interface NavItem {
   label: string;
   href: string;
   icon: LucideIcon;
+  /**
+   * Active on its own page only (a dashboard). Otherwise it's active on any
+   * page under its address that no other item claims (resolveActiveNavHref).
+   */
+  exact?: boolean;
   /**
    * Optional feature key this nav item requires. When set, the item is
    * hidden from users whose active entitlement snapshot does not include
@@ -337,7 +343,7 @@ const superAdminBillingNav: NavItem[] = [
 function candidateStructure(): NavStructure {
   return {
     top: [
-      { label: 'Dashboard', href: ROUTES.CANDIDATE.DASHBOARD, icon: LayoutDashboard },
+      { label: 'Dashboard', href: ROUTES.CANDIDATE.DASHBOARD, icon: LayoutDashboard, exact: true },
       { label: 'Profile', href: ROUTES.CANDIDATE.PROFILE, icon: User },
       { label: 'Resume Builder', href: ROUTES.CANDIDATE.RESUME_BUILDER, icon: FileUser },
       // First-job interview prep (STAGE-FEATURES FP4; the fresher toolkit):
@@ -433,7 +439,7 @@ function employerStructure(): NavStructure {
   );
   return {
     top: [
-      { label: 'Dashboard', href: ROUTES.EMPLOYER.DASHBOARD, icon: LayoutDashboard },
+      { label: 'Dashboard', href: ROUTES.EMPLOYER.DASHBOARD, icon: LayoutDashboard, exact: true },
       { label: 'Company Profile', href: ROUTES.EMPLOYER.PROFILE, icon: Building2 },
     ],
     groups: [
@@ -671,6 +677,7 @@ function adminConsoleStructure(role: string | undefined): NavStructure {
         label: 'Dashboard',
         href: isSuper ? ROUTES.SUPER_ADMIN.DASHBOARD : ROUTES.ADMIN.DASHBOARD,
         icon: LayoutDashboard,
+        exact: true,
       },
     ],
     groups: [
@@ -1551,13 +1558,11 @@ export function SidebarNavTree({
 
   // Active href resolved GLOBALLY via longest-prefix match, so exactly one tab
   // highlights even when a parent route prefixes a child in another group.
+  // A page with no item of its own names the one it's under (useNavParent)
+  const parent = useNavParentHref();
   const activeHref = useMemo(
-    () =>
-      resolveActiveNavHref(
-        flattenNav(structure).map((i) => i.href),
-        pathname,
-      ),
-    [structure, pathname],
+    () => resolveActiveNavHref(flattenNav(structure), pathname, parent),
+    [structure, pathname, parent],
   );
   const activeGroup = useMemo(
     () => structure.groups.find((g) => g.items.some((i) => i.href === activeHref))?.label ?? null,

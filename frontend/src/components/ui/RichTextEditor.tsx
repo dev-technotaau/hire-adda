@@ -31,7 +31,12 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { isRichTextEmpty } from '@/lib/rich-text';
-import { HEADING_LEVELS, richTextExtensions, type RichTextKind } from '@/lib/rich-text-extensions';
+import {
+  HEADING_LEVELS,
+  richTextExtensions,
+  toggleListByLines,
+  type RichTextKind,
+} from '@/lib/rich-text-extensions';
 import {
   chatTextHtml,
   cleanPastedHtml,
@@ -257,16 +262,17 @@ function Toolbar({
 
       <Divider />
 
-      {/* Lists + blocks */}
+      {/* Lists + blocks. A list has an item for every line, also the lines a
+          pasted message keeps together (toggleListByLines) */}
       <ToolbarButton
-        onClick={() => editor.chain().focus().toggleBulletList().run()}
+        onClick={() => toggleListByLines(editor, 'bulletList')}
         active={editor.isActive('bulletList')}
         title="Bullet list"
       >
         <List className={iconSize} />
       </ToolbarButton>
       <ToolbarButton
-        onClick={() => editor.chain().focus().toggleOrderedList().run()}
+        onClick={() => toggleListByLines(editor, 'orderedList')}
         active={editor.isActive('orderedList')}
         title="Numbered list"
       >

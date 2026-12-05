@@ -48,6 +48,7 @@ import { policyTitle, workplacePolicyList } from '@/lib/company-profile';
 import type { CompanyProfile } from '@/types/employer';
 import BenefitSections from '@/components/benefits/BenefitSections';
 import { companyBenefitItems } from '@/lib/benefits-catalog';
+import { logoAlt, officePhotoAlt, personAlt } from '@/lib/image-alt';
 
 function PublicPageShell({ children }: { children: React.ReactNode }) {
   return (
@@ -153,7 +154,7 @@ export default function PublicCompanyProfilePage() {
               {company.logo ? (
                 <img
                   src={company.logo}
-                  alt={`${company.companyName} logo`}
+                  alt={logoAlt(company.companyName)}
                   className="h-28 w-28 rounded-xl border-2 border-[var(--bg-secondary)] object-contain"
                 />
               ) : (
@@ -486,7 +487,11 @@ export default function PublicCompanyProfilePage() {
                   {leader.imageUrl ? (
                     <img
                       src={leader.imageUrl}
-                      alt={leader.name}
+                      alt={personAlt({
+                        name: leader.name,
+                        role: leader.designation,
+                        company: company.companyName,
+                      })}
                       className="h-12 w-12 shrink-0 rounded-full object-cover"
                     />
                   ) : (
@@ -542,7 +547,11 @@ export default function PublicCompanyProfilePage() {
                       {testimonial.imageUrl ? (
                         <img
                           src={testimonial.imageUrl}
-                          alt={testimonial.name}
+                          alt={personAlt({
+                            name: testimonial.name,
+                            role: testimonial.designation,
+                            company: company.companyName,
+                          })}
                           className="h-8 w-8 rounded-full object-cover"
                         />
                       ) : (
@@ -674,11 +683,18 @@ export default function PublicCompanyProfilePage() {
             }
           >
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {company.officePhotos.map((photo, i) => (
+              {company.officePhotos.map((photo, i, all) => (
                 <div key={i} className="overflow-hidden rounded-lg border border-[var(--border)]">
                   <img
                     src={photo.url}
-                    alt={photo.caption || 'Office photo'}
+                    alt={officePhotoAlt({
+                      company: company.companyName,
+                      caption: photo.caption,
+                      location: photo.location,
+                      city: company.city,
+                      index: i,
+                      count: all.length,
+                    })}
                     className="aspect-video w-full object-cover"
                   />
                   {(photo.caption || photo.location) && (

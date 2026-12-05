@@ -20,6 +20,7 @@ import {
 } from './feed-filters';
 import { listedBySearch, newestPosts } from './fresh';
 import { addDays, indiaDay, startOfIndiaDay } from './india-time';
+import { videoLink } from './links';
 import { remember } from './memo';
 import { isState } from './places';
 import { publicPost, publicPosts, VIEW_COLUMNS, viewContext, type PublicPost } from './public-view';
@@ -28,6 +29,7 @@ import { shareImageUrls } from './share-images';
 import { shareWords } from './share-text';
 import { maskContent } from './texts';
 import { noSuchPost, openAt, VISIBLE, visibleWhere } from './visible';
+import { vimeoThumbnail } from '../utils/vimeo-thumbnail';
 
 /**
  * What the public feed reads (docs/community-feed/PLAN.md 5.3, 5.8 to 5.11).
@@ -464,6 +466,12 @@ export interface PostPage {
   listed: boolean;
   /** The picture link previews show, when the post has no photo of its own */
   picture: string | null;
+  /**
+   * Its Vimeo link's picture, which search engines need to list the video
+   * (4 Dec 2026; utils/vimeo-thumbnail.ts). Null without one, and until Vimeo
+   * has been asked: a visitor never waits for it.
+   */
+  videoPicture: string | null;
 }
 
 /** The addresses posts have (store.ts makes them); anything else isn't looked up */
@@ -487,11 +495,14 @@ export async function postPage(slug: string, now: Date = new Date()): Promise<Po
   const ctx = await viewContext([row], settings, now);
   const content = readContent(row.content);
   const safe = publicPost(maskContent(content), row, ctx);
+  const link = content.video ? videoLink(content.video) : null;
   return {
     post: publicPost(content, row, ctx),
     about: { title: shareWords(safe.title), text: shareWords(safe.excerpt) },
     listed: settings.page.on && listedBySearch(row, settings, now),
     picture: shareImageUrls(row.shareImages)?.wide ?? null,
+    videoPicture:
+      link?.kind === 'vimeo' ? await vimeoThumbnail(link.id, link.hash, { wait: false }) : null,
   };
 }
 

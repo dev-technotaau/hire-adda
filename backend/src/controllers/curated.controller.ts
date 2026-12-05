@@ -120,9 +120,12 @@ export const listAllForMenu = async (_req: Request, res: Response, next: NextFun
 
 export const listForFooter = async (_req: Request, res: Response, next: NextFunction) => {
   try {
+    // "Popular Jobs" is the demand pages, then the categories (FooterMegaSection);
+    // the categories were left out until 5 Dec 2026, so it showed only the first
     const items = await curatedService.listAllByTypes([
       CuratedType.JOB_LOCATION,
       CuratedType.JOB_DEMAND,
+      CuratedType.JOB_CATEGORY,
       CuratedType.JOB_DEPARTMENT,
     ]);
     const grouped: Record<string, typeof items> = {};

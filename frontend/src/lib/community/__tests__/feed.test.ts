@@ -5,6 +5,7 @@ import { feedNumbers } from '../feed-numbers';
 import {
   allowedSorts,
   feedHref,
+  feedPageHref,
   FILTER_KEYS,
   filterCount,
   filtersOf,
@@ -107,6 +108,14 @@ describe("the feed's address", () => {
     expect(without(filtersOf(state), 'media').media).toBe(false);
     expect(Object.keys(filtersOf(state)).sort()).toEqual(Object.keys(NO_FILTERS).sort());
     expect([...FILTER_KEYS, 'q'].sort()).toEqual(Object.keys(NO_FILTERS).sort());
+  });
+
+  it('links each page of the feed as it’s shown, never with its snapshot time (5 Dec 2026)', () => {
+    expect(feedPageHref(read(''), 1)).toBe('/community');
+    expect(feedPageHref(read(''), 3)).toBe('/community?page=3');
+    expect(
+      feedPageHref(read('q=sales&place=Pune&sort=useful&page=2&asOf=2026-12-01T00:00:00Z'), 4),
+    ).toBe('/community?q=sales&place=Pune&sort=useful&page=4');
   });
 
   it('makes links to filtered feeds, and reads any post’s address', () => {

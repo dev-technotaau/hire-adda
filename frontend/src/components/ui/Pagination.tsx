@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useMemo, type MouseEvent, type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-react';
 import Tooltip from './Tooltip';
@@ -20,6 +20,66 @@ interface PaginationProps {
   /** Choices for the per-page selector (default 10/20/50/100). */
   pageSizeOptions?: number[];
   className?: string;
+  /**
+   * A page's own address (5 Dec 2026). With it, each page number, previous,
+   * next, first and last is a real link search engines follow to page 2 and
+   * on, while a plain click still changes the page in place (`onPageChange`);
+   * a click that opens a tab opens that page. Without it they're buttons, as
+   * on the dashboards.
+   */
+  hrefFor?: (page: number) => string;
+}
+
+/** A plain left click, which the page handles in place; any other opens the link as usual */
+const inPlace = (e: MouseEvent) =>
+  e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
+
+/** One control: a link to its page with `hrefFor`, else a button */
+function PageControl({
+  page,
+  disabled = false,
+  hrefFor,
+  onPageChange,
+  className,
+  children,
+  ...aria
+}: {
+  page: number;
+  disabled?: boolean;
+  hrefFor?: (page: number) => string;
+  onPageChange: (page: number) => void;
+  className: string;
+  children: ReactNode;
+  'aria-label'?: string;
+  'aria-current'?: 'page';
+}) {
+  if (hrefFor && !disabled && !aria['aria-current']) {
+    return (
+      <a
+        href={hrefFor(page)}
+        onClick={(e) => {
+          if (!inPlace(e)) return;
+          e.preventDefault();
+          onPageChange(page);
+        }}
+        className={className}
+        {...aria}
+      >
+        {children}
+      </a>
+    );
+  }
+  return (
+    <button
+      type="button"
+      onClick={() => onPageChange(page)}
+      disabled={disabled}
+      className={className}
+      {...aria}
+    >
+      {children}
+    </button>
+  );
 }
 
 const DEFAULT_PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
@@ -60,6 +120,7 @@ function Pagination({
   onPageSizeChange,
   pageSizeOptions = DEFAULT_PAGE_SIZE_OPTIONS,
   className,
+  hrefFor,
 }: PaginationProps) {
   const pages = useMemo(() => getPageNumbers(currentPage, totalPages), [currentPage, totalPages]);
 
@@ -119,10 +180,11 @@ function Pagination({
           aria-label="Pagination"
         >
           <Tooltip content="First page" className="hidden sm:flex">
-            <button
-              type="button"
-              onClick={() => onPageChange(1)}
+            <PageControl
+              page={1}
               disabled={currentPage === 1}
+              hrefFor={hrefFor}
+              onPageChange={onPageChange}
               className={cn(
                 'inline-flex h-8 w-8 items-center justify-center rounded-lg text-sm transition-colors duration-200 sm:h-9 sm:w-9',
                 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]',
@@ -131,13 +193,14 @@ function Pagination({
               aria-label="First page"
             >
               <ChevronsLeft className="h-4 w-4" />
-            </button>
+            </PageControl>
           </Tooltip>
           <Tooltip content="Previous page">
-            <button
-              type="button"
-              onClick={() => onPageChange(currentPage - 1)}
+            <PageControl
+              page={currentPage - 1}
               disabled={currentPage === 1}
+              hrefFor={hrefFor}
+              onPageChange={onPageChange}
               className={cn(
                 'inline-flex h-8 w-8 items-center justify-center rounded-lg text-sm transition-colors duration-200 sm:h-9 sm:w-9',
                 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]',
@@ -146,7 +209,7 @@ function Pagination({
               aria-label="Previous page"
             >
               <ChevronLeft className="h-4 w-4" />
-            </button>
+            </PageControl>
           </Tooltip>
 
           {pages.map((page, index) => {
@@ -169,9 +232,10 @@ function Pagination({
                 content={`Go to page ${page}`}
                 className={neighbour ? 'hidden sm:flex' : undefined}
               >
-                <button
-                  type="button"
-                  onClick={() => onPageChange(page)}
+                <PageControl
+                  page={page}
+                  hrefFor={hrefFor}
+                  onPageChange={onPageChange}
                   className={cn(
                     'inline-flex h-8 min-w-8 items-center justify-center rounded-lg px-1 text-sm font-medium transition-colors duration-200 sm:h-9 sm:min-w-9',
                     isActive
@@ -181,16 +245,17 @@ function Pagination({
                   aria-current={isActive ? 'page' : undefined}
                 >
                   {page}
-                </button>
+                </PageControl>
               </Tooltip>
             );
           })}
 
           <Tooltip content="Next page">
-            <button
-              type="button"
-              onClick={() => onPageChange(currentPage + 1)}
+            <PageControl
+              page={currentPage + 1}
               disabled={currentPage === totalPages}
+              hrefFor={hrefFor}
+              onPageChange={onPageChange}
               className={cn(
                 'inline-flex h-8 w-8 items-center justify-center rounded-lg text-sm transition-colors duration-200 sm:h-9 sm:w-9',
                 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]',
@@ -199,13 +264,14 @@ function Pagination({
               aria-label="Next page"
             >
               <ChevronRight className="h-4 w-4" />
-            </button>
+            </PageControl>
           </Tooltip>
           <Tooltip content="Last page" className="hidden sm:flex">
-            <button
-              type="button"
-              onClick={() => onPageChange(totalPages)}
+            <PageControl
+              page={totalPages}
               disabled={currentPage === totalPages}
+              hrefFor={hrefFor}
+              onPageChange={onPageChange}
               className={cn(
                 'inline-flex h-8 w-8 items-center justify-center rounded-lg text-sm transition-colors duration-200 sm:h-9 sm:w-9',
                 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]',
@@ -214,7 +280,7 @@ function Pagination({
               aria-label="Last page"
             >
               <ChevronsRight className="h-4 w-4" />
-            </button>
+            </PageControl>
           </Tooltip>
         </nav>
       )}

@@ -15,6 +15,10 @@
  *        - cap 50 rows per (userId|sessionId, type)
  *        - TTL 90 days (rows older than this are dropped)
  *
+ *   3. **Pages** — gives the rows recorded before 4 Dec 2026 (or by a pod
+ *      from before then during a rollout) the page their search shows,
+ *      which the popular searches sitemap lists (`fillSearchPages`).
+ *
  * Wired into `scheduler.queue` as recurring job `search-history-sweep`,
  * runs every 30 minutes.
  */
@@ -22,6 +26,7 @@
 import type { Job } from 'bullmq';
 import { prisma } from '../config/prisma';
 import logger from '../config/logger';
+import { fillSearchPages } from '../services/search-history.service';
 import { purgeOldSearchEvents } from '../services/search-events.service';
 import { purgeOldJobShareData } from '../services/job-share.service';
 import { purgeOldTrackingEvents } from '../tracking/ingest';
@@ -40,6 +45,7 @@ export async function handleSearchHistorySweep(job: Job): Promise<{
   prunedExpired: number;
   prunedOverCap: number;
   ownersScanned: number;
+  pagesFilled: number;
   searchEventsPurged: number;
   jobShareEventsPurged: number;
   cancelledSharesPurged: number;
@@ -90,6 +96,13 @@ export async function handleSearchHistorySweep(job: Job): Promise<{
     prunedOverCap += result.count;
   }
 
+  // 2b. The page each search shows, for the popular searches sitemap, on the
+  //     rows without one (search-history.service.ts), once the prune is done
+  const pagesFilled = await fillSearchPages().catch((err) => {
+    logger.warn(`[search-history-sweep] pages not filled: ${(err as Error).message}`);
+    return 0;
+  });
+
   // 3. Search insights' reports past their 180 days (search-events.service.ts)
   const searchEventsPurged = await purgeOldSearchEvents().catch((err) => {
     logger.warn(`[search-history-sweep] search events not purged: ${(err as Error).message}`);
@@ -112,13 +125,14 @@ export async function handleSearchHistorySweep(job: Job): Promise<{
   });
 
   logger.info(
-    `[search-history-sweep] done · expired=${expired.count} · over-cap=${prunedOverCap} · owners=${owners.length} · search-events=${searchEventsPurged} · job-share-events=${jobShares.events} · cancelled-shares=${jobShares.cancelled} · tracking-events=${trackingPurged}`
+    `[search-history-sweep] done · expired=${expired.count} · over-cap=${prunedOverCap} · owners=${owners.length} · pages=${pagesFilled} · search-events=${searchEventsPurged} · job-share-events=${jobShares.events} · cancelled-shares=${jobShares.cancelled} · tracking-events=${trackingPurged}`
   );
 
   return {
     prunedExpired: expired.count,
     prunedOverCap,
     ownersScanned: owners.length,
+    pagesFilled,
     searchEventsPurged,
     jobShareEventsPurged: jobShares.events,
     cancelledSharesPurged: jobShares.cancelled,

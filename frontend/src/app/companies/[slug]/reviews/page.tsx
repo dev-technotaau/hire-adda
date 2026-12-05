@@ -25,6 +25,10 @@ import FaqSection from '@/components/common/FaqSection';
 import { companySlugTag } from '@/lib/cache-tags';
 import ReviewsClient from './ReviewsClient';
 import { serverRenderHeaders } from '@/lib/server-api';
+import { PaginationLinks } from '@/components/common/SEO';
+import { listPageHref, type ListQuery } from '@/lib/list-address';
+import { reviewListParams, reviewListQuery, type ReviewListQuery } from '@/lib/review-address';
+import type { Review, ReviewListResponse } from '@/types/review';
 
 export const revalidate = 300;
 
@@ -129,45 +133,67 @@ async function fetchStats(slug: string): Promise<InitialStats | null> {
   }
 }
 
-interface InitialList {
-  items: Array<{
-    id: string;
-    overallRating: number;
-    likes: string | null;
-    dislikes: string | null;
-    workDetails: string | null;
-    designation: string;
-    createdAt: string;
-  }>;
-  pagination: { page: number; limit: number; total: number; totalPages: number };
-}
-
-async function fetchTopReviews(slug: string): Promise<InitialList | null> {
+/**
+ * The reviews the page's address asks for, as its list fetches them (5 Dec
+ * 2026): the list shows them first, so they're in the page's HTML, and its
+ * Review markup names the very reviews readers see (it named the ten most
+ * helpful before, which the page loaded only in the browser, out of search
+ * engines' sight). Null when they can't be read: the list fetches its own.
+ */
+async function fetchReviewList(
+  slug: string,
+  q: ReviewListQuery,
+): Promise<ReviewListResponse<Review> | null> {
   const apiBase =
     process.env.BACKEND_INTERNAL_URL ||
     process.env.NEXT_PUBLIC_API_URL ||
     'http://localhost:5000/api/v1';
+  const qs = new URLSearchParams(reviewListParams(q));
   try {
     const res = await fetch(
-      `${apiBase}/public/companies/${encodeURIComponent(slug)}/reviews?limit=10&sort=helpful`,
+      `${apiBase}/public/companies/${encodeURIComponent(slug)}/reviews?${qs.toString()}`,
       // Dropped when a review is published, moderated, flagged or deleted;
       // helpful votes reorder it within the five minutes
       { headers: serverRenderHeaders(), next: { revalidate: 300, tags: [companySlugTag(slug)] } },
     );
     if (!res.ok) return null;
-    const body = await res.json();
-    return body?.data ?? null;
+    const list = (await res.json())?.data as ReviewListResponse<Review> | undefined;
+    return list && Array.isArray(list.items) && list.pagination ? list : null;
   } catch {
     return null;
   }
 }
 
+/**
+ * The page at an address: its list's view, and the address search engines
+ * credit: each page of the reviews is a page of its own; a chip, an order or
+ * a job title is a view of the page
+ */
+async function reviewsView(slug: string, query: ListQuery) {
+  const q = reviewListQuery(query);
+  const list = await fetchReviewList(slug, q);
+  const base = `/companies/${slug}/reviews`;
+  const lastPage = list ? Math.max(1, list.pagination.totalPages) : null;
+  return {
+    q,
+    list,
+    lastPage,
+    pageUrl: q.filtered ? base : listPageHref(base, q.page),
+    // The reviews past their last page: no such page
+    missing: !q.filtered && lastPage !== null && q.page > lastPage,
+  };
+}
+
+type PageQuery = Record<string, string | string[] | undefined>;
+
 export async function generateMetadata({
   params,
+  searchParams,
 }: {
   params: Promise<{ slug: string }>;
+  searchParams: Promise<PageQuery>;
 }): Promise<Metadata> {
-  const { slug } = await params;
+  const [{ slug }, query] = await Promise.all([params, searchParams]);
   const data = await fetchCompanyBySlug(slug);
   if (!data?.company || data.reviewsOpen === false) {
     return buildMetadata({
@@ -176,16 +202,25 @@ export async function generateMetadata({
       noindex: true,
     });
   }
+  const view = await reviewsView(slug, query);
+  if (view.missing) notFound();
   const c = data.company;
   const avg = data.averageRating ?? 0;
   const total = data.totalReviews ?? 0;
+  const about =
+    total > 0
+      ? `Read ${total} verified employee reviews of ${c.companyName} on Hire Adda. Overall rating ${avg.toFixed(1)}/5.`
+      : `Be the first to share an honest review of ${c.companyName} on Hire Adda.`;
+  const page = view.q.page;
+  const ofPages = view.lastPage ? ` of ${view.lastPage}` : '';
   return buildMetadata({
-    title: `${c.companyName} reviews — ratings, salaries, culture`,
-    description:
-      total > 0
-        ? `Read ${total} verified employee reviews of ${c.companyName} on Hire Adda. Overall rating ${avg.toFixed(1)}/5.`
-        : `Be the first to share an honest review of ${c.companyName} on Hire Adda.`,
-    url: `/companies/${slug}/reviews`,
+    title:
+      page > 1 && !view.q.filtered
+        ? `${c.companyName} reviews — Page ${page}${ofPages}`
+        : `${c.companyName} reviews — ratings, salaries, culture`,
+    description: page > 1 && !view.q.filtered ? `Page ${page}${ofPages}: ${about}` : about,
+    // Each page of the reviews is its own; a chip, an order or a job title credits the page
+    url: view.pageUrl,
     image: c.logo || undefined,
     // Indexed when the company page is.
     noindex: Boolean(data.noindex),
@@ -194,17 +229,22 @@ export async function generateMetadata({
 
 export default async function CompanyReviewsPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ slug: string }>;
+  searchParams: Promise<PageQuery>;
 }) {
-  const { slug } = await params;
-  const [data, stats, topList] = await Promise.all([
+  const [{ slug }, query] = await Promise.all([params, searchParams]);
+  const [data, stats, view] = await Promise.all([
     fetchCompanyBySlug(slug),
     fetchStats(slug),
-    fetchTopReviews(slug),
+    reviewsView(slug, query),
   ]);
   // An unclaimed company's reviews are open unless the setting turns them off.
   if (!data?.company || data.reviewsOpen === false) notFound();
+  if (view.missing) notFound();
+  const { q, list, lastPage } = view;
+  const laterPage = q.page > 1 && !q.filtered;
 
   const company = data.company;
   const totalReviews = stats?.totalReviews ?? 0;
@@ -212,8 +252,16 @@ export default async function CompanyReviewsPage({
 
   const appOrigin = process.env.NEXT_PUBLIC_APP_URL || 'https://hireadda.com';
   const canonical = `${appOrigin}/companies/${slug}/reviews`;
+  const pageUrl = `${appOrigin}${view.pageUrl}`;
 
-  const reviewsForLd = (topList?.items ?? []).slice(0, 10);
+  // The reviews the page shows (its list's first view), at most ten
+  const reviewsForLd = (list?.items ?? []).slice(0, 10);
+  const base = `/companies/${slug}/reviews`;
+  const prev = laterPage ? listPageHref(base, q.page - 1) : undefined;
+  const next =
+    !q.filtered && lastPage !== null && q.page < lastPage
+      ? listPageHref(base, q.page + 1)
+      : undefined;
 
   const schemas = [
     breadcrumbSchema([
@@ -221,10 +269,13 @@ export default async function CompanyReviewsPage({
       { name: 'Companies', url: `${appOrigin}/companies` },
       { name: company.companyName, url: `${appOrigin}/companies/${slug}` },
       { name: 'Reviews', url: canonical },
+      ...(laterPage ? [{ name: `Page ${q.page}`, url: pageUrl }] : []),
     ]),
     webPageSchema({
-      name: `${company.companyName} reviews`,
-      url: canonical,
+      name: laterPage
+        ? `${company.companyName} reviews — Page ${q.page}`
+        : `${company.companyName} reviews`,
+      url: pageUrl,
       description:
         totalReviews > 0
           ? `${totalReviews} reviews · overall rating ${averageRating.toFixed(1)}/5`
@@ -257,13 +308,15 @@ export default async function CompanyReviewsPage({
         datePublished: new Date(r.createdAt).toISOString().slice(0, 10),
       }),
     ),
-    // The FAQ the page shows (FaqSection below), built from the same list
-    faqPageSchema(REVIEW_FAQS),
+    // The FAQ the page shows (FaqSection below), built from the same list:
+    // described once, on the reviews' own page, not again on each later page
+    ...(laterPage ? [] : [faqPageSchema(REVIEW_FAQS)]),
   ];
 
   return (
     <PublicLayout>
       <JsonLd data={graph(...schemas)} />
+      <PaginationLinks prev={prev} next={next} />
       <div className="under-public-header mx-auto max-w-6xl px-4 py-6 sm:py-10">
         <ReviewsClient
           slug={slug}
@@ -271,6 +324,7 @@ export default async function CompanyReviewsPage({
           companyLogo={company.logo}
           initialStats={stats as InitialStats | null}
           appOrigin={appOrigin}
+          initialList={list ? { query: q, result: list } : undefined}
         />
 
         {/* FAQ — the questions the FAQPage JSON-LD above lists, shown
@@ -288,7 +342,9 @@ export default async function CompanyReviewsPage({
             items={[
               { name: 'Companies', href: '/companies' },
               { name: company.companyName, href: `/companies/${slug}` },
-              { name: 'Reviews' },
+              ...(laterPage
+                ? [{ name: 'Reviews', href: base }, { name: `Page ${q.page}` }]
+                : [{ name: 'Reviews' }]),
             ]}
             withSchema={false}
           />

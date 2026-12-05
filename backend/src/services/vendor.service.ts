@@ -453,6 +453,79 @@ export async function listPublicVendors(args: ListPublicArgs = {}) {
   };
 }
 
+// ── The sitemap (4 Dec 2026) ──
+
+/**
+ * The vendors the directory lists, as listPublicVendors has them: public, not
+ * hidden by staff, their company verified, with an active listing. Null: none.
+ */
+async function sitemapVendorWhere() {
+  const eligibleUserIds = await getUsersWithActiveVendorListing();
+  if (eligibleUserIds.length === 0) return null;
+  return { ...LISTED, userId: { in: eligibleUserIds } };
+}
+
+/** A vendor as the sitemap lists it: with its logo, for image search (4 Dec 2026) */
+interface SitemapVendor {
+  slug: string;
+  updatedAt: Date;
+  logo: string | null;
+}
+
+/** The vendors the directory lists, by id, a page from `offset` (the sitemap feed's total) */
+export async function listPublicVendorsForSitemap({
+  offset,
+  limit,
+}: {
+  offset: number;
+  limit: number;
+}): Promise<SitemapVendor[]> {
+  const where = await sitemapVendorWhere();
+  if (!where) return [];
+  return prisma.vendorProfile.findMany({
+    where,
+    select: { slug: true, updatedAt: true, logo: true },
+    orderBy: { id: 'asc' },
+    skip: offset,
+    take: limit,
+  });
+}
+
+/**
+ * A page of one sitemap file's vendors (4 Dec 2026): the file is a fixed range
+ * of vendor ids (utils/sitemap-buckets.ts), as each of the jobs' and the
+ * companies' files is, by id, after `after`. `cursor` is the last id when the
+ * page is full.
+ */
+export async function listPublicVendorsInSitemapBucket({
+  range,
+  after,
+  limit,
+}: {
+  range: { gte?: string; lt?: string };
+  after: string | null;
+  limit: number;
+}): Promise<{ items: SitemapVendor[]; cursor: string | null }> {
+  const where = await sitemapVendorWhere();
+  if (!where) return { items: [], cursor: null };
+  const rows = await prisma.vendorProfile.findMany({
+    where: { AND: [where, { id: { ...range, ...(after ? { gt: after } : {}) } }] },
+    select: { id: true, slug: true, updatedAt: true, logo: true },
+    orderBy: { id: 'asc' },
+    take: limit,
+  });
+  return {
+    items: rows.map(({ slug, updatedAt, logo }) => ({ slug, updatedAt, logo })),
+    cursor: rows.length === limit ? rows[rows.length - 1].id : null,
+  };
+}
+
+/** How many vendors the directory lists */
+export async function countPublicVendorsForSitemap(): Promise<number> {
+  const where = await sitemapVendorWhere();
+  return where ? prisma.vendorProfile.count({ where }) : 0;
+}
+
 /**
  * Returns the set of vendor userIds with an active VENDOR_CONNECT entitlement
  * (`feature.vendor_listing`). One indexed query — cheap to call per

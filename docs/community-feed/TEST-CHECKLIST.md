@@ -73,7 +73,7 @@ Do steps 6 to 8 on a **phone and a computer**. On the phone, try it upright and 
 
 - [ ] Delete or archive the test posts, and publish the real ones.
 - [ ] In **Settings**, under **Page**, switch on **Community Feed** and save.
-- [ ] Check the page, the Services menu and the footer link without signing in. I'll then check the sitemaps, robots file and feeds.
+- [ ] Check the page and the Services menu without signing in. I'll then check the sitemaps, robots file and feeds.
 - [ ] Without signing in, share a post on WhatsApp and open the link on another phone. The share and the visit appear in the post's counts. (Staff's own views, contact taps and shares are never counted.)
 - [ ] After a day, look at **Pages** in **Conversions**. The feed's visits are under **Community feed** and **Community posts**.
 - [ ] Look at the cards without signing in, then as a candidate and as an employer. Everyone sees only the cards that fit them, and each button opens the right page. Staff see no cards.

@@ -22,6 +22,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
+import { logoAlt } from '@/lib/image-alt';
 import { isOptimisableImageHost } from '@/lib/image-host';
 import {
   Briefcase,
@@ -50,6 +51,7 @@ import PublicJobCard from './PublicJobCard';
 import RatingBadge from '@/components/reviews/RatingBadge';
 import HiringTeamCard from '@/components/jobs/HiringTeamCard';
 import ReportJobModal from '@/components/jobs/ReportJobModal';
+import JobSafetyNotice from '@/components/jobs/JobSafetyNotice';
 import { useAuthGate } from '@/hooks/use-auth-gate';
 import { resolveApplyAction, WALK_IN_DETAILS_ID } from '@/lib/job-apply';
 import { experienceText, jobTypeKnown, sourceLogoOf } from '@/lib/external-jobs';
@@ -72,12 +74,20 @@ import JobBenefitsSection, { jobHasOffer } from '@/components/benefits/JobBenefi
 import { useAuth } from '@/hooks/use-auth';
 import { usePreferredBenefits } from '@/components/benefits/use-preferred-benefits';
 import { htmlHasWords } from '@/lib/html-words';
+import type { JobPageLinks } from '@/lib/job-landings';
 
 interface Props {
   data: PublicJobDetailResult;
+  /**
+   * The landing pages the job is on, labelled on the server (5 Dec 2026,
+   * lib/job-landings jobPageLinks): its place's and role's pages in its
+   * breadcrumbs, its location line's link, and pages to browse after its
+   * similar jobs. Job pages linked none of them before.
+   */
+  links?: JobPageLinks;
 }
 
-export default function PublicJobDetailView({ data }: Props) {
+export default function PublicJobDetailView({ data, links }: Props) {
   const { gatedAction, isAuthenticated } = useAuthGate();
   const { job, related } = data;
   const applyAction = resolveApplyAction(job, 'detail');
@@ -161,9 +171,12 @@ export default function PublicJobDetailView({ data }: Props) {
   return (
     <div className="under-public-header bg-[var(--bg)]">
       <section className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
-        <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
+        {/* Beside the rail: the main column, then the scam card and disclaimer
+            under it (the rail spans both rows; the second takes any height
+            the rail adds). On a phone: main column, rail, scam card. */}
+        <div className="grid gap-6 lg:grid-cols-[1fr_320px] lg:grid-rows-[auto_1fr]">
           {/* Main column */}
-          <div className="min-w-0 space-y-6">
+          <div className="min-w-0 space-y-6 lg:col-start-1 lg:row-start-1">
             {external?.softHidden && (
               <div
                 role="status"
@@ -187,7 +200,7 @@ export default function PublicJobDetailView({ data }: Props) {
                     {job.company?.logo ? (
                       <Image
                         src={job.company.logo}
-                        alt={job.company.companyName ?? ''}
+                        alt={logoAlt(job.company.companyName)}
                         width={48}
                         height={48}
                         sizes="48px"
@@ -262,7 +275,18 @@ export default function PublicJobDetailView({ data }: Props) {
                     )}
                     <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--text-muted)]">
                       <span className="flex items-center gap-1">
-                        <MapPin className="h-3.5 w-3.5 shrink-0" /> {job.location}
+                        <MapPin className="h-3.5 w-3.5 shrink-0" />{' '}
+                        {links?.placeHref ? (
+                          // Its place's jobs (the page of the place its location names)
+                          <Link
+                            href={links.placeHref}
+                            className="hover:text-primary hover:underline"
+                          >
+                            {job.location}
+                          </Link>
+                        ) : (
+                          job.location
+                        )}
                       </span>
                       {otherLocations.length > 0 && (
                         <span className="min-w-0 break-words">
@@ -274,7 +298,10 @@ export default function PublicJobDetailView({ data }: Props) {
                       </span>
                       <span className="flex items-center gap-1">
                         <Clock className="h-3.5 w-3.5" /> Posted{' '}
-                        {formatRelativeDate(jobPostedAt(job))}
+                        {/* The server's page can be a minute older than the browser's clock */}
+                        <time dateTime={jobPostedAt(job)} suppressHydrationWarning>
+                          {formatRelativeDate(jobPostedAt(job))}
+                        </time>
                       </span>
                       {openings && (
                         <span className="flex items-center gap-1">
@@ -330,11 +357,22 @@ export default function PublicJobDetailView({ data }: Props) {
                           Visa sponsorship
                         </Badge>
                       )}
-                      {job.functionalArea && (
-                        <Badge variant="neutral" size="sm">
-                          {FUNCTIONAL_AREA_LABELS[job.functionalArea] || job.functionalArea}
-                        </Badge>
-                      )}
+                      {job.functionalArea &&
+                        (links?.factHrefs.functionalArea ? (
+                          // Its category's page (5 Dec 2026)
+                          <Link
+                            href={links.factHrefs.functionalArea}
+                            className="rounded-full transition-opacity hover:opacity-80"
+                          >
+                            <Badge variant="neutral" size="sm">
+                              {FUNCTIONAL_AREA_LABELS[job.functionalArea] || job.functionalArea}
+                            </Badge>
+                          </Link>
+                        ) : (
+                          <Badge variant="neutral" size="sm">
+                            {FUNCTIONAL_AREA_LABELS[job.functionalArea] || job.functionalArea}
+                          </Badge>
+                        ))}
                     </div>
                     {diversityTags.length > 0 && (
                       <div className="mt-2 flex flex-wrap gap-1.5">
@@ -563,11 +601,11 @@ export default function PublicJobDetailView({ data }: Props) {
             <JobSkillsCard job={job} />
 
             {/* The job's facts: role, education, dates, requirements and extras */}
-            <JobFactsCard job={job} />
+            <JobFactsCard job={job} factHrefs={links?.factHrefs} />
           </div>
 
           {/* Right rail */}
-          <aside className="space-y-6">
+          <aside className="space-y-6 lg:col-start-2 lg:row-start-1 lg:row-end-3">
             {/* Guest-only onboarding card. Logged-in users already have
                 the top-of-page Apply button + dashboard chrome around
                 them, so this duplicate "sign up free" CTA is noise. */}
@@ -652,7 +690,8 @@ export default function PublicJobDetailView({ data }: Props) {
                   {job.company.logo ? (
                     <Image
                       src={job.company.logo}
-                      alt={job.company.companyName ?? ''}
+                      // The page's logo again, beside the name (lib/image-alt.ts)
+                      alt=""
                       width={48}
                       height={48}
                       sizes="48px"
@@ -709,6 +748,12 @@ export default function PublicJobDetailView({ data }: Props) {
               </Card>
             )}
           </aside>
+
+          {/* Job scams, then the disclaimer: after all of the job's cards
+              (5 Dec 2026) */}
+          <div className="min-w-0 lg:col-start-1 lg:row-start-2">
+            <JobSafetyNotice padding="lg" onReport={() => setReportOpen(true)} />
+          </div>
         </div>
 
         {/* Related jobs */}
@@ -724,6 +769,30 @@ export default function PublicJobDetailView({ data }: Props) {
             </ul>
           </div>
         )}
+
+        {/* The landing pages the job is on: its role's, its place's, its
+            company's (5 Dec 2026), as a landing page lists its neighbours */}
+        {(links?.groups.length ?? 0) > 0 && (
+          <nav aria-label="Browse more jobs" className="mt-10 space-y-6">
+            {links?.groups.map((group) => (
+              <div key={group.heading}>
+                <h2 className="text-lg font-semibold text-[var(--text)]">{group.heading}</h2>
+                <ul className="mt-3 flex flex-wrap gap-2">
+                  {group.links.map((item) => (
+                    <li key={item.href}>
+                      <Link
+                        href={item.href}
+                        className="inline-flex rounded-full border border-[var(--border)] px-3 py-1 text-sm text-[var(--text-secondary)] transition-colors hover:border-[var(--primary)] hover:text-[var(--primary)] focus-visible:border-[var(--primary)] focus-visible:text-[var(--primary)]"
+                      >
+                        {item.label}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </nav>
+        )}
       </section>
 
       {/* Breadcrumbs — bottom-of-content placement matches Contact /
@@ -733,7 +802,11 @@ export default function PublicJobDetailView({ data }: Props) {
       <div className="border-t border-[var(--border)] bg-white">
         <div className="mx-auto max-w-7xl px-4 py-4 sm:px-6 lg:px-8">
           <Breadcrumbs
-            items={[{ name: 'Jobs', href: '/jobs' }, { name: job.title }]}
+            items={[
+              { name: 'Jobs', href: '/jobs' },
+              ...(links?.trail ?? []).map((crumb) => ({ name: crumb.name, href: crumb.href })),
+              { name: job.title },
+            ]}
             withSchema={false}
           />
         </div>

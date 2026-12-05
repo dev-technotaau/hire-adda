@@ -13,7 +13,11 @@
  *   - Explore Categories  (CuratedType.COMPANY_CATEGORY)
  *   - Explore Collections (CuratedType.COMPANY_COLLECTION)
  *
- * Data fetched once per session via TanStack Query (5min staleTime).
+ * Data fetched once per session via TanStack Query (5min staleTime), from
+ * the links the server read for the page (5 Dec 2026, SiteLinksContext):
+ * both dropdowns are in the page's HTML, hidden until opened, so search
+ * engines follow their links (the browser's own fetch goes through /api/,
+ * which robots.txt keeps them out of).
  * Mobile variant collapses to an accordion driven by the same data.
  */
 
@@ -22,8 +26,15 @@ import Link from 'next/link';
 import { ChevronDown, Briefcase, Building2 } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { cn } from '@/lib/utils';
-import { curatedService, type CuratedType, type CuratedListing } from '@/services/curated.service';
+import {
+  curatedService,
+  someCuratedLinks,
+  type CuratedLink,
+  type CuratedLinks,
+  type CuratedType,
+} from '@/services/curated.service';
 import { curatedHref, curatedAriaLabel } from '@/lib/curated-href';
+import { useSiteLinks } from './SiteLinksContext';
 
 type MenuKey = 'jobs' | 'companies' | null;
 
@@ -42,6 +53,18 @@ const COMPANIES_COLUMNS: Array<{ heading: string; type: CuratedType }> = [
 // Single source of truth for CuratedListing → URL routing —
 // imported below to keep header / footer / homepage in lockstep.
 
+/** The menu's links: the server's for this page to start with, then the session's */
+function useMenuLinks(): CuratedLinks | undefined {
+  const fromServer = someCuratedLinks(useSiteLinks()?.menu);
+  const { data } = useQuery<CuratedLinks>({
+    queryKey: ['curated-menu'],
+    queryFn: () => curatedService.menu(),
+    staleTime: 5 * 60 * 1000,
+    initialData: fromServer,
+  });
+  return data;
+}
+
 interface Props {
   onNavigate?: () => void;
 }
@@ -54,11 +77,7 @@ export default function NavMegaMenu({ onNavigate }: Props) {
   // menu flickering closed.
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const { data: menu } = useQuery({
-    queryKey: ['curated-menu'],
-    queryFn: () => curatedService.menu(),
-    staleTime: 5 * 60 * 1000,
-  });
+  const menu = useMenuLinks();
 
   // Close on outside click + Escape (kept for keyboard/touch users who
   // open via click; hover users get closed automatically via onMouseLeave).
@@ -119,113 +138,141 @@ export default function NavMegaMenu({ onNavigate }: Props) {
     >
       <NavTrigger
         label="Jobs"
+        href="/jobs"
         icon={Briefcase}
         isOpen={open === 'jobs'}
         onToggle={() => setOpen(open === 'jobs' ? null : 'jobs')}
         onHoverOpen={() => hoverOpen('jobs')}
+        onNavigate={closeAndNavigate}
       />
       <NavTrigger
         label="Companies"
+        href="/companies"
         icon={Building2}
         isOpen={open === 'companies'}
         onToggle={() => setOpen(open === 'companies' ? null : 'companies')}
         onHoverOpen={() => hoverOpen('companies')}
+        onNavigate={closeAndNavigate}
       />
 
-      {open === 'jobs' && (
-        <div
-          role="menu"
-          onMouseEnter={cancelClose}
-          // The cap: this panel starts about 18-20rem in from the left, so from
-          // lg to ~1200px a full 840px ran off the screen's right edge
-          className="animate-scale-in absolute top-full left-0 z-50 mt-2 w-[min(96vw,840px)] max-w-[calc(100vw-22rem)] rounded-2xl border border-[var(--border)] bg-white p-6 shadow-xl"
-        >
-          <div className="grid grid-cols-2 gap-x-4 gap-y-6 lg:grid-cols-4">
-            {JOBS_COLUMNS.map((col) => (
-              <MenuColumn
-                key={col.type}
-                heading={col.heading}
-                items={menu?.[col.type] ?? []}
-                onNavigate={closeAndNavigate}
-              />
-            ))}
-          </div>
-          <div className="mt-6 border-t border-[var(--border)] pt-4 text-right">
-            <Link
-              href="/jobs"
-              onClick={closeAndNavigate}
-              className="text-primary text-sm font-semibold hover:underline"
-            >
-              Browse all jobs →
-            </Link>
-          </div>
+      {/* In the HTML when closed too (hidden), so search engines follow its links */}
+      <div
+        role="menu"
+        onMouseEnter={cancelClose}
+        // The cap: this panel starts about 18-20rem in from the left, so from
+        // lg to ~1200px a full 840px ran off the screen's right edge
+        className={cn(
+          'animate-scale-in absolute top-full left-0 z-50 mt-2 w-[min(96vw,840px)] max-w-[calc(100vw-22rem)] rounded-2xl border border-[var(--border)] bg-white p-6 shadow-xl',
+          open !== 'jobs' && 'hidden',
+        )}
+      >
+        <div className="grid grid-cols-2 gap-x-4 gap-y-6 lg:grid-cols-4">
+          {JOBS_COLUMNS.map((col) => (
+            <MenuColumn
+              key={col.type}
+              heading={col.heading}
+              items={menu?.[col.type] ?? []}
+              onNavigate={closeAndNavigate}
+            />
+          ))}
         </div>
-      )}
+        <div className="mt-6 border-t border-[var(--border)] pt-4 text-right">
+          <Link
+            href="/jobs"
+            onClick={closeAndNavigate}
+            className="text-primary text-sm font-semibold hover:underline"
+          >
+            Browse all jobs →
+          </Link>
+        </div>
+      </div>
 
-      {open === 'companies' && (
-        <div
-          role="menu"
-          onMouseEnter={cancelClose}
-          className="animate-scale-in absolute top-full left-0 z-50 mt-2 w-[min(96vw,560px)] rounded-2xl border border-[var(--border)] bg-white p-6 shadow-xl"
-        >
-          <div className="grid grid-cols-1 gap-x-4 gap-y-6 sm:grid-cols-2">
-            {COMPANIES_COLUMNS.map((col) => (
-              <MenuColumn
-                key={col.type}
-                heading={col.heading}
-                items={menu?.[col.type] ?? []}
-                onNavigate={closeAndNavigate}
-              />
-            ))}
-          </div>
-          <div className="mt-6 border-t border-[var(--border)] pt-4 text-right">
-            <Link
-              href="/companies"
-              onClick={closeAndNavigate}
-              className="text-primary text-sm font-semibold hover:underline"
-            >
-              Browse all companies →
-            </Link>
-          </div>
+      <div
+        role="menu"
+        onMouseEnter={cancelClose}
+        className={cn(
+          'animate-scale-in absolute top-full left-0 z-50 mt-2 w-[min(96vw,560px)] rounded-2xl border border-[var(--border)] bg-white p-6 shadow-xl',
+          open !== 'companies' && 'hidden',
+        )}
+      >
+        <div className="grid grid-cols-1 gap-x-4 gap-y-6 sm:grid-cols-2">
+          {COMPANIES_COLUMNS.map((col) => (
+            <MenuColumn
+              key={col.type}
+              heading={col.heading}
+              items={menu?.[col.type] ?? []}
+              onNavigate={closeAndNavigate}
+            />
+          ))}
         </div>
-      )}
+        <div className="mt-6 border-t border-[var(--border)] pt-4 text-right">
+          <Link
+            href="/companies"
+            onClick={closeAndNavigate}
+            className="text-primary text-sm font-semibold hover:underline"
+          >
+            Browse all companies →
+          </Link>
+        </div>
+      </div>
     </div>
   );
 }
 
+/**
+ * A dropdown's entry (5 Dec 2026): its name a link to its list (/jobs,
+ * /companies), the arrow beside it the button that opens and closes the
+ * menu. Hovering either, or focusing the name, opens it too. It was one
+ * button, so the header linked neither list. Looks the same as before.
+ */
 function NavTrigger({
   label,
+  href,
   icon: Icon,
   isOpen,
   onToggle,
   onHoverOpen,
+  onNavigate,
 }: {
   label: string;
+  href: string;
   icon: typeof Briefcase;
   isOpen: boolean;
   onToggle: () => void;
   onHoverOpen: () => void;
+  onNavigate: () => void;
 }) {
   return (
-    <button
-      type="button"
-      onClick={onToggle}
+    <div
       onMouseEnter={onHoverOpen}
-      onFocus={onHoverOpen}
-      aria-expanded={isOpen}
-      aria-haspopup="menu"
       className={cn(
-        // Tighter, without the icon, from lg to xl: see the desktop nav in Header
-        'inline-flex items-center gap-1 rounded-lg px-2 py-2.5 text-sm font-medium transition-colors xl:px-3',
+        'inline-flex items-center rounded-lg text-sm font-medium transition-colors',
         isOpen
           ? 'bg-primary-light text-primary'
           : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]',
       )}
     >
-      <Icon className="hidden h-4 w-4 xl:block" />
-      {label}
-      <ChevronDown className={cn('h-3.5 w-3.5 transition-transform', isOpen && 'rotate-180')} />
-    </button>
+      <Link
+        href={href}
+        onFocus={onHoverOpen}
+        onClick={onNavigate}
+        // Tighter, without the icon, from lg to xl: see the desktop nav in Header
+        className="inline-flex items-center gap-1 rounded-lg py-2.5 pl-2 xl:pl-3"
+      >
+        <Icon className="hidden h-4 w-4 xl:block" />
+        {label}
+      </Link>
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={isOpen}
+        aria-haspopup="menu"
+        aria-label={`${label} menu`}
+        className="inline-flex items-center rounded-lg py-2.5 pr-2 pl-1 xl:pr-3"
+      >
+        <ChevronDown className={cn('h-3.5 w-3.5 transition-transform', isOpen && 'rotate-180')} />
+      </button>
+    </div>
   );
 }
 
@@ -235,7 +282,7 @@ function MenuColumn({
   onNavigate,
 }: {
   heading: string;
-  items: CuratedListing[];
+  items: CuratedLink[];
   onNavigate: () => void;
 }) {
   if (items.length === 0) {
@@ -280,11 +327,7 @@ function MenuColumn({
 export function MobileNavMegaMenu({ onNavigate }: { onNavigate?: () => void }) {
   const [openJobs, setOpenJobs] = useState(false);
   const [openCompanies, setOpenCompanies] = useState(false);
-  const { data: menu } = useQuery({
-    queryKey: ['curated-menu'],
-    queryFn: () => curatedService.menu(),
-    staleTime: 5 * 60 * 1000,
-  });
+  const menu = useMenuLinks();
 
   return (
     <>

@@ -59,10 +59,14 @@ function FileUpload({
       {label && (
         <label className="mb-1.5 block text-sm font-medium text-[var(--text)]">{label}</label>
       )}
+      {/* relative: dropzone's hidden input is absolutely positioned, so it stays
+          in here. Without a positioned box it sat against the page, below the
+          form, and on a page that fits the screen (Create Post) it made the whole
+          window scroll and leave white space under the layout (4 Dec 2026) */}
       <div
         {...getRootProps()}
         className={cn(
-          'flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed px-6 py-8 text-center transition-colors duration-200',
+          'relative flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed px-6 py-8 text-center transition-colors duration-200',
           'border-[var(--border)] bg-[var(--bg-secondary)]',
           'hover:border-[var(--border-hover)] hover:bg-[var(--bg-tertiary)]',
           isDragActive && !isDragReject && 'border-primary bg-[var(--primary-light)]',

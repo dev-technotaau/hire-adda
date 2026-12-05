@@ -13,7 +13,7 @@ export default function NotificationBell() {
   const { data } = useUnreadCount();
   const count = data?.data?.count || 0;
   // NotificationDropdown is tall — header + up to 8 items + footer ≈ 500px.
-  const placement = usePopoverPlacement(ref, open, 500);
+  const { side, room } = usePopoverPlacement(ref, open, 500);
 
   useEffect(() => {
     const handleClick = (e: MouseEvent) => {
@@ -53,7 +53,7 @@ export default function NotificationBell() {
         </button>
       </Tooltip>
 
-      {open && <NotificationDropdown onClose={() => setOpen(false)} placement={placement} />}
+      {open && <NotificationDropdown onClose={() => setOpen(false)} placement={side} room={room} />}
     </div>
   );
 }

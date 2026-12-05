@@ -27,6 +27,7 @@ jest.mock('../recruiter-contact.service', () => ({
 jest.mock('../public-sanitiser', () => ({
   sanitiseJobForPublic: (job: unknown) => job,
   applyGuestResultCap: (items: unknown[], pagination: unknown) => ({ items, pagination }),
+  guestCapExempt: jest.requireActual('../public-sanitiser').guestCapExempt,
 }));
 jest.mock('../../ingest/surface-scope', () => ({
   INDEXABLE_JOB_WHERE: {},

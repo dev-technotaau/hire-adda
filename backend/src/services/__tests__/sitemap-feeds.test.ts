@@ -21,6 +21,16 @@ const neighbours = jest.fn();
 const listJobsBucket = jest.fn();
 const listCompaniesBucket = jest.fn();
 const feedBucket = jest.fn();
+const listReviews = jest.fn();
+const listReviewsBucket = jest.fn();
+const countReviews = jest.fn();
+const listVendors = jest.fn();
+const listVendorsBucket = jest.fn();
+const countVendors = jest.fn();
+const listPopular = jest.fn();
+const listPopularBucket = jest.fn();
+const countPopular = jest.fn();
+const topPopular = jest.fn();
 
 jest.mock('../../utils/server-render', () => ({
   isServerRender: (...args: unknown[]) => isServerRender(...args),
@@ -41,9 +51,28 @@ jest.mock('../public-companies.service', () => ({
   listPublicCompaniesForSitemap: (...args: unknown[]) => listCompanies(...args),
   listPublicCompaniesInSitemapBucket: (...args: unknown[]) => listCompaniesBucket(...args),
   countPublicCompanies: (...args: unknown[]) => countCompanies(...args),
+  listCompanyReviewPagesByOffset: (...args: unknown[]) => listReviews(...args),
+  listCompanyReviewPagesInSitemapBucket: (...args: unknown[]) => listReviewsBucket(...args),
+  countCompanyReviewPages: (...args: unknown[]) => countReviews(...args),
+}));
+jest.mock('../vendor.service', () => ({
+  listVendorLandings: jest.fn(),
+  listPublicVendorsForSitemap: (...args: unknown[]) => listVendors(...args),
+  listPublicVendorsInSitemapBucket: (...args: unknown[]) => listVendorsBucket(...args),
+  countPublicVendorsForSitemap: (...args: unknown[]) => countVendors(...args),
 }));
 jest.mock('../public-stats.service', () => ({
   listCompanyLandings: (...args: unknown[]) => landings(...args),
+}));
+jest.mock('../search-history.service', () => ({
+  recordSearch: jest.fn(),
+  listRecent: jest.fn(),
+  deleteEntry: jest.fn(),
+  migrateGuestHistory: jest.fn(),
+  listPopularPagesByOffset: (...args: unknown[]) => listPopular(...args),
+  listPopularPagesInBucket: (...args: unknown[]) => listPopularBucket(...args),
+  countPopularPages: (...args: unknown[]) => countPopular(...args),
+  topPopularPages: (...args: unknown[]) => topPopular(...args),
 }));
 jest.mock('../../ingest/search-profile', () => ({ SEARCH_SURFACES: [] }));
 jest.mock('../landing-catalogue.service', () => ({
@@ -67,10 +96,14 @@ import type { Request, Response } from 'express';
 import {
   sitemapCompanies,
   sitemapCompanyLandings,
+  sitemapCompanyReviews,
   sitemapJobLandings,
   sitemapJobLandingsRelated,
   sitemapJobs,
+  sitemapPopularSearches,
+  sitemapVendors,
 } from '../../controllers/public.controller';
+import { aggregates } from '../../controllers/search-history.controller';
 
 function run(handler: typeof sitemapJobs, query: Record<string, string> = {}) {
   const res = { status: jest.fn(), json: jest.fn() };
@@ -256,6 +289,61 @@ describe('one sitemap file at a time, by key (6 Nov 2026)', () => {
     expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 400 }));
   });
 
+  it('serves review pages and vendors by id range too, to 4,096 files (4 Dec 2026)', async () => {
+    listReviewsBucket.mockResolvedValue({ items: [{ slug: 'acme' }], cursor: null });
+    listVendorsBucket.mockResolvedValue({ items: [{ slug: 'v-1' }], cursor: 'a1f' });
+    const reviews = await run(sitemapCompanyReviews, { level: '3', bucket: '2591' });
+    expect(listReviewsBucket).toHaveBeenCalledWith({
+      range: { gte: 'a1f', lt: 'a20' },
+      after: null,
+      limit: 2000,
+    });
+    expect(reviews.res.json.mock.calls[0][0].data).toEqual({
+      items: [{ slug: 'acme' }],
+      bucket: { level: 3, index: 2591 },
+      cursor: null,
+    });
+    const vendors = await run(sitemapVendors, { level: '1', bucket: '10' });
+    expect(listVendorsBucket).toHaveBeenCalledWith({
+      range: { gte: 'a', lt: 'b' },
+      after: null,
+      limit: 2000,
+    });
+    expect(vendors.res.json.mock.calls[0][0].data.cursor).toBe('a1f');
+  });
+
+  it('gives the review pages’ and vendors’ totals, as the other feeds do', async () => {
+    listReviews.mockResolvedValue([{ slug: 'acme' }]);
+    countReviews.mockResolvedValue(6200);
+    listVendors.mockResolvedValue([]);
+    countVendors.mockResolvedValue(0);
+    const reviews = await run(sitemapCompanyReviews, { limit: '1' });
+    expect(reviews.res.json.mock.calls[0][0].data.pagination.total).toBe(6200);
+    const vendors = await run(sitemapVendors, { limit: '1' });
+    expect(vendors.res.json.mock.calls[0][0].data.pagination.total).toBe(0);
+  });
+
+  it('serves the pages people searched by a hash of their address, and their total (4 Dec 2026)', async () => {
+    const page = { path: '/jobs/nurse-jobs-in-pune', updatedAt: null };
+    listPopularBucket.mockResolvedValue({ items: [page], cursor: null });
+    const file = await run(sitemapPopularSearches, { level: '2', bucket: '171', after: 'ab0' });
+    expect(listPopularBucket).toHaveBeenCalledWith({
+      range: { gte: 'ab', lt: 'ac' },
+      after: 'ab0',
+      limit: 2000,
+    });
+    expect(file.res.json.mock.calls[0][0].data).toEqual({
+      items: [page],
+      bucket: { level: 2, index: 171 },
+      cursor: null,
+    });
+    listPopular.mockResolvedValue([page]);
+    countPopular.mockResolvedValue(18_000);
+    const count = await run(sitemapPopularSearches, { limit: '1' });
+    expect(listPopular).toHaveBeenCalledWith({ offset: 0, limit: 1 });
+    expect(count.res.json.mock.calls[0][0].data.pagination.total).toBe(18_000);
+  });
+
   it('serves a file of landing pages by address, and names it', async () => {
     const { res } = await run(sitemapJobLandings, {
       kinds: 'role,company',
@@ -283,5 +371,34 @@ describe('one sitemap file at a time, by key (6 Nov 2026)', () => {
         cursor: '/jobs/it-jobs',
       },
     });
+  });
+});
+
+describe('the most searched pages, for a sitemap from before the split (4 Dec 2026)', () => {
+  it('gives the top pages’ addresses in one read, 5,000 at most', async () => {
+    topPopular.mockResolvedValue([
+      { path: '/jobs/nurse-jobs-in-pune', updatedAt: new Date('2026-12-01T00:00:00.000Z') },
+      { path: '/jobs/it-jobs', updatedAt: null },
+    ]);
+    const { res } = await run(aggregates, { limit: '5000' });
+    expect(topPopular).toHaveBeenCalledWith(5000);
+    expect(res.json).toHaveBeenCalledWith({
+      status: 'success',
+      data: {
+        items: [
+          { url: '/jobs/nurse-jobs-in-pune', updatedAt: '2026-12-01T00:00:00.000Z' },
+          { url: '/jobs/it-jobs', updatedAt: null },
+        ],
+      },
+    });
+  });
+
+  it('keeps what is asked for within 1 to 5,000', async () => {
+    topPopular.mockResolvedValue([]);
+    await run(aggregates, { limit: '50000' });
+    await run(aggregates, { limit: '-3' });
+    await run(aggregates, { limit: 'many' });
+    await run(aggregates, { limit: '20' });
+    expect(topPopular.mock.calls).toEqual([[5000], [5000], [5000], [20]]);
   });
 });

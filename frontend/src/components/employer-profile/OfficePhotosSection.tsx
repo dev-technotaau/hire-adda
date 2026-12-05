@@ -218,7 +218,8 @@ export default function OfficePhotosSection({
             if (!busy && !full) void addFiles(e.dataTransfer.files);
           }}
           className={cn(
-            'rounded-xl border-2 border-dashed p-5 text-center transition-colors',
+            // relative: the sr-only input and label inside stay in this box
+            'relative rounded-xl border-2 border-dashed p-5 text-center transition-colors',
             dragging
               ? 'border-primary bg-[var(--primary-light)]'
               : 'border-[var(--border)] bg-[var(--bg-secondary)]',

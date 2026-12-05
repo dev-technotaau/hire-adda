@@ -28,7 +28,9 @@ function Dropdown({ trigger, items, align = 'left', className }: DropdownProps) 
   const menuRef = useRef<HTMLDivElement>(null);
   // Height scales with item count — ~36px per item + 8px padding. Cap estimate at ~300px.
   const estimatedHeight = Math.min(items.length * 36 + 8, 300);
-  const dropdownPlacement = usePopoverPlacement(containerRef, isOpen, estimatedHeight);
+  const dropdownPlacement = usePopoverPlacement(containerRef, isOpen, estimatedHeight, {
+    fixed: true,
+  }).side;
 
   /**
    * The menu is portalled to <body> with `position: fixed`.

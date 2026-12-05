@@ -182,7 +182,7 @@ const SlashReplyPicker = forwardRef<
           <p className="border-b border-[var(--border)] px-3 py-1.5 text-[10px] font-semibold tracking-wide text-[var(--text-muted)] uppercase">
             Saved replies · ↑↓ to choose, Enter to pick, Esc to close
           </p>
-          <ul className="max-h-64 overflow-y-auto">
+          <ul className="scroll-inset max-h-64 overflow-y-auto">
             {matches.map((r, i) => (
               <li key={r.id}>
                 <button

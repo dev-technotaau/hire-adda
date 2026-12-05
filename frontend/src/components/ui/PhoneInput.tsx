@@ -15,7 +15,7 @@ import { ChevronDown, Search } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useFieldId } from '@/hooks/use-field-id';
 import { COUNTRY_CODES, type CountryCode } from '@/constants/country-codes';
-import { usePopoverPlacement } from '@/hooks/use-popover-placement';
+import { roomStyle, usePopoverPlacement } from '@/hooks/use-popover-placement';
 
 interface PhoneInputProps extends Omit<
   InputHTMLAttributes<HTMLInputElement>,
@@ -191,9 +191,9 @@ const PhoneInput = forwardRef<HTMLInputElement, PhoneInputProps>(
     const searchInputRef = useRef<HTMLInputElement>(null);
     const listRef = useRef<HTMLDivElement>(null);
     const phoneInputRef = useRef<HTMLInputElement | null>(null);
-    // Flip upward when there's not enough room below — prevents a white strip
-    // from appearing beneath the page when opened near viewport bottom.
-    const dropdownPlacement = usePopoverPlacement(dropdownRef, dropdownOpen, 300);
+    // Up when there's no room below, in the window or the pane the field is
+    // in: it's never cut off, and never leaves a white strip under the page
+    const dropdown = usePopoverPlacement(dropdownRef, dropdownOpen, 300);
 
     // Focus search input when dropdown opens
     useEffect(() => {
@@ -357,10 +357,12 @@ const PhoneInput = forwardRef<HTMLInputElement, PhoneInputProps>(
             {dropdownOpen && (
               <div
                 className={cn(
-                  // Capped so it ends inside a 280-320px phone's screen
-                  'absolute left-0 z-50 w-72 max-w-[calc(100vw-3rem)] rounded-lg border border-[var(--border)] bg-[var(--bg)] shadow-lg',
-                  dropdownPlacement === 'top' ? 'bottom-full mb-1' : 'top-full mt-1',
+                  // Capped so it ends inside a 280-320px phone's screen. A
+                  // column, so the list gives way when there's little room
+                  'absolute left-0 z-50 flex w-72 max-w-[calc(100vw-3rem)] flex-col rounded-lg border border-[var(--border)] bg-[var(--bg)] shadow-lg',
+                  dropdown.side === 'top' ? 'bottom-full mb-1' : 'top-full mt-1',
                 )}
+                style={roomStyle(dropdown.room)}
               >
                 {/* Search input */}
                 <div className="border-b border-[var(--border)] p-2">
@@ -385,7 +387,7 @@ const PhoneInput = forwardRef<HTMLInputElement, PhoneInputProps>(
                 <div
                   ref={listRef}
                   data-lenis-prevent
-                  className="max-h-60 overflow-y-auto overscroll-contain py-1"
+                  className="scroll-inset max-h-60 min-h-0 overflow-y-auto overscroll-contain py-1"
                   role="listbox"
                   aria-label="Country codes"
                 >

@@ -6,12 +6,17 @@ import ManageCookiesButton from '@/components/common/ManageCookiesButton';
 import PaymentMethodsBar from '@/components/common/PaymentMethodsBar';
 import TrustBadges from '@/components/common/TrustBadges';
 import Tooltip from '@/components/ui/Tooltip';
-import CommunityFooterLink from '@/components/layout/CommunityFooterLink';
 import FooterMegaSection from '@/components/layout/FooterMegaSection';
 import { ROUTES } from '@/constants/routes';
 import { SOCIAL_LINKS } from '@/constants/seo';
 import Link from 'next/link';
 
+// Every link goes to a public page (5 Dec 2026): Resume Builder, Post a Job,
+// Search Candidates and Pricing went to sign-in pages or Contact, which search
+// engines can't index, and Forgot Password (a sign-in page's own link) left;
+// Community Guidelines (fake jobs, reporting, removing details) took its place.
+// Careers, Press and the three guides stay on Contact and Help (owner decision).
+// The Community Feed itself is never linked here (docs/community-feed/PLAN.md D14).
 const footerLinks = {
   company: [
     { label: 'About Us', href: ROUTES.PUBLIC.ABOUT },
@@ -23,14 +28,17 @@ const footerLinks = {
   jobSeekers: [
     { label: 'Browse Jobs', href: ROUTES.PUBLIC.JOBS },
     { label: 'Career Advice', href: ROUTES.PUBLIC.HELP },
-    { label: 'Resume Builder', href: ROUTES.AUTH.LOGIN_CANDIDATE },
+    { label: 'Resume Builder', href: ROUTES.BILLING.PRICING_CANDIDATE },
     { label: 'Salary Guide', href: ROUTES.PUBLIC.HELP },
     { label: 'Companies', href: ROUTES.PUBLIC.COMPANIES },
   ],
   employers: [
-    { label: 'Post a Job', href: ROUTES.AUTH.REGISTER_EMPLOYER },
-    { label: 'Search Candidates', href: ROUTES.AUTH.LOGIN_EMPLOYER },
-    { label: 'Pricing', href: ROUTES.PUBLIC.CONTACT },
+    { label: 'Post a Job', href: `${ROUTES.BILLING.PRICING_EMPLOYER}#employer_job_post` },
+    {
+      label: 'Search Candidates',
+      href: `${ROUTES.BILLING.PRICING_EMPLOYER}#employer_cv_database`,
+    },
+    { label: 'Pricing', href: ROUTES.BILLING.PRICING },
     { label: 'Employer Resources', href: ROUTES.PUBLIC.HELP },
     { label: 'Hiring Solutions', href: ROUTES.BILLING.PRICING_EMPLOYER },
   ],
@@ -39,7 +47,7 @@ const footerLinks = {
     { label: 'Privacy Policy', href: ROUTES.PUBLIC.PRIVACY },
     { label: 'Terms of Service', href: ROUTES.PUBLIC.TERMS },
     { label: 'Accessibility', href: ROUTES.PUBLIC.ACCESSIBILITY },
-    { label: 'Forgot Password', href: ROUTES.AUTH.FORGOT_PASSWORD },
+    { label: 'Community Guidelines', href: ROUTES.PUBLIC.COMMUNITY_GUIDELINES },
   ],
   legal: [
     { label: 'Cookie Policy', href: ROUTES.PUBLIC.COOKIE_POLICY },
@@ -112,7 +120,6 @@ export default function Footer({ hideMegaSection = false }: FooterProps) {
                   </Tooltip>
                 </li>
               ))}
-              <CommunityFooterLink />
             </ul>
           </div>
 

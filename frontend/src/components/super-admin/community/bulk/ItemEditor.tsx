@@ -88,7 +88,7 @@ function Original({ rows }: { rows: BatchItemDetail['original'] }) {
         id={id}
         hidden={!open}
         data-lenis-prevent
-        className="max-h-96 space-y-4 overflow-y-auto overscroll-contain border-t border-[var(--border)] px-4 py-3 sm:px-5"
+        className="relative max-h-96 space-y-4 overflow-y-auto overscroll-contain border-t border-[var(--border)] px-4 py-3 sm:px-5"
       >
         {rows.map((cells, i) => (
           <dl key={i} className="space-y-2 text-sm">
@@ -302,7 +302,7 @@ function Form({
           <div
             data-lenis-prevent
             // Room for the fields' focus rings, which scrolling would cut off
-            className="-m-1 min-w-0 flex-1 overflow-y-auto overscroll-contain p-1"
+            className="relative -m-1 min-w-0 flex-1 overflow-y-auto overscroll-contain p-1"
           >
             <div className="mx-auto max-w-4xl space-y-4">
               <div>
@@ -376,7 +376,7 @@ function Form({
           <aside
             aria-label="Preview"
             data-lenis-prevent
-            className="hidden w-[25rem] shrink-0 overflow-y-auto overscroll-contain rounded-xl border border-[var(--border)] bg-[var(--bg-tertiary)] p-4 min-[1800px]:w-[46.5rem] xl:block 2xl:w-[30rem]"
+            className="relative hidden w-[25rem] shrink-0 overflow-y-auto overscroll-contain rounded-xl border border-[var(--border)] bg-[var(--bg-tertiary)] p-4 min-[1800px]:w-[46.5rem] xl:block 2xl:w-[30rem]"
           >
             {panel}
           </aside>

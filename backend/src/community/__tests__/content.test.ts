@@ -138,6 +138,29 @@ describe('headlines, pay and experience', () => {
     );
   });
 
+  it('names every place of a role, not just its first (4 Dec 2026)', () => {
+    const at = (places: string[], over = {}) =>
+      headlineOf(requirement({}, { roles: [role({ places, ...over })] }));
+    // One reads as typed
+    expect(at(['Indore, Madhya Pradesh'])).toBe(
+      'Sales Executive in Indore, Madhya Pradesh at ABC Foods'
+    );
+    expect(at(['Bangalore', 'Pune'])).toBe('Sales Executive in Bangalore and Pune at ABC Foods');
+    // Several by their first parts, so a state doesn't read as another place
+    expect(at(['Indore, Madhya Pradesh', 'Bhopal, Madhya Pradesh', 'Pune'])).toBe(
+      'Sales Executive in Indore, Bhopal and Pune at ABC Foods'
+    );
+    expect(at(['Bangalore', 'Pune', 'Chennai', 'Hyderabad', 'Mumbai'])).toBe(
+      'Sales Executive in Bangalore, Pune and 3 more places at ABC Foods'
+    );
+    expect(at(['Pune', 'pune, Maharashtra'])).toBe('Sales Executive in Pune at ABC Foods');
+    // Remote is no place
+    expect(at(['Remote', 'Bangalore'])).toBe('Sales Executive in Bangalore at ABC Foods');
+    expect(at(['Work from home'])).toBe('Sales Executive (remote) at ABC Foods');
+    expect(at([], { workMode: 'REMOTE' })).toBe('Sales Executive (remote) at ABC Foods');
+    expect(at([])).toBe('Sales Executive at ABC Foods');
+  });
+
   it.each([
     [{}, '₹3 to 5 LPA'],
     [{ payMax: null }, '₹3+ LPA'],

@@ -61,6 +61,9 @@ import JobsCategoriesChipsSection from '@/components/home/JobsCategoriesChipsSec
 import ImpactBanner from '@/components/home/ImpactBanner';
 import ValueBanner from '@/components/home/ValueBanner';
 import LatestJobsSection from '@/components/home/LatestJobsSection';
+import { LATEST_JOBS_LIMIT } from '@/components/home/latest-jobs';
+import type { PublicJobSearchResult } from '@/services/public-jobs.service';
+import { fetchBrowseJobGroups } from '@/lib/site-lists';
 import HireSolutionsSection from '@/components/home/HireSolutionsSection';
 import TrustMarquee from '@/components/home/TrustMarquee';
 import HiringJourneyArt from '@/components/home/HiringJourneyArt';
@@ -158,13 +161,15 @@ const homeJsonLd = graph(
     dateModified: SEO_CONFIG.siteLastModified,
   }),
   // Primary navigation — drives SERP sitelinks under the top brand result.
+  // The public pages (5 Dec 2026): /candidate/jobs sent search engines to the
+  // sign-in page, and /sitemap was no page at all
   siteNavigationSchema([
-    { name: 'Jobs', url: '/candidate/jobs' },
+    { name: 'Jobs', url: '/jobs' },
     { name: 'Companies', url: '/companies' },
     { name: 'About', url: '/about' },
     { name: 'Help', url: '/help' },
     { name: 'Contact', url: '/contact' },
-    { name: 'Site Map', url: '/sitemap' },
+    { name: 'Site Map', url: '/site-map' },
     { name: 'Login', url: '/auth/login' },
     { name: 'Register', url: '/auth/register' },
   ]),
@@ -237,6 +242,26 @@ async function fetchPublicStats(): Promise<PublicStats> {
     return { ...EMPTY_STATS, ...(json.data ?? {}) };
   } catch {
     return EMPTY_STATS;
+  }
+}
+
+/**
+ * The latest jobs section's jobs (5 Dec 2026), as its own fetch asks for them
+ * (LatestJobsSection): in the page's HTML, where search engines read their
+ * links. Null when they can't be read: the section fetches its own.
+ */
+async function fetchHomeLatestJobs(): Promise<PublicJobSearchResult | null> {
+  const qs = new URLSearchParams({ limit: String(LATEST_JOBS_LIMIT), surface: 'homepage' });
+  try {
+    const res = await fetch(`${INTERNAL_API_URL}/public/jobs?${qs.toString()}`, {
+      headers: serverRenderHeaders(),
+      next: { revalidate: 300 },
+    });
+    if (!res.ok) return null;
+    const result = (await res.json())?.data as PublicJobSearchResult | undefined;
+    return result && Array.isArray(result.items) ? result : null;
+  } catch {
+    return null;
   }
 }
 
@@ -441,9 +466,12 @@ const trustBadges = [
 // ---------------------------------------------------------------------------
 
 export default async function Home() {
-  const [stats, categoryCounts] = await Promise.all([
+  const [stats, categoryCounts, latestJobs, browse] = await Promise.all([
     fetchPublicStats(),
     fetchCuratedCounts(jobCategories.map((cat) => cat.slug)),
+    fetchHomeLatestJobs(),
+    // The biggest city and role pages, and popular searches (5 Dec 2026)
+    fetchBrowseJobGroups({ cities: 18, roles: 18, popular: 12 }),
   ]);
 
   return (
@@ -499,15 +527,17 @@ export default async function Home() {
               </p>
 
               <div className="mt-8 flex flex-col items-start gap-4 sm:flex-row">
-                <Tooltip content="Create your free account and start your job search">
-                  <Link href="/auth/register/candidate">
+                <Tooltip content="Browse the latest jobs across India">
+                  <Link href="/jobs">
                     <Button size="lg" rightIcon={<ArrowRight className="h-5 w-5" />}>
                       Find Jobs
                     </Button>
                   </Link>
                 </Tooltip>
-                <Tooltip content="Register as an employer and post job listings">
-                  <Link href="/auth/register/employer">
+                <Tooltip content="See the job posting plans for employers">
+                  {/* The plans' job posting section, a public page (5 Dec 2026): the
+                      sign-up page search engines can't index was a dead end */}
+                  <Link href="/pricing/employer#employer_job_post">
                     <Button variant="highlight" size="lg">
                       Post a Job
                     </Button>
@@ -601,7 +631,7 @@ export default async function Home() {
       */}
 
       {/* Section 4.5 — Live latest jobs (real data from the public jobs API) */}
-      <LatestJobsSection />
+      <LatestJobsSection initial={latestJobs} />
 
       {/* ================================================================
                 SECTION 1.5: Hiring solutions (per pricing-guide §"Best Website Home Options")
@@ -797,8 +827,8 @@ export default async function Home() {
                   </li>
                 ))}
               </ul>
-              <Tooltip content="Sign up and find your dream job">
-                <Link href="/auth/register/candidate">
+              <Tooltip content="Browse the latest jobs across India">
+                <Link href="/jobs">
                   <Button size="lg" rightIcon={<ArrowRight className="h-5 w-5" />}>
                     Start Your Job Search
                   </Button>
@@ -834,8 +864,8 @@ export default async function Home() {
                   </li>
                 ))}
               </ul>
-              <Tooltip content="Register as an employer and start hiring">
-                <Link href="/auth/register/employer">
+              <Tooltip content="See the hiring plans for employers">
+                <Link href="/pricing/employer">
                   <Button
                     size="lg"
                     className="bg-secondary hover:bg-secondary-hover text-white"
@@ -916,6 +946,30 @@ export default async function Home() {
               );
             })}
           </div>
+
+          {/* More ways in (5 Dec 2026): the biggest city and role pages and
+              popular searches, server-rendered links the homepage lacked */}
+          {browse.length > 0 && (
+            <nav aria-label="Browse jobs" className="mt-12 space-y-6">
+              {browse.map((group) => (
+                <div key={group.heading}>
+                  <h3 className="text-lg font-semibold text-[var(--text)]">{group.heading}</h3>
+                  <ul className="mt-3 flex flex-wrap gap-2">
+                    {group.links.map((link) => (
+                      <li key={link.href}>
+                        <Link
+                          href={link.href}
+                          className="inline-flex rounded-full border border-[var(--border)] bg-white px-3 py-1 text-sm text-[var(--text-secondary)] transition-colors hover:border-[var(--primary)] hover:text-[var(--primary)] focus-visible:border-[var(--primary)] focus-visible:text-[var(--primary)]"
+                        >
+                          {link.label}
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </nav>
+          )}
         </div>
       </section>
 
@@ -1043,8 +1097,8 @@ export default async function Home() {
                 </Button>
               </Link>
             </Tooltip>
-            <Tooltip content="Register as an employer and find top talent">
-              <Link href="/auth/register/employer">
+            <Tooltip content="See the hiring plans for employers">
+              <Link href="/pricing/employer">
                 <Button
                   variant="outline"
                   size="lg"

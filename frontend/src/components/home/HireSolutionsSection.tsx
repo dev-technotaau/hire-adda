@@ -259,7 +259,9 @@ function PartnersArt() {
 const CARDS = [
   {
     title: 'Post a Job',
-    href: '/employer/jobs/new',
+    // The plans' job posting section, a public page (5 Dec 2026): the posting
+    // form sent guests and search engines to the sign-in page
+    href: '/pricing/employer#employer_job_post',
     desc: 'Free job post in 2 minutes — reach thousands of candidates.',
     Art: PostJobArt,
     wash: 'bg-gradient-to-br from-blue-50 to-white',

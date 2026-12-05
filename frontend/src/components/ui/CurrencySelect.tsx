@@ -5,7 +5,7 @@ import { ChevronDown, Search } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useFieldId } from '@/hooks/use-field-id';
 import { CURRENCIES, getCurrency, type Currency } from '@/constants/currencies';
-import { usePopoverPlacement } from '@/hooks/use-popover-placement';
+import { roomStyle, usePopoverPlacement } from '@/hooks/use-popover-placement';
 
 /**
  * CurrencySelect — the currency analogue of PhoneInput's country-code
@@ -75,7 +75,7 @@ export default function CurrencySelect({
   const containerRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  const placement = usePopoverPlacement(containerRef, open, 300);
+  const { side, room } = usePopoverPlacement(containerRef, open, 300);
 
   useEffect(() => {
     if (!open) return;
@@ -198,9 +198,11 @@ export default function CurrencySelect({
         {open && (
           <div
             className={cn(
-              'absolute left-0 z-50 w-full min-w-[min(16rem,calc(100vw-2rem))] rounded-lg border border-[var(--border)] bg-[var(--bg)] shadow-lg',
-              placement === 'top' ? 'bottom-full mb-1' : 'top-full mt-1',
+              // A column, so the list gives way when there's little room
+              'absolute left-0 z-50 flex w-full min-w-[min(16rem,calc(100vw-2rem))] flex-col rounded-lg border border-[var(--border)] bg-[var(--bg)] shadow-lg',
+              side === 'top' ? 'bottom-full mb-1' : 'top-full mt-1',
             )}
+            style={roomStyle(room)}
           >
             <div className="border-b border-[var(--border)] p-2">
               <div className="flex items-center gap-2 rounded-md bg-[var(--bg-secondary)] px-2.5">
@@ -223,7 +225,7 @@ export default function CurrencySelect({
             <div
               ref={listRef}
               data-lenis-prevent
-              className="max-h-60 overflow-y-auto overscroll-contain py-1"
+              className="scroll-inset max-h-60 min-h-0 overflow-y-auto overscroll-contain py-1"
               role="listbox"
               aria-label="Currencies"
             >

@@ -9,10 +9,8 @@ export const revalidate = 300;
 
 type Params = {
   params: Promise<{ slug: string; combo: string }>;
-  searchParams: Promise<{ page?: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
-
-const pageOf = (page?: string) => Math.max(1, Number(page ?? '1') || 1);
 
 /**
  * A company's jobs in a role: "{Company} {Role} Jobs"
@@ -37,12 +35,12 @@ export async function generateMetadata({ params, searchParams }: Params): Promis
   const [{ slug, combo }, sp] = await Promise.all([params, searchParams]);
   const found = roleAndPlace(combo);
   if (!found) return { robots: { index: false, follow: false } };
-  return companyJobsMetadata({ slug, ...found, pageNum: pageOf(sp?.page) });
+  return companyJobsMetadata({ slug, ...found, query: sp });
 }
 
 export default async function CompanyRoleJobsPage({ params, searchParams }: Params) {
   const [{ slug, combo }, sp] = await Promise.all([params, searchParams]);
   const found = roleAndPlace(combo);
   if (!found) notFound();
-  return <CompanyJobsLanding slug={slug} {...found} pageNum={pageOf(sp?.page)} />;
+  return <CompanyJobsLanding slug={slug} {...found} query={sp} />;
 }

@@ -56,7 +56,8 @@ export default function PublicCompanyCard({ company, searchKeyword, fit: givenFi
           {company.logo ? (
             <Image
               src={company.logo}
-              alt={company.companyName}
+              // Beside the company's name: the name says it (lib/image-alt.ts)
+              alt=""
               width={48}
               height={48}
               sizes="48px"
@@ -172,7 +173,8 @@ export default function PublicCompanyCard({ company, searchKeyword, fit: givenFi
             href={detailHref(company)}
             className="text-primary text-sm font-semibold hover:underline"
           >
-            View →
+            {/* Says whose page it is to search engines and screen readers (5 Dec 2026) */}
+            View<span className="sr-only"> {company.companyName}</span> →
           </Link>
         </div>
       </div>

@@ -28,6 +28,8 @@ interface PaletteItem {
   href: string;
   icon: LucideIcon;
   group: string;
+  /** A dashboard: its own page only (resolveActiveNavHref) */
+  exact?: boolean;
 }
 
 const RECENT_KEY = 'ha:sidebar-recent';
@@ -106,11 +108,17 @@ export default function KeyboardShortcuts() {
     );
     const items: PaletteItem[] = [];
     structure.top.forEach((i) =>
-      items.push({ label: i.label, href: i.href, icon: i.icon, group: '' }),
+      items.push({ label: i.label, href: i.href, icon: i.icon, group: '', exact: i.exact }),
     );
     structure.groups.forEach((g) =>
       g.items.forEach((i) =>
-        items.push({ label: i.label, href: i.href, icon: i.icon, group: g.label }),
+        items.push({
+          label: i.label,
+          href: i.href,
+          icon: i.icon,
+          group: g.label,
+          exact: i.exact,
+        }),
       ),
     );
     return items;
@@ -132,10 +140,7 @@ export default function KeyboardShortcuts() {
 
   // Record the current route (resolved to its nav destination) as recent.
   useEffect(() => {
-    const active = resolveActiveNavHref(
-      allItems.map((i) => i.href),
-      pathname,
-    );
+    const active = resolveActiveNavHref(allItems, pathname);
     if (active) pushRecent(active);
   }, [pathname, allItems]);
 

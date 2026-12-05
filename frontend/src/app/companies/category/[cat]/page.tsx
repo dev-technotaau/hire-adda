@@ -1,16 +1,19 @@
 import type { Metadata } from 'next';
-import PublicLayout from '@/components/layout/PublicLayout';
-import PublicCompanyListingShell from '@/components/company-search/PublicCompanyListingShell';
-import Breadcrumbs from '@/components/common/Breadcrumbs';
-import JsonLd from '@/components/seo/JsonLd';
-import { breadcrumbSchema, collectionPageSchema, graph } from '@/lib/json-ld';
+import { notFound } from 'next/navigation';
+import CompanyLanding from '@/components/company-search/CompanyLanding';
 import { generateMetadata as buildMetadata } from '@/components/common/SEO';
 import { displayName } from '@/lib/job-slug-resolver';
+import { fetchCompanyListView } from '@/lib/company-list';
 import { landingWorthIndexing } from '@/lib/landing-index';
+import { pagedListMeta } from '@/lib/list-address';
 import { fetchCuratedCounts, fetchCuratedListing } from '@/services/curated.service';
-import { companyLandingItemList } from '@/lib/company-landing-list';
 
 export const revalidate = 300;
+
+type Params = {
+  params: Promise<{ cat: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+};
 
 /** The page's listing in the database, by its address. */
 const listingSlug = (cat: string) => `companies-${cat.toLowerCase()}`;
@@ -21,75 +24,42 @@ async function pageHeading(cat: string): Promise<string> {
   return row?.heroH1 || `${displayName(cat)} Companies`;
 }
 
-export async function generateMetadata({
-  params,
-}: {
-  params: Promise<{ cat: string }>;
-}): Promise<Metadata> {
-  const { cat } = await params;
+export async function generateMetadata({ params, searchParams }: Params): Promise<Metadata> {
+  const [{ cat }, sp] = await Promise.all([params, searchParams]);
   const slug = listingSlug(cat);
-  const [heading, { counts, allCompanies }] = await Promise.all([
+  const url = `/companies/category/${cat}`;
+  const [heading, { counts, allCompanies }, view] = await Promise.all([
     pageHeading(cat),
     fetchCuratedCounts([slug]),
+    fetchCompanyListView({ curated: slug }, sp, url),
   ]);
+  if (view.missing) notFound();
   return buildMetadata({
-    title: heading,
-    description: `Browse ${heading} hiring in India on Hire Adda, with their open roles and company profiles.`,
-    url: `/companies/category/${cat}`,
+    ...pagedListMeta(view, {
+      title: heading,
+      description: `Browse ${heading} hiring in India on Hire Adda, with their open roles and company profiles.`,
+    }),
     // Thin, or nearly every company under another name: out of the index and the sitemap.
     noindex: !landingWorthIndexing(counts[slug] ?? null, allCompanies),
   });
 }
 
-export default async function CompanyCategoryPage({
-  params,
-}: {
-  params: Promise<{ cat: string }>;
-}) {
-  const { cat } = await params;
+export default async function CompanyCategoryPage({ params, searchParams }: Params) {
+  const [{ cat }, sp] = await Promise.all([params, searchParams]);
   const heading = await pageHeading(cat);
-  // One set of filters for the listing and the ItemList of what it lists first
-  const filters = { curated: listingSlug(cat) };
-
-  const jsonLd = graph(
-    collectionPageSchema({
-      url: `/companies/category/${cat}`,
-      name: `${heading} — Hire Adda`,
-      description: `${heading} hiring in India.`,
-      speakableCssSelectors: ['h1', '.hero-subtitle', '[data-speakable]'],
-    }),
-    breadcrumbSchema([
-      { name: 'Home', url: '/' },
-      { name: 'Companies', url: '/companies' },
-      { name: heading, url: `/companies/category/${cat}` },
-    ]),
-    // The companies the page lists first, as /companies names its top ten
-    ...(await companyLandingItemList({
-      url: `/companies/category/${cat}`,
-      name: heading,
-      filters,
-    })),
-  );
-
+  const url = `/companies/category/${cat}`;
   return (
-    <PublicLayout>
-      <JsonLd id="jsonld-companies-category" data={jsonLd} />
-      <PublicCompanyListingShell
-        initialFilters={filters}
-        heroH1={heading}
-        heroSubtitle="Companies hiring across India"
-        seoIntro={`Hire Adda lists ${heading} hiring across India. Browse their open jobs and company profiles, and apply for free. Filter by location and company size to narrow the results.`}
-      />
-
-      {/* Breadcrumbs — bottom placement. Schema already in JsonLd. */}
-      <div className="border-t border-[var(--border)] bg-white">
-        <div className="mx-auto max-w-7xl px-4 py-4 sm:px-6 lg:px-8">
-          <Breadcrumbs
-            items={[{ name: 'Companies', href: '/companies' }, { name: heading }]}
-            withSchema={false}
-          />
-        </div>
-      </div>
-    </PublicLayout>
+    <CompanyLanding
+      id="jsonld-companies-category"
+      heading={heading}
+      subtitle="Companies hiring across India"
+      description={`${heading} hiring in India.`}
+      intro={`Hire Adda lists ${heading} hiring across India. Browse their open jobs and company profiles, and apply for free. Filter by location and company size to narrow the results.`}
+      url={url}
+      filters={{ curated: listingSlug(cat) }}
+      crumbs={[{ name: heading, url }]}
+      query={sp}
+      names={{ kind: heading }}
+    />
   );
 }

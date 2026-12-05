@@ -7,10 +7,8 @@ export const revalidate = 300;
 
 type Params = {
   params: Promise<{ slug: string; place: string }>;
-  searchParams: Promise<{ page?: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
-
-const pageOf = (page?: string) => Math.max(1, Number(page ?? '1') || 1);
 
 /** "{Company} Jobs in {place}": a town or city, a district ("pune-district") or a state. */
 export async function generateMetadata({ params, searchParams }: Params): Promise<Metadata> {
@@ -19,18 +17,11 @@ export async function generateMetadata({ params, searchParams }: Params): Promis
     slug,
     role: null,
     place: place.toLowerCase(),
-    pageNum: pageOf(sp?.page),
+    query: sp,
   });
 }
 
 export default async function CompanyJobsInPlacePage({ params, searchParams }: Params) {
   const [{ slug, place }, sp] = await Promise.all([params, searchParams]);
-  return (
-    <CompanyJobsLanding
-      slug={slug}
-      role={null}
-      place={place.toLowerCase()}
-      pageNum={pageOf(sp?.page)}
-    />
-  );
+  return <CompanyJobsLanding slug={slug} role={null} place={place.toLowerCase()} query={sp} />;
 }

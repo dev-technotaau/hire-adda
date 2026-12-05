@@ -9,7 +9,7 @@
  */
 import type { CuratedListing } from '@/services/curated.service';
 
-export function curatedHref(item: CuratedListing): string {
+export function curatedHref(item: Pick<CuratedListing, 'type' | 'slug'>): string {
   const isCompany = item.type.startsWith('COMPANY_');
   if (isCompany) {
     if (item.type === 'COMPANY_CATEGORY')
@@ -41,7 +41,7 @@ export function curatedHref(item: CuratedListing): string {
  * type-derived qualifier so each link gets a unique accessible name,
  * while the visible text stays compact (`item.label`).
  */
-export function curatedAriaLabel(item: CuratedListing): string {
+export function curatedAriaLabel(item: Pick<CuratedListing, 'type' | 'label'>): string {
   switch (item.type) {
     case 'JOB_CATEGORY':
       return `${item.label} — browse by category`;

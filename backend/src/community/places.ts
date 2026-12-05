@@ -41,6 +41,9 @@ export function readPlaces(raw: string): NamedPlace[] {
 /** One place, as the filters name it. */
 export const placeName = (raw: string): string => read(raw.trim())?.name ?? '';
 
+/** Whether a typed place is no place at all: remote, work from home, anywhere */
+export const isRemotePlace = (raw: string): boolean => REMOTE.test(raw.trim());
+
 /** Whether a filter's place is a state, not a city. */
 export const isState = (name: string): boolean => STATES.has(name);
 

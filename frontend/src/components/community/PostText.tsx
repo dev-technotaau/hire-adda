@@ -7,6 +7,7 @@ import { countEvent } from '@/lib/community/api';
 import { parsePostHtml, type PostNode } from '@/lib/community/post-html';
 import { PostIdContext, reach, reachesSomeone, reachType } from '@/lib/community/reach';
 import { cn } from '@/lib/utils';
+import { postLinkProps } from '@/lib/community/own-links';
 
 /**
  * A post's formatted text (docs/community-feed/PLAN.md 5.4, 5.13). Hashtags
@@ -122,9 +123,8 @@ export default function PostText({
             <a
               key={i}
               href={node.href}
-              {...(/^https?:/i.test(node.href)
-                ? { target: '_blank', rel: 'nofollow ugc noopener noreferrer' }
-                : {})}
+              // Our own pages open here and pass their weight; others: a new tab, nofollow ugc
+              {...(/^https?:/i.test(node.href) ? postLinkProps(node.href) : {})}
               className={cn(LINK, linkColour)}
             >
               {draw(node.children)}

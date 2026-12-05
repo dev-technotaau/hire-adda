@@ -1102,6 +1102,41 @@ export function videoObjectSchema(input: {
   };
 }
 
+/**
+ * A company's own video (YouTube or Vimeo) on its page (4 Dec 2026), on the
+ * tabs that show it: the Overview's photos and video card, and the Gallery.
+ * The company publishes it, not Hire Adda. Null without a picture of it,
+ * which search engines need: YouTube's is at an address its id gives, and the
+ * API asks Vimeo for one (`picture`). The upload date is when the company's
+ * page was made: the video's own isn't known.
+ */
+export function companyVideoSchema(input: {
+  /** The company's page */
+  url: string;
+  companyName: string;
+  tagline?: string | null;
+  video: { kind: 'youtube' | 'vimeo'; id: string; embedUrl: string; watchUrl: string };
+  picture?: string | null;
+  uploadDate?: string | null;
+}): JsonLd | null {
+  const { video } = input;
+  const thumbnail =
+    video.kind === 'youtube' ? `https://i.ytimg.com/vi/${video.id}/hqdefault.jpg` : input.picture;
+  if (!thumbnail || !input.uploadDate) return null;
+  return {
+    ...videoObjectSchema({
+      name: `${input.companyName} company video`,
+      description: input.tagline?.trim() || `A video from ${input.companyName}`,
+      thumbnailUrl: thumbnail,
+      uploadDate: input.uploadDate,
+      contentUrl:
+        video.kind === 'youtube' ? `https://www.youtube.com/watch?v=${video.id}` : video.watchUrl,
+      embedUrl: video.embedUrl,
+    }),
+    publisher: { '@id': `${abs(input.url)}#organization` },
+  };
+}
+
 export function eventSchema(input: {
   name: string;
   description: string;
@@ -1428,8 +1463,20 @@ export function quizSchema(input: {
 }
 
 /**
+ * When Hire Adda's public lists of jobs and companies began: 1 April 2026
+ * (owner, 5 Dec 2026). Their Dataset markup's `datePublished` and the start of
+ * its `temporalCoverage`; both claimed 1 Jan 2024 before.
+ */
+export const PUBLIC_LISTS_SINCE = '2026-04-01';
+
+/**
  * Dataset — surfaces public data to Google Dataset Search and AI engines.
  * Use on /jobs and /companies listing pages.
+ *
+ * Only what's true of the list (5 Dec 2026): `dateModified` is when it last
+ * changed (it was "now" on every load), its start date the real one
+ * (PUBLIC_LISTS_SINCE), and `variables` are what each record holds (the
+ * list's size went there, which isn't what the field means).
  *
  * @see https://developers.google.com/search/docs/appearance/structured-data/dataset
  */
@@ -1444,7 +1491,8 @@ export function datasetSchema(input: {
   keywords?: string[];
   license?: string;
   distribution?: ReadonlyArray<{ encodingFormat: string; contentUrl: string }>;
-  size?: number;
+  /** What each record holds: "Job title", "Company", … (schema.org variableMeasured) */
+  variables?: string[];
 }): JsonLd {
   return {
     '@context': 'https://schema.org',
@@ -1473,9 +1521,7 @@ export function datasetSchema(input: {
           })),
         }
       : {}),
-    ...(input.size
-      ? { variableMeasured: { '@type': 'PropertyValue', name: 'size', value: input.size } }
-      : {}),
+    ...(input.variables && input.variables.length > 0 ? { variableMeasured: input.variables } : {}),
   };
 }
 

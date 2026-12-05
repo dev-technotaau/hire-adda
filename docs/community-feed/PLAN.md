@@ -95,7 +95,7 @@ You chose the recommended option for all 19. They're final: the build follows th
 **D14. Other places to link it,** besides the Services menu, both sitemaps and robots.
 
 - **Locked:** all three:
-  - (a) a link in the footer, in the same list as Browse Jobs;
+  - (a) a link in the footer, in the same list as Browse Jobs. **Removed on 4 Dec 2026, as you asked:** the footer doesn't link to the feed;
   - (b) our WhatsApp channel as a card on this page. The floating channel box still shows only on the candidate sign-in, registration and pricing pages, as you decided on 9 Nov;
   - (c) a "Hiring? Post a job" card for recruiters, linking to employer sign-up.
 
@@ -111,7 +111,7 @@ You chose the recommended option for all 19. They're final: the build follows th
 
 **D17. Launch.**
 
-- **Locked:** the page stays off until you switch it on in Settings. One switch controls the page, its menu item, footer link, sitemap entries and feeds. The team can prepare the first posts while it's off.
+- **Locked:** the page stays off until you switch it on in Settings. One switch controls the page, its menu item, sitemap entries and feeds. The team can prepare the first posts while it's off.
 - **Not chosen:** going live as soon as it's deployed.
 
 **D18. Notices to staff.** Every new notice needs a WhatsApp decision. There are four new ones: a scheduled post failed, a visitor reported a post, a Bulk Post batch finished, and an upload couldn't be processed.
@@ -223,7 +223,7 @@ Checked on 30 Nov 2026, in the code and, where noted, on the live site (read-onl
 
 - A **Community Feed** item under Candidate Services, with its own icon, a one-line description and a "New" badge. The desktop and mobile menus share one list, so one change adds it to both.
 - "Services" is highlighted while someone is on a community page.
-- This item and the footer link (D14) appear only while the page is on. It starts off (D17).
+- This item appears only while the page is on. It starts off (D17). The footer has no link to the feed (D14).
 
 ### 5.2 Banner
 
@@ -231,7 +231,7 @@ Redesigned on 1 Dec 2026, at your request: shorter, with a more professional loo
 
 - A rounded panel as wide as the posts below it, in deep blue that brightens to the right, with fine lines across it. Its shadow is light, so the gap below it stays clean, and a thin line keeps its edge clear where white posts touch it. The page is light above it, so the header looks as it does everywhere else.
 - **Left:** a small label, the heading, and a line saying no sign-up is needed. If the heading ends with a few words after a comma (up to 28 characters), those words are in gold and orange.
-- **Right:** a tilted wall of posts that look like the real ones, drifting slowly. There are requirements, a walk-in poster with a custom SVG drawing, polls, voice notes, videos and more. From 1024 px, a "new posts" label and the call, WhatsApp and email buttons are in front of it. It needs a screen at least 768 px wide and 501 px tall, and loads only there. Its posts are made up, so they're never in the page search engines get from the server. It stays still for people who ask their device for less motion.
+- **Right:** a tilted wall of posts that look like the real ones, drifting slowly. There are requirements, a walk-in poster with a custom SVG drawing, polls, voice notes, videos and more. Nothing floats in front of it: a "new posts" label and call, WhatsApp and email buttons were there until 4 Dec 2026, when you had them removed because visitors tried to click them. It needs a screen at least 768 px wide and 501 px tall, and loads only there. Its posts are made up, so they're never in the page search engines get from the server. It stays still for people who ask their device for less motion.
 - **Height:** about 305 px on a laptop and on phones (it was about 480 px on a laptop and 645 px on phones).
 - Text contrast is checked across the whole gradient, not just at one point.
 
@@ -418,7 +418,7 @@ Text only, media only or any mix is fine, but an empty post can't be published. 
 
 **Checks before posting:** money requests (D9), blocked words, likely duplicates from the last 30 days (with a link to the earlier post), missing alt text, uploads still being processed, and contact permission (D10).
 
-**After posting:** View post, Copy link, and a **share kit**: text formatted for WhatsApp, a wide and a square picture, and a QR code. The square picture suits WhatsApp Status and Instagram.
+**After posting:** a message says it's out (or scheduled, or updated), and the editor goes to the list the post is in: the Feed for a post that's out. There, the post's menu has View post, Copy link, and a **share kit**: text formatted for WhatsApp, a wide and a square picture, and a QR code. The square picture suits WhatsApp Status and Instagram. (4 Dec 2026: the window that opened after posting never showed, because the post leaving Drafts moved the editor to its edit page at once.)
 
 ### 6.3 The requirement form
 
@@ -688,14 +688,14 @@ Settings go in `SystemConfig` (`community.settings`), like other features' setti
   - **Not forum or social post markup** (`DiscussionForumPosting` or `SocialMediaPosting`): Google's rules say these are for posts by users, not by a site's own team.
   - **Not JobPosting:** posts are passed on from other sources. For now, only our own jobs, imported jobs with the employer's permission and some official notices can have this markup. Community posts haven't been confirmed with the employer. Google also requires complete details.
 - **What Google lists:** set by D8. All other posts and closed ones are marked `noindex`. Archived and deleted posts return a 404.
-- **XML sitemap:** `/community` goes in the main pages file. Listed posts go in a new file, number 11, with their pictures and update dates. The sitemap index includes it only when there are posts to list, so search engines never get an empty file. The file itself can only be opened while the index includes it. Once its first or last post is listed or removed, every server switches within seconds.
+- **XML sitemap:** `/community` goes in the main pages file. Listed posts go in their own files, with their pictures and update dates: number 11 while there are up to 10,000, then 16 files (4000 to 4015), past 144,000 posts 256 (4100 to 4355), and past 2,304,000 posts 4,096 (40000 to 44095), split by post id exactly as the jobs' files are (4 Dec 2026), so tens of millions of posts fit and each is in one file only. The sitemap index includes them only when there are posts to list, so search engines never get an empty file. The files can only be opened while the index includes them (and the level either side, while the servers' counts disagree). Once the first or last post is listed or removed, every server switches within seconds.
 - **Human site map:** the feed page, an example of a post address, and the community feeds.
 - **Robots:** `/community` goes in **both** allow lists. The share code (`?ref=`) is already covered by a rule that keeps search engines from treating it as a separate page.
 - **Feeds:** RSS, Atom and JSON at `/community/feed.xml`, `/community/feed.atom` and `/community/feed.json`, linked from the page's code. They list the newest 50 open posts (short ones too) and never include contact details, whatever Settings says. Readers have to check each time, so a post that's removed doesn't stay in their copy. While the feed is off, these addresses return a 404. If our server can't read the posts, readers are told to try again later, so they never get an empty feed.
 - **IndexNow:** search engines such as Bing are told when a listed post is published, changed, closed, archived or deleted. Bulk changes are sent together.
 - **Also listed in:** `routes.ts`, the public paths in `proxy.ts`, `llms.txt`, `llms-full.txt`, `ai.txt`, the structured data checker, and the Legal & Docs page (feeds and guidelines).
 - **The guidelines page (D15)** gets its own metadata and JSON-LD, plus entries in both sitemaps, robots and the Legal & Docs page. All of these go live with the deploy.
-- **While the page is off (D17):** it's `noindex`. Its menu item, footer link, entries in both sitemaps, feeds and their links on the Legal & Docs page are off too. Only the fixed files (robots, `ai.txt` and the `llms` files) mention it from the deploy, and that doesn't make it public. One switch turns everything on.
+- **While the page is off (D17):** it's `noindex`. Its menu item, entries in both sitemaps, feeds and their links on the Legal & Docs page are off too. Only the fixed files (robots, `ai.txt` and the `llms` files) mention it from the deploy, and that doesn't make it public. One switch turns everything on.
 - **Posts published while it's off** stay private. They appear in their usual order when you switch it on, and IndexNow is told about the ones Google can list. Until then, nothing is sent to IndexNow.
 - **Bulk and scheduled posts** get the same SEO as any other post.
 
@@ -762,7 +762,7 @@ These run in order, because each phase builds on the ones before it. Each phase 
 ### Phase 9. Banner, right rail and cards between posts
 
 - The banner, all the drawings, every card in section 5.10, and the bar on phones.
-- The menu item and footer link, shown only while the page is on (D17).
+- The menu item, shown only while the page is on (D17). The footer link built with it was removed on 4 Dec 2026 (D14).
 
 **Done when:** every card reaches the right people and destination, with its clicks tracked. Text contrast passes across every gradient. Nothing overlaps at any width or orientation. `/jobs`, `/companies` and Find Jobs cards are unchanged.
 
@@ -803,7 +803,7 @@ These run in order, because each phase builds on the ones before it. Each phase 
 4. You give staff the role, check the settings and set up any extra publishers.
 5. The team tries the real thing with the checklist above: creating posts, scheduling, bulk posting, and using the private preview on different phones and computers. They can publish the first posts now, because visitors only see them once the page is on.
 6. I check the background jobs (four more), errors, storage and page speed, read-only.
-7. You switch the page on (D10 was approved on 1 Dec 2026). I then check the menu, footer, page, both sitemaps and feeds on the live site.
+7. You switch the page on (D10 was approved on 1 Dec 2026). I then check the menu, page, both sitemaps and feeds on the live site.
 
 **If something goes wrong:** switch the page off in Settings. Visitors immediately get the "off" message, and all posts are kept. Going back to the previous version is also safe, because it ignores the new tables.
 

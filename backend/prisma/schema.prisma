@@ -2665,7 +2665,10 @@ model SearchHistory {
   filters      Json
   // SHA-256 of the canonical JSON; used for the (user/session, type, hash)
   // unique tuple so re-running the same search increments `hits` instead
-  // of inserting a duplicate row.
+  // of inserting a duplicate row. Since 4 Dec 2026 it covers the words and
+  // the place searched (`query`, `location`) too, as `q` and `location`:
+  // the homepage search sent them apart from `filters`, so all its searches
+  // with the same filters were one row (search-history.service.ts).
   filtersHash  String
   query        String?
   location     String?
@@ -2676,6 +2679,13 @@ model SearchHistory {
   // or the count failed), so an unknown never reads as "found nothing". The
   // admin "searches that found nothing" card reads the zeros.
   matchCount   Int?
+  // The page the search shows: its landing page's address (lib/slugs), or
+  // /jobs or /companies when it has none. `pageHash` is the address's MD5,
+  // which the popular searches sitemap is split by (utils/sitemap-buckets).
+  // Set when the search is recorded; the search-history sweep fills rows
+  // recorded before 4 Dec 2026. Null until then.
+  pagePath     String?
+  pageHash     String?
   // When the user last actually ran or viewed this search. Used to
   // compute "new jobs since" deltas — counts JobPost.createdAt > lastSeenAt.
   lastSeenAt   DateTime          @default(now())
@@ -2690,6 +2700,7 @@ model SearchHistory {
   @@index([userId, lastSeenAt])
   @@index([sessionId, lastSeenAt])
   @@index([searchType, lastSeenAt])
+  @@index([pageHash])
 }
 
 /// A search people saw, and each result they opened from it (search

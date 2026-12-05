@@ -2,7 +2,6 @@
 
 import { useId, type ReactNode } from 'react';
 import {
-  ArrowUp,
   BarChart3,
   Briefcase,
   CalendarPlus,
@@ -493,28 +492,9 @@ export default function BannerScene() {
           </Column>
         </div>
       </div>
-
-      {/* In front of the wall: what's new, and the ways to reach a recruiter */}
-      <div className="community-bob absolute top-6 -left-10 hidden items-center gap-2 rounded-full bg-white py-1.5 pr-4 pl-1.5 text-xs font-bold text-[var(--text)] shadow-[0_12px_30px_-6px_rgb(3_12_40/0.65)] lg:flex">
-        <span className="bg-primary flex h-7 w-7 items-center justify-center rounded-full text-white">
-          <ArrowUp className="h-4 w-4" />
-        </span>
-        3 new posts
-      </div>
-      <div
-        className="community-bob absolute bottom-6 left-2 hidden items-center gap-2 rounded-full bg-white p-1.5 shadow-[0_12px_30px_-6px_rgb(3_12_40/0.65)] lg:flex"
-        style={{ animationDelay: '-3.5s' }}
-      >
-        <span className="bg-primary flex h-9 w-9 items-center justify-center rounded-full text-white">
-          <Phone className="h-4 w-4" />
-        </span>
-        <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#25d366] text-white">
-          <BrandIcon name="whatsapp" className="h-5 w-5" />
-        </span>
-        <span className="bg-secondary flex h-9 w-9 items-center justify-center rounded-full text-white">
-          <Mail className="h-4 w-4" />
-        </span>
-      </div>
+      {/* Nothing floats in front of the wall (4 Dec 2026): a "3 new posts" pill
+          and a call / WhatsApp / email pill looked like buttons, and visitors
+          tried to click them */}
     </div>
   );
 }

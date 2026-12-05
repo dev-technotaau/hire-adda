@@ -100,7 +100,9 @@ export default function TemplatePicker({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const placement = usePopoverPlacement(containerRef, isOpen, DROPDOWN_HEIGHT);
+  const placement = usePopoverPlacement(containerRef, isOpen, DROPDOWN_HEIGHT, {
+    fixed: true,
+  }).side;
 
   // Debounced so a fast typist fires one request, not one per keystroke.
   useEffect(() => {

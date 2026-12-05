@@ -23,6 +23,7 @@ import StarRating from './StarRating';
 import CriteriaBars from './CriteriaBars';
 import ShareReviewMenu from './ShareReviewMenu';
 import type { Review } from '@/types/review';
+import { useClock } from '@/hooks/use-clock';
 
 interface Props {
   review: Review;
@@ -56,13 +57,21 @@ const WORK_POLICY_LABEL: Record<string, string> = {
 function formatDate(iso: string): string {
   const d = new Date(iso);
   if (isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString('en-IN', { year: 'numeric', month: 'short', day: 'numeric' });
+  // India's date, the same on the server and in the browser (5 Dec 2026: the
+  // list renders on the server now, and its clock is UTC)
+  return d.toLocaleDateString('en-IN', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'Asia/Kolkata',
+  });
 }
 
-function isLatest(iso: string): boolean {
+/** Written in the 30 days before `now` (none while the page hydrates: hooks/use-clock) */
+function isLatest(iso: string, now: number | null): boolean {
   const d = new Date(iso);
-  if (isNaN(d.getTime())) return false;
-  return d.getTime() >= Date.now() - 30 * 24 * 60 * 60 * 1000;
+  if (now === null || isNaN(d.getTime())) return false;
+  return d.getTime() >= now - 30 * 24 * 60 * 60 * 1000;
 }
 
 export default function ReviewCard({
@@ -121,7 +130,9 @@ export default function ReviewCard({
     }
   }
 
-  const latest = isLatest(review.createdAt);
+  // The badge by the clock: after the page hydrates (its server render has none)
+  const now = useClock();
+  const latest = isLatest(review.createdAt, now);
   const detailed = review.isDetailed;
 
   return (

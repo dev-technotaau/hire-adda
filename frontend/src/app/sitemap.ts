@@ -1,4 +1,5 @@
 import { execSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { statSync } from 'node:fs';
 import path from 'node:path';
 import type { MetadataRoute } from 'next';
@@ -338,24 +339,32 @@ const STATIC_ENTRIES: SitemapEntry[] = [
  *   1       = curated landings (cities, categories, departments,
  *             qualifications, collections — both job-side and company-side),
  *             the job city pages for every city open jobs are in, and the
- *             company city and industry pages
+ *             company city and industry pages, in one file while there are
+ *             up to 10,000 (4 Dec 2026; so are 6, 7 and 8)
  *   2       = jobs, in one file while there are up to 10,000
  *   3       = companies, the same
  *   4       = combinations, the same: the landing catalogue's roles, roles ×
  *             places, roles × experience, experience and companies
  *             (lib/job-landings.ts)
- *   6       = popular role×city aggregates (from SearchHistory hits)
+ *   6       = popular searches: every page people searched (SearchHistory),
+ *             each once (4 Dec 2026; the top 5,000 searches before)
  *   7       = company-reviews (each listed company's reviews and write-a-review pages)
  *   8       = vendors (per-vendor public profile pages)
  *   9       = help-articles (per-article URLs under /help/{slug})
  *   10      = news-articles (Google News sitemap candidate)
- *   11      = community posts search engines may list, while there are any
- *   1000+n, 2000+n, 3000+n = jobs, companies, combinations in 16 files
- *   1100+n, 2100+n, 3100+n = the same in 256 files
+ *   11      = community posts search engines may list, in one file while
+ *             there are up to 10,000, and none while there are none
+ *   1000+n … 8000+n = jobs, companies, combinations, community posts,
+ *             curated pages and places, popular searches, company reviews,
+ *             vendors (1000, 2000 … 8000) in 16 files
+ *   1100+n … 8100+n = the same in 256 files
+ *   10000+n … 80000+n = the same in 4,096 files, past 2,304,000
+ *             (4 Dec 2026)
  *
- * Past 10,000 a list is split by key, not by position (6 Nov 2026): a job or
- * a company by its id, a landing page by a hash of its address, so a page is
- * in exactly one file however the list changes between the files' renders.
+ * Past 10,000 a list is split by key, not by position (6 Nov 2026): a job, a
+ * company or a community post (4 Dec 2026) by its id, a landing page by a hash
+ * of its address, so a page is in exactly one file however the list changes
+ * between the files' renders.
  * Each file is read a page at a time after the last page's key. The files
  * that aren't split keep the spec's cap (SITEMAP_MAX_URLS).
  *
@@ -366,23 +375,22 @@ const STATIC_ENTRIES: SitemapEntry[] = [
  */
 import {
   COMBINATION_KINDS,
-  COMMUNITY_FILE_ID,
-  CURATED_FILE_ID,
   HELP_FILE_ID,
   NEWS_ARTICLES_FILE_ID,
-  POPULAR_FILE_ID,
-  REVIEWS_FILE_ID,
+  PLACE_KINDS,
   SITEMAP_MAX_URLS,
   STATIC_FILE_ID,
-  VENDORS_FILE_ID,
   fileOf,
   getServableIds,
   type SplitFile,
+  type SplitLevel,
 } from '@/lib/sitemap-shards';
 import { COMMUNITY_SETTINGS_TAG, COMMUNITY_TAG } from '@/lib/cache-tags';
-import { displayName, parseJobSearchSlug, presetFromSlug } from '@/lib/job-slug-resolver';
+import { parseJobSearchSlug, presetFromSlug } from '@/lib/job-slug-resolver';
 import { landingWorthIndexing } from '@/lib/landing-index';
 import { nameToAddress } from '@/lib/company-landing-names';
+// A vendor place page's address (shared with /site-map and the vendor pages' links)
+import { vendorPlaceSlug } from '@/lib/site-lists';
 import { fetchOnceMore } from '@/lib/fetch-once-more';
 import { fetchLandingFeed, fetchLandingFile, type JobLanding } from '@/lib/job-landings';
 import { serverRenderHeaders } from '@/lib/server-api';
@@ -553,6 +561,58 @@ interface ShardItem {
    * logos, job-posting thumbnails, etc.
    */
   images?: string[];
+  /** Videos on the page with a picture, for the video sitemap (4 Dec 2026) */
+  videos?: ShardVideo[];
+}
+
+/**
+ * A video on a page, as a video sitemap lists it: its words, its picture, and
+ * the file or a player for it (one of the two is required).
+ */
+interface ShardVideo {
+  title: string;
+  description: string;
+  thumbnail: string;
+  /** The video file */
+  content?: string | null;
+  /** A player for it (an embed address) */
+  player?: string | null;
+  /** Seconds */
+  duration?: number | null;
+  publishedAt?: string | null;
+}
+
+/**
+ * Text for the sitemap's XML. Next.js writes sitemap entries as they are, so a
+ * "&" or "<" in an address or a video's title would break the whole file.
+ */
+function xmlText(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+/** Google's limits: a title to 100 characters, a description to 2,048, 1 second to 8 hours */
+function sitemapVideo(
+  video: ShardVideo,
+): NonNullable<MetadataRoute.Sitemap[number]['videos']>[number] | null {
+  const title = video.title.trim().slice(0, 100);
+  const description = video.description.trim().slice(0, 2048) || title;
+  if (!title || !video.thumbnail || (!video.content && !video.player)) return null;
+  const seconds =
+    video.duration && video.duration >= 1 ? Math.min(Math.round(video.duration), 28_800) : null;
+  return {
+    title: xmlText(title),
+    description: xmlText(description),
+    thumbnail_loc: xmlText(video.thumbnail),
+    ...(video.content ? { content_loc: xmlText(video.content) } : {}),
+    ...(video.player ? { player_loc: xmlText(video.player) } : {}),
+    ...(seconds ? { duration: seconds } : {}),
+    ...(video.publishedAt ? { publication_date: video.publishedAt } : {}),
+  };
 }
 
 /** One entry per address: the first one read wins (curated pages come first). */
@@ -560,6 +620,24 @@ function uniqueByUrl(items: ShardItem[]): ShardItem[] {
   const seen = new Set<string>();
   return items.filter((item) => !seen.has(item.url) && Boolean(seen.add(item.url)));
 }
+
+/**
+ * The split file of a level an address is in (4 Dec 2026): the first `level`
+ * hex digits of the MD5 of its path, as the backend splits the landing
+ * catalogue (utils/sitemap-buckets.ts hashBucket). So a page two lists have
+ * (a curated city page and the catalogue's) is in the same file, listed once.
+ */
+function addressBucket(url: string, level: SplitLevel): number {
+  if (level === 0) return 0;
+  const path = url.startsWith(BASE_URL) ? url.slice(BASE_URL.length) : url;
+  return parseInt(createHash('md5').update(path).digest('hex').slice(0, level), 16);
+}
+
+/** Whether an address is in a split file */
+const inFile =
+  (file: SplitFile) =>
+  (item: ShardItem): boolean =>
+    addressBucket(item.url, file.level) === file.bucket;
 
 /**
  * The curated landing pages, and the addresses of the curated pages that show
@@ -614,6 +692,31 @@ async function fetchCuratedSitemapItems(): Promise<{ items: ShardItem[]; elsewhe
   return { items, elsewhere };
 }
 
+/**
+ * A curated file (one, 1; or 16, 256 or 4,096 from 5000, 4 Dec 2026): the
+ * curated landing pages, the catalogue's place pages (city or town, district,
+ * state) and the company place and industry pages whose addresses fall in it,
+ * by a hash of each, as the catalogue splits its places. A city with a curated
+ * page is listed once, as that page (both are in the same file); one whose
+ * curated page credits another page isn't listed at all.
+ */
+async function fetchCuratedShard(file: SplitFile): Promise<ShardItem[]> {
+  const mine = inFile(file);
+  const [curated, places, companyLandings] = await Promise.all([
+    fetchCuratedSitemapItems(),
+    landingFileItems(PLACE_KINDS, file),
+    fetchCompanyLandingItems(),
+  ]);
+  const landings = await withoutThinLandings(curated.items.filter(mine));
+  // From a backend that doesn't split the catalogue, the one file reads them whole
+  const placePages = places ?? (await jobLandingItems(PLACE_KINDS));
+  return uniqueByUrl([
+    ...landings,
+    ...placePages.filter((place) => !curated.elsewhere.has(place.url)),
+    ...companyLandings.filter(mine),
+  ]);
+}
+
 /** Sitemap priority by kind of landing page, as the old role-by-city list had it. */
 const LANDING_PRIORITY: Record<JobLanding['kind'], number> = {
   city: 0.6,
@@ -632,8 +735,8 @@ const LANDING_PRIORITY: Record<JobLanding['kind'], number> = {
  * page for every role job titles name, every role and every level of
  * experience in every place, and every company's jobs. Each was counted by
  * the search its page shows, so they skip `withoutThinLandings`. The whole
- * list, in one file, up to the spec's cap: the curated file's places, and the
- * combinations from a backend that doesn't split them yet (a rollout).
+ * list, in one file, up to the spec's cap: the places and the combinations
+ * from a backend that doesn't split the catalogue yet (a rollout).
  */
 async function jobLandingItems(kinds: ReadonlyArray<JobLanding['kind']>): Promise<ShardItem[]> {
   const items: ShardItem[] = [];
@@ -656,18 +759,6 @@ async function jobLandingItems(kinds: ReadonlyArray<JobLanding['kind']>): Promis
     if (offset + page.landings.length >= page.total || page.landings.length === 0) break;
   }
   return items;
-}
-
-/**
- * A name as a vendor place page's address, or null when the page couldn't
- * read it back. Company landing pages look their names up instead
- * (lib/company-landing-names.ts), so they take any name.
- */
-function landingSlug(name: string): string | null {
-  const slug = name.trim().toLowerCase().replace(/\s+/g, '-');
-  return /^[a-z0-9-]+$/.test(slug) && displayName(slug).toLowerCase() === name.trim().toLowerCase()
-    ? slug
-    : null;
 }
 
 interface CompanyLandingsFeed {
@@ -787,14 +878,26 @@ async function sitemapFeedRows<T>(feed: 'jobs' | 'companies'): Promise<T[]> {
 }
 
 /**
- * One split file's rows from a sitemap feed (6 Nov 2026): the jobs or
- * companies whose ids fall in the file's range, a page at a time after the
- * last page's last id, so a list changing while the file renders can't move a
- * row past a page. The backend names the file it read; one that doesn't
- * (a rollout's older backend) can still give a one-file list whole, and a
- * split file then keeps its last good copy.
+ * The sitemap feeds that split their files by key: by id, and the popular
+ * searches by a hash of their page's address (4 Dec 2026)
  */
-async function sitemapFileRows<T>(feed: 'jobs' | 'companies', file: SplitFile): Promise<T[]> {
+type IdFeed = 'jobs' | 'companies' | 'company-reviews' | 'vendors' | 'popular-searches';
+
+/**
+ * One split file's rows from a sitemap feed (6 Nov 2026): the jobs, companies,
+ * companies with review pages or vendors (4 Dec 2026) whose ids fall in the
+ * file's range, or the popular search pages whose addresses' hashes do (4 Dec
+ * 2026), a page at a time after the last page's last key, so a list changing
+ * while the file renders can't move a row past a page. The backend names the
+ * file it read; one that doesn't, or has no such feed (a rollout's older
+ * backend), can still give a one-file list whole (`whole`), and a split file
+ * then keeps its last good copy.
+ */
+async function sitemapFileRows<T>(
+  feed: IdFeed,
+  file: SplitFile,
+  whole: () => Promise<T[]>,
+): Promise<T[]> {
   const apiBase =
     process.env.BACKEND_INTERNAL_URL ||
     process.env.NEXT_PUBLIC_API_URL ||
@@ -810,13 +913,14 @@ async function sitemapFileRows<T>(feed: 'jobs' | 'companies', file: SplitFile): 
     });
     const body: {
       data?: { items?: T[]; bucket?: { level?: number; index?: number }; cursor?: string | null };
-    } | null = await readFeed(`${apiBase}/public/sitemap/${feed}?${qs.toString()}`, {
-      headers: serverRenderHeaders(),
-      next: { revalidate: 600 },
-    });
+    } | null = await readFeed(
+      `${apiBase}/public/sitemap/${feed}?${qs.toString()}`,
+      { headers: serverRenderHeaders(), next: { revalidate: 600 } },
+      { missingOk: true },
+    );
     const named = body?.data?.bucket;
     if (named?.level !== file.level || named?.index !== file.bucket) {
-      if (file.level === 0 && after === null) return sitemapFeedRows<T>(feed);
+      if (file.level === 0 && after === null) return whole();
       throw new SitemapFeedError(`the ${feed} sitemap feed doesn't split files yet`);
     }
     rows.push(...(body?.data?.items ?? []));
@@ -831,10 +935,8 @@ async function sitemapFileRows<T>(feed: 'jobs' | 'companies', file: SplitFile): 
 }
 
 async function fetchJobsShard(file: SplitFile): Promise<ShardItem[]> {
-  const rows = await sitemapFileRows<{ slug: string; updatedAt?: string; logo?: string | null }>(
-    'jobs',
-    file,
-  );
+  type JobRow = { slug: string; updatedAt?: string; logo?: string | null };
+  const rows = await sitemapFileRows<JobRow>('jobs', file, () => sitemapFeedRows<JobRow>('jobs'));
   return rows.map((r) => ({
     url: `${BASE_URL}/jobs/${r.slug}`,
     lastModified: r.updatedAt ? new Date(r.updatedAt) : undefined,
@@ -860,13 +962,32 @@ async function fetchJobsShard(file: SplitFile): Promise<ShardItem[]> {
  * its last good copy.
  */
 async function fetchCartesianComboItems(file: SplitFile): Promise<ShardItem[]> {
+  const items = await landingFileItems(COMBINATION_KINDS, file);
+  if (items === null) {
+    const whole = await jobLandingItems(COMBINATION_KINDS);
+    return whole.length > 0 ? whole : withoutThinLandings(await curatedComboItems());
+  }
+  if (items.length > 0 || file.level > 0) return items;
+  return withoutThinLandings(await curatedComboItems());
+}
+
+/**
+ * The catalogue's landings of some kinds in one split file, by a hash of each
+ * address (6 Nov 2026), a page after another after the last page's address.
+ * Null from a backend that doesn't split the catalogue yet (it names no file)
+ * on the one file's first page; a split file then keeps its last good copy.
+ */
+async function landingFileItems(
+  kinds: ReadonlyArray<JobLanding['kind']>,
+  file: SplitFile,
+): Promise<ShardItem[] | null> {
   const items: ShardItem[] = [];
   let after: string | null = null;
   for (;;) {
     let page: Awaited<ReturnType<typeof fetchLandingFile>>;
     try {
       page = await fetchLandingFile({
-        kinds: COMBINATION_KINDS,
+        kinds,
         level: file.level,
         bucket: file.bucket,
         after,
@@ -878,11 +999,8 @@ async function fetchCartesianComboItems(file: SplitFile): Promise<ShardItem[]> {
       throw new SitemapFeedError(`the landing catalogue's file ${file.level}/${file.bucket}`, err);
     }
     if (page.bucket?.level !== file.level || page.bucket?.index !== file.bucket) {
-      if (file.level !== 0 || after !== null) {
-        throw new SitemapFeedError("the landing catalogue doesn't split files yet");
-      }
-      const whole = await jobLandingItems(COMBINATION_KINDS);
-      return whole.length > 0 ? whole : withoutThinLandings(await curatedComboItems());
+      if (file.level === 0 && after === null) return null;
+      throw new SitemapFeedError("the landing catalogue doesn't split files yet");
     }
     for (const landing of page.landings) {
       items.push({
@@ -891,15 +1009,13 @@ async function fetchCartesianComboItems(file: SplitFile): Promise<ShardItem[]> {
         priority: LANDING_PRIORITY[landing.kind],
       });
     }
-    if (!page.cursor) break;
+    if (!page.cursor) return items;
     // A cursor that doesn't move would page forever.
     if (page.cursor === after || items.length >= SITEMAP_MAX_URLS) {
       throw new SitemapFeedError(`the landing catalogue's file ${file.level}/${file.bucket}`);
     }
     after = page.cursor;
   }
-  if (items.length > 0 || file.level > 0) return items;
-  return withoutThinLandings(await curatedComboItems());
 }
 
 /**
@@ -961,52 +1077,81 @@ async function curatedComboItems(): Promise<ShardItem[]> {
   return items;
 }
 
+/** A page people searched, and when it was last searched */
+interface PopularRow {
+  path?: string;
+  updatedAt?: string | null;
+}
+
 /**
- * Popular role×city aggregates from SearchHistory. Returns empty when
- * the table has no data; once accrued, returns the top 5,000 most-
- * frequent role+city queries as crawl-ready URLs.
- *
- * The aggregates endpoint must exist server-side. Today there is no
- * such endpoint — when SearchHistory accrues data we'll add a
- * `/api/v1/public/search-aggregates` route. Until then, this shard
- * is intentionally empty (still emitted so Googlebot caches the path
- * and re-crawls when content arrives).
+ * A popular searches file: the pages people searched whose addresses fall in
+ * it, each once however many searches show it, less the thin ones (4 Dec
+ * 2026). The backend splits them by a hash of the address, as the landing
+ * pages are, so a file reads only its own share, a page at a time. Every file
+ * read the top 5,000 searches whole before.
  */
-async function fetchPopularAggregateItems(): Promise<ShardItem[]> {
+async function fetchPopularShard(file: SplitFile): Promise<ShardItem[]> {
+  const rows = await sitemapFileRows<PopularRow>('popular-searches', file, wholePopularRows);
+  return withoutThinLandings(
+    uniqueByUrl(
+      rows.flatMap((r): ShardItem[] =>
+        typeof r.path === 'string' && r.path
+          ? [
+              {
+                url: r.path.startsWith('http') ? r.path : `${BASE_URL}${r.path}`,
+                lastModified: r.updatedAt ? new Date(r.updatedAt) : undefined,
+                changeFrequency: 'weekly',
+                priority: 0.55,
+              },
+            ]
+          : [],
+      ),
+    ),
+  );
+}
+
+/**
+ * The most searched pages, from a backend without the split feed (a rollout):
+ * its top 5,000, the one file, as before. A backend without either lists none.
+ */
+async function wholePopularRows(): Promise<PopularRow[]> {
   const apiBase =
     process.env.BACKEND_INTERNAL_URL ||
     process.env.NEXT_PUBLIC_API_URL ||
     'http://localhost:5000/api/v1';
-  // A backend without the endpoint (404) lists none; any other failure keeps
-  // the file's last good copy (SitemapFeedError).
-  const body = await readFeed<{ data?: { items?: Array<{ url: string; updatedAt?: string }> } }>(
+  // Any failure but a 404 keeps the file's last good copy (SitemapFeedError)
+  const body = await readFeed<{
+    data?: { items?: Array<{ url?: string; updatedAt?: string | null }> };
+  }>(
     `${apiBase}/public/search-aggregates?limit=5000`,
     { next: { revalidate: 7 * 24 * 60 * 60 } },
     { missingOk: true },
   );
-  const rows: Array<{ url: string; updatedAt?: string }> = body?.data?.items ?? [];
-  return rows
-    .filter((r) => typeof r.url === 'string' && r.url.length > 0)
-    .map((r) => ({
-      url: r.url.startsWith('http') ? r.url : `${BASE_URL}${r.url}`,
-      lastModified: r.updatedAt ? new Date(r.updatedAt) : undefined,
-      changeFrequency: 'weekly' as ChangeFreq,
-      priority: 0.55,
-    }));
+  return (body?.data?.items ?? []).map((r) => ({ path: r.url, updatedAt: r.updatedAt }));
 }
 
 async function fetchCompaniesShard(file: SplitFile): Promise<ShardItem[]> {
-  const rows = await sitemapFileRows<{
+  type CompanyRow = {
     slug: string;
     updatedAt?: string;
     logo?: string | null;
+    /** Null for a pattern drawn for a company without one (4 Dec 2026) */
     coverImage?: string | null;
-  }>('companies', file);
+    /** Its office photos (4 Dec 2026): the page's Overview shows the first ones */
+    officePhotos?: string[];
+    /** Its YouTube or Vimeo video, with a picture (4 Dec 2026) */
+    video?: ShardVideo | null;
+  };
+  const rows = await sitemapFileRows<CompanyRow>('companies', file, () =>
+    sitemapFeedRows<CompanyRow>('companies'),
+  );
   return rows.map((r) => {
     // Surface the brand logo + cover image as sitemap-image entries.
     // Google Images extracts these for visual-search and the
     // knowledge-panel hero. Both are optional — skipped when missing.
-    const images = [r.logo, r.coverImage].filter(
+    // Since 4 Dec 2026 the office photos too (the Overview shows the first
+    // ones, the Gallery tab every one), and the company's video.
+    const images = [...new Set([r.logo, r.coverImage, ...(r.officePhotos ?? [])])].filter(
       (i): i is string => typeof i === 'string' && i.length > 0,
     );
     return {
@@ -1015,52 +1160,69 @@ async function fetchCompaniesShard(file: SplitFile): Promise<ShardItem[]> {
       changeFrequency: 'weekly',
       priority: 0.6,
       ...(images.length > 0 ? { images } : {}),
+      ...(r.video ? { videos: [r.video] } : {}),
     };
   });
 }
 
+/** A company whose review pages the sitemap lists */
+interface ReviewRow {
+  slug: string;
+  refreshedAt?: string | null;
+}
+
 /**
- * Company reviews shard — `/companies/{slug}/reviews` and its write-a-review
+ * A company reviews file — `/companies/{slug}/reviews` and its write-a-review
  * page for every company the directory lists, reviews or not (owner decision,
- * 3 Nov 2026): both are indexed when the company page is. Backend cursor-paged
- * so the shard cleanly fits the 50k spec limit.
+ * 3 Nov 2026): both are indexed when the company page is. The companies whose
+ * ids fall in the file (4 Dec 2026), as the companies' own files split.
  */
-async function fetchCompanyReviewsShardItems(): Promise<ShardItem[]> {
+async function fetchReviewsShard(file: SplitFile): Promise<ShardItem[]> {
+  const rows = await sitemapFileRows<ReviewRow>('company-reviews', file, wholeReviewRows);
+  return rows.flatMap((r): ShardItem[] =>
+    r.slug
+      ? [
+          {
+            url: `${BASE_URL}/companies/${r.slug}/reviews`,
+            lastModified: r.refreshedAt ? new Date(r.refreshedAt) : undefined,
+            changeFrequency: 'weekly',
+            priority: 0.6,
+          },
+          {
+            url: `${BASE_URL}/companies/${r.slug}/reviews/write`,
+            changeFrequency: 'monthly',
+            priority: 0.4,
+          },
+        ]
+      : [],
+  );
+}
+
+/**
+ * Every company's review pages, from a backend without the split feed (a
+ * rollout): the one file, read whole a page after another as before.
+ */
+async function wholeReviewRows(): Promise<ReviewRow[]> {
   const apiBase =
     process.env.BACKEND_INTERNAL_URL ||
     process.env.NEXT_PUBLIC_API_URL ||
     'http://localhost:5000/api/v1';
-  const items: ShardItem[] = [];
+  const rows: ReviewRow[] = [];
   let cursor: string | null = null;
-  while (items.length < SITEMAP_MAX_URLS) {
+  // Two addresses a company
+  while (rows.length * 2 < SITEMAP_MAX_URLS) {
     const url: string = `${apiBase}/public/companies-with-reviews-sitemap?limit=1000${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
     // A page that can't be read keeps the file's last good copy (SitemapFeedError).
-    const body: {
-      data?: { items?: Array<{ slug: string; refreshedAt: string }>; cursor?: string | null };
-    } | null = await readFeed(url, { next: { revalidate: 600 } });
-    const rows: Array<{ slug: string; refreshedAt: string }> = body?.data?.items ?? [];
-    for (const r of rows) {
-      if (!r.slug) continue;
-      items.push(
-        {
-          url: `${BASE_URL}/companies/${r.slug}/reviews`,
-          lastModified: r.refreshedAt ? new Date(r.refreshedAt) : undefined,
-          changeFrequency: 'weekly',
-          priority: 0.6,
-        },
-        {
-          url: `${BASE_URL}/companies/${r.slug}/reviews/write`,
-          changeFrequency: 'monthly',
-          priority: 0.4,
-        },
-      );
-      if (items.length >= SITEMAP_MAX_URLS) break;
-    }
+    const body: { data?: { items?: ReviewRow[]; cursor?: string | null } } | null = await readFeed(
+      url,
+      { next: { revalidate: 600 } },
+    );
+    rows.push(...(body?.data?.items ?? []));
     const next: string | null | undefined = body?.data?.cursor;
     if (!next) break;
     cursor = next;
   }
-  return items;
+  return rows.slice(0, SITEMAP_MAX_URLS / 2);
 }
 
 function buildAlternates(path: string) {
@@ -1189,64 +1351,40 @@ export default async function sitemap({ id }: { id: number }): Promise<MetadataR
   // alternates AND `images` (when present) for every dynamic shard.
   // Without this, Next.js drops the `images` field and Google Image
   // search misses every company logo in the catalogue.
-  const toEntry = (it: ShardItem) => ({
-    url: it.url,
-    lastModified: it.lastModified,
-    changeFrequency: it.changeFrequency,
-    priority: it.priority,
-    alternates: buildAlternates(it.url.replace(BASE_URL, '')),
-    ...(it.images && it.images.length > 0 ? { images: it.images } : {}),
-  });
+  const toEntry = (it: ShardItem) => {
+    const videos = (it.videos ?? []).flatMap((v) => sitemapVideo(v) ?? []);
+    return {
+      url: it.url,
+      lastModified: it.lastModified,
+      changeFrequency: it.changeFrequency,
+      priority: it.priority,
+      alternates: buildAlternates(it.url.replace(BASE_URL, '')),
+      ...(it.images && it.images.length > 0 ? { images: it.images.map(xmlText) } : {}),
+      ...(videos.length > 0 ? { videos } : {}),
+    };
+  };
 
-  if (resolvedId === CURATED_FILE_ID) {
-    const [curated, jobCities, companyLandings] = await Promise.all([
-      fetchCuratedSitemapItems(),
-      jobLandingItems(['city', 'district', 'state']),
-      fetchCompanyLandingItems(),
-    ]);
-    const landings = await withoutThinLandings(curated.items);
-    // A city with a curated page is listed once, as that page; one whose
-    // curated page credits another page isn't listed at all.
-    return uniqueByUrl([
-      ...landings,
-      ...jobCities.filter((city) => !curated.elsewhere.has(city.url)),
-      ...companyLandings,
-    ]).map(toEntry);
-  }
-
-  // The split files: jobs, companies, and the combination pages (roles, roles
-  // in places, experience, companies by place and by role), each file a fixed
-  // range of keys (lib/sitemap-shards.ts).
+  // The split files, each a fixed range of keys (lib/sitemap-shards.ts): one
+  // file, or 16, 256 or 4,096, as each list's count calls for
   const file = fileOf(resolvedId);
   if (file?.family === 'jobs') return (await fetchJobsShard(file)).map(toEntry);
   if (file?.family === 'companies') return (await fetchCompaniesShard(file)).map(toEntry);
+  // The combination pages: roles, roles in places, experience, companies by
+  // place and by role
   if (file?.family === 'combinations') {
     return uniqueByUrl(await fetchCartesianComboItems(file)).map(toEntry);
   }
-
-  // Popular role×city aggregates from SearchHistory. Returns [] when
-  // the aggregates endpoint isn't yet available — Googlebot still picks
-  // up the empty shard and re-crawls when content arrives.
-  if (resolvedId === POPULAR_FILE_ID) {
-    const items = await withoutThinLandings(await fetchPopularAggregateItems());
-    return items.map(toEntry);
-  }
-
-  // Company-reviews shard — `/companies/{slug}/reviews` for every
-  // company with ≥1 approved review.
-  if (resolvedId === REVIEWS_FILE_ID) {
-    const items = await fetchCompanyReviewsShardItems();
-    return items.map(toEntry);
-  }
-
-  // Vendors shard — public vendor profile pages, and the places vendors cover.
-  if (resolvedId === VENDORS_FILE_ID) {
-    const [profiles, places] = await Promise.all([
-      fetchVendorsShardItems(),
-      fetchVendorPlaceItems(),
-    ]);
-    return uniqueByUrl([...profiles, ...places]).map(toEntry);
-  }
+  // The community feed's posts, with their photos
+  if (file?.family === 'community') return (await fetchCommunityShard(file)).map(toEntry);
+  // The curated pages, the places, and the company place and industry pages
+  if (file?.family === 'curated') return (await fetchCuratedShard(file)).map(toEntry);
+  // The pages people searched. None while there are none: the empty file is
+  // still listed, so crawlers come back when there are some.
+  if (file?.family === 'popular') return (await fetchPopularShard(file)).map(toEntry);
+  // Each listed company's reviews and write-a-review pages
+  if (file?.family === 'reviews') return (await fetchReviewsShard(file)).map(toEntry);
+  // Vendor profile pages, and the places vendors cover
+  if (file?.family === 'vendors') return (await fetchVendorsShard(file)).map(toEntry);
 
   // Help-articles shard — public help articles under /help/{slug}.
   if (resolvedId === HELP_FILE_ID) {
@@ -1260,92 +1398,164 @@ export default async function sitemap({ id }: { id: number }): Promise<MetadataR
     return items.map(toEntry);
   }
 
-  // The community feed's posts, with their photos.
-  if (resolvedId === COMMUNITY_FILE_ID) {
-    const items = await fetchCommunityItems();
-    return items.map(toEntry);
-  }
-
   // Unknown shard id — return empty so the sitemap remains valid.
   return [];
 }
 
+/** A community post as the sitemap feed lists it */
+interface CommunityRow {
+  slug: string;
+  updatedAt: string | null;
+  images: string[];
+  /** Its videos with a picture (4 Dec 2026); none from a backend from before */
+  videos?: ShardVideo[];
+}
+
+/** The community feed's reads: kept with its own tags, which every change clears */
+const communityRead = (): RequestInit => ({
+  headers: serverRenderHeaders(),
+  next: { revalidate: 600, tags: [COMMUNITY_TAG, COMMUNITY_SETTINGS_TAG] },
+});
+
+const communityItem = ({ slug, updatedAt, images, videos }: CommunityRow): ShardItem => ({
+  url: `${BASE_URL}/community/${encodeURIComponent(slug)}`,
+  lastModified: updatedAt ? new Date(updatedAt) : undefined,
+  changeFrequency: 'daily',
+  priority: 0.6,
+  images,
+  ...(videos && videos.length > 0 ? { videos } : {}),
+});
+
 /**
- * The community posts search engines may list (docs/community-feed/PLAN.md
- * D8, 9), a page at a time after the last page's cursor. The file is only
- * listed and served while there are some (lib/sitemap-shards.ts). If the last
- * one has just closed, it keeps its last good copy rather than coming out
- * empty, and a moment later it isn't served any more.
+ * One file of the community posts search engines may list (docs/community-feed/
+ * PLAN.md D8, 9): one file up to 10,000, then 16 or 256 split by post id, as
+ * the jobs' files are (4 Dec 2026), each read a page at a time after the last
+ * page's id. The files are only listed and served while there are posts
+ * (lib/sitemap-shards.ts). If the one file's last post has just closed, it
+ * keeps its last good copy rather than coming out empty, and a moment later
+ * it isn't served any more. From a backend that doesn't split them yet (a
+ * rollout), the one file is read whole as before, and a split file keeps its
+ * last good copy.
  */
-async function fetchCommunityItems(): Promise<ShardItem[]> {
+async function fetchCommunityShard(file: SplitFile): Promise<ShardItem[]> {
   const apiBase =
     process.env.BACKEND_INTERNAL_URL ||
     process.env.NEXT_PUBLIC_API_URL ||
     'http://localhost:5000/api/v1';
-  interface Page {
-    items: Array<{ slug: string; updatedAt: string | null; images: string[] }>;
-    cursor: string | null;
+  const items: ShardItem[] = [];
+  let after: string | null = null;
+  for (;;) {
+    const qs: URLSearchParams = new URLSearchParams({
+      level: String(file.level),
+      bucket: String(file.bucket),
+      limit: String(SITEMAP_FEED_PAGE),
+      ...(after ? { after } : {}),
+    });
+    const body: {
+      data?: {
+        items?: CommunityRow[];
+        bucket?: { level?: number; index?: number };
+        cursor?: string | null;
+      };
+    } | null = await readFeed(
+      `${apiBase}/public/sitemap/community?${qs.toString()}`,
+      communityRead(),
+    );
+    const named = body?.data?.bucket;
+    if (named?.level !== file.level || named?.index !== file.bucket) {
+      if (file.level === 0 && after === null) return wholeCommunityFile(apiBase);
+      throw new SitemapFeedError("the community sitemap feed doesn't split files yet");
+    }
+    items.push(...(body?.data?.items ?? []).map(communityItem));
+    const next: string | null = body?.data?.cursor ?? null;
+    if (!next) break;
+    // A cursor that doesn't move would page forever.
+    if (next === after || items.length >= SITEMAP_MAX_URLS) {
+      throw new SitemapFeedError(`the community sitemap feed's file ${file.level}/${file.bucket}`);
+    }
+    after = next;
   }
+  if (items.length === 0 && file.level === 0) {
+    throw new SitemapFeedError('there are no community posts to list');
+  }
+  return items;
+}
+
+/** The one file from a backend that doesn't split it: every post, a page after another */
+async function wholeCommunityFile(apiBase: string): Promise<ShardItem[]> {
   const items: ShardItem[] = [];
   let after: string | null = null;
   do {
     const query: string = after ? `?after=${encodeURIComponent(after)}` : '';
-    const body: { data?: Page } | null = await readFeed<{ data?: Page }>(
-      `${apiBase}/public/sitemap/community${query}`,
-      {
-        headers: serverRenderHeaders(),
-        next: { revalidate: 600, tags: [COMMUNITY_TAG, COMMUNITY_SETTINGS_TAG] },
-      },
-    );
-    for (const { slug, updatedAt, images } of body?.data?.items ?? []) {
-      items.push({
-        url: `${BASE_URL}/community/${encodeURIComponent(slug)}`,
-        lastModified: updatedAt ? new Date(updatedAt) : undefined,
-        changeFrequency: 'daily',
-        priority: 0.6,
-        images,
-      });
-    }
+    const body: { data?: { items?: CommunityRow[]; cursor?: string | null } } | null =
+      await readFeed(`${apiBase}/public/sitemap/community${query}`, communityRead());
+    items.push(...(body?.data?.items ?? []).map(communityItem));
     after = body?.data?.cursor ?? null;
   } while (after && items.length < SITEMAP_MAX_URLS);
   if (items.length === 0) throw new SitemapFeedError('there are no community posts to list');
   return items;
 }
 
+/** A vendor the directory lists, with its logo for image search (4 Dec 2026) */
+interface VendorRow {
+  slug?: string;
+  updatedAt?: string;
+  logo?: string | null;
+}
+
 /**
- * Vendors shard — public vendor profile pages. Pulled from the public
- * vendor-search endpoint; capped at 50k per the sitemap spec.
+ * A vendors file: the vendor profile pages of the vendors the directory lists
+ * whose ids fall in it, and the vendor place pages whose addresses do, by a
+ * hash of each (4 Dec 2026).
  */
-async function fetchVendorsShardItems(): Promise<ShardItem[]> {
+async function fetchVendorsShard(file: SplitFile): Promise<ShardItem[]> {
+  const [profiles, places] = await Promise.all([
+    sitemapFileRows<VendorRow>('vendors', file, wholeVendorRows),
+    fetchVendorPlaceItems(),
+  ]);
+  return uniqueByUrl([
+    ...profiles.flatMap((r): ShardItem[] =>
+      r.slug
+        ? [
+            {
+              url: `${BASE_URL}/vendors/${r.slug}`,
+              lastModified: r.updatedAt ? new Date(r.updatedAt) : undefined,
+              changeFrequency: 'weekly',
+              priority: 0.5,
+              ...(r.logo ? { images: [r.logo] } : {}),
+            },
+          ]
+        : [],
+    ),
+    ...places.filter(inFile(file)),
+  ]);
+}
+
+/** The directory's search gives 50 vendors a page at most */
+const VENDOR_SEARCH_PAGE = 50;
+
+/**
+ * Every vendor, from a backend without the split feed (a rollout): the one
+ * file, read from the directory's own search. It asked for 100 a page before,
+ * got 50, and stopped there, so it never listed more than 50.
+ */
+async function wholeVendorRows(): Promise<VendorRow[]> {
   const apiBase =
     process.env.BACKEND_INTERNAL_URL ||
     process.env.NEXT_PUBLIC_API_URL ||
     'http://localhost:5000/api/v1';
-  const items: ShardItem[] = [];
-  type VendorRow = { slug?: string; updatedAt?: string };
-  let page = 1;
-  while (items.length < SITEMAP_MAX_URLS) {
+  const rows: VendorRow[] = [];
+  for (let page = 1; rows.length < SITEMAP_MAX_URLS; page += 1) {
     // A page that can't be read keeps the file's last good copy (SitemapFeedError).
     const body = await readFeed<{ data?: { items?: VendorRow[]; vendors?: VendorRow[] } }>(
-      `${apiBase}/vendors?limit=100&page=${page}`,
+      `${apiBase}/vendors?limit=${VENDOR_SEARCH_PAGE}&page=${page}`,
       { next: { revalidate: 600 } },
     );
-    const rows: VendorRow[] = body?.data?.items ?? body?.data?.vendors ?? [];
-    if (rows.length === 0) break;
-    for (const r of rows) {
-      if (!r.slug) continue;
-      items.push({
-        url: `${BASE_URL}/vendors/${r.slug}`,
-        lastModified: r.updatedAt ? new Date(r.updatedAt) : undefined,
-        changeFrequency: 'weekly',
-        priority: 0.5,
-      });
-      if (items.length >= SITEMAP_MAX_URLS) break;
-    }
-    if (rows.length < 100) break;
-    page += 1;
+    const found: VendorRow[] = body?.data?.items ?? body?.data?.vendors ?? [];
+    rows.push(...found);
+    if (found.length < VENDOR_SEARCH_PAGE) break;
   }
-  return items;
+  return rows.slice(0, SITEMAP_MAX_URLS);
 }
 
 /** The vendor directory's place pages with a vendor or more (/vendors/in/{place}). */
@@ -1361,7 +1571,7 @@ async function fetchVendorPlaceItems(): Promise<ShardItem[]> {
   );
   const places: Array<{ name: string; count: number }> = body?.data?.places ?? [];
   return places.flatMap(({ name, count }): ShardItem[] => {
-    const slug = landingSlug(name);
+    const slug = vendorPlaceSlug(name);
     if (!slug || !landingWorthIndexing(count, null)) return [];
     return [{ url: `${BASE_URL}/vendors/in/${slug}`, changeFrequency: 'weekly', priority: 0.5 }];
   });

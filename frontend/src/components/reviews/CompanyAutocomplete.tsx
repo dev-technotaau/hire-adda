@@ -21,6 +21,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Image from 'next/image';
 import { Building2, Loader2, Search, X, BadgeCheck } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { roomStyle, usePopoverPlacement } from '@/hooks/use-popover-placement';
 import { companyReviewService } from '@/services/company-review.service';
 import type { CompanyAutocompleteItem } from '@/types/review';
 
@@ -47,8 +48,14 @@ export default function CompanyAutocomplete({
   const [loading, setLoading] = useState(false);
   const [highlight, setHighlight] = useState(0);
   const wrapRef = useRef<HTMLDivElement>(null);
+  // The input's box: the list opens from it, below or above
+  const fieldBoxRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showList = !value && open && (results.length > 0 || (!loading && !!query.trim()));
+  // max-h-80: up when there's no room below it on the screen (4 Dec 2026;
+  // it always opened down)
+  const list = usePopoverPlacement(fieldBoxRef, showList, 320);
 
   // Close on outside click.
   useEffect(() => {
@@ -160,7 +167,7 @@ export default function CompanyAutocomplete({
   return (
     <div ref={wrapRef} className={cn('relative w-full', className)}>
       {selectedView ?? (
-        <div className="relative">
+        <div ref={fieldBoxRef} className="relative">
           <Search
             className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]"
             aria-hidden="true"
@@ -188,68 +195,76 @@ export default function CompanyAutocomplete({
           {loading && (
             <Loader2 className="absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 animate-spin text-[var(--text-muted)]" />
           )}
-        </div>
-      )}
-
-      {!value && open && (results.length > 0 || (!loading && query.trim())) && (
-        <ul
-          data-lenis-prevent
-          role="listbox"
-          className="absolute z-30 mt-1 max-h-80 w-full overflow-y-auto rounded-md border border-[var(--border)] bg-[var(--bg)] shadow-lg"
-        >
-          {results.length === 0 ? (
-            <li className="px-3 py-2 text-sm text-[var(--text-muted)]">
-              No companies match &ldquo;{query}&rdquo;
-            </li>
-          ) : (
-            results.map((c, i) => (
-              <li
-                key={c.id}
-                role="option"
-                aria-selected={i === highlight}
-                onMouseEnter={() => setHighlight(i)}
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  handleSelect(c);
-                }}
-                className={cn(
-                  'flex cursor-pointer items-center gap-2 px-3 py-2 text-sm',
-                  i === highlight ? 'bg-[var(--bg-secondary)]' : 'bg-[var(--bg)]',
-                )}
-              >
-                {c.logo ? (
-                  <Image
-                    src={c.logo}
-                    alt=""
-                    width={28}
-                    height={28}
-                    className="h-7 w-7 rounded bg-white object-contain"
-                  />
-                ) : (
-                  <div className="flex h-7 w-7 items-center justify-center rounded bg-[var(--bg-tertiary)]">
-                    <Building2 className="h-4 w-4 text-[var(--text-muted)]" aria-hidden="true" />
-                  </div>
-                )}
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1">
-                    <span className="truncate font-medium text-[var(--text)]">{c.companyName}</span>
-                    {c.isVerified && (
-                      <BadgeCheck
-                        className="h-3.5 w-3.5 shrink-0 text-emerald-500"
-                        aria-label="Verified"
-                      />
+          {showList && (
+            <ul
+              data-lenis-prevent
+              role="listbox"
+              className={cn(
+                'scroll-inset absolute z-30 max-h-80 w-full overflow-y-auto rounded-md border border-[var(--border)] bg-[var(--bg)] shadow-lg',
+                list.side === 'top' ? 'bottom-full mb-1' : 'top-full mt-1',
+              )}
+              style={roomStyle(list.room, '20rem')}
+            >
+              {results.length === 0 ? (
+                <li className="px-3 py-2 text-sm text-[var(--text-muted)]">
+                  No companies match &ldquo;{query}&rdquo;
+                </li>
+              ) : (
+                results.map((c, i) => (
+                  <li
+                    key={c.id}
+                    role="option"
+                    aria-selected={i === highlight}
+                    onMouseEnter={() => setHighlight(i)}
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      handleSelect(c);
+                    }}
+                    className={cn(
+                      'flex cursor-pointer items-center gap-2 px-3 py-2 text-sm',
+                      i === highlight ? 'bg-[var(--bg-secondary)]' : 'bg-[var(--bg)]',
                     )}
-                  </div>
-                  {(c.industry || c.city) && (
-                    <div className="truncate text-xs text-[var(--text-muted)]">
-                      {[c.industry, c.city].filter(Boolean).join(' · ')}
+                  >
+                    {c.logo ? (
+                      <Image
+                        src={c.logo}
+                        alt=""
+                        width={28}
+                        height={28}
+                        className="h-7 w-7 rounded bg-white object-contain"
+                      />
+                    ) : (
+                      <div className="flex h-7 w-7 items-center justify-center rounded bg-[var(--bg-tertiary)]">
+                        <Building2
+                          className="h-4 w-4 text-[var(--text-muted)]"
+                          aria-hidden="true"
+                        />
+                      </div>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1">
+                        <span className="truncate font-medium text-[var(--text)]">
+                          {c.companyName}
+                        </span>
+                        {c.isVerified && (
+                          <BadgeCheck
+                            className="h-3.5 w-3.5 shrink-0 text-emerald-500"
+                            aria-label="Verified"
+                          />
+                        )}
+                      </div>
+                      {(c.industry || c.city) && (
+                        <div className="truncate text-xs text-[var(--text-muted)]">
+                          {[c.industry, c.city].filter(Boolean).join(' · ')}
+                        </div>
+                      )}
                     </div>
-                  )}
-                </div>
-              </li>
-            ))
+                  </li>
+                ))
+              )}
+            </ul>
           )}
-        </ul>
+        </div>
       )}
 
       {error && <p className="mt-1 text-xs text-red-600">{error}</p>}

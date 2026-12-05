@@ -50,7 +50,7 @@ export const COMMUNITY_SORTS: readonly CommunitySort[] = SORTS;
 
 export const settingsSchema = z.object({
   page: z.object({
-    /** Off until it's switched on (D17): the page, its menu item, footer link, sitemaps and feeds */
+    /** Off until it's switched on (D17): the page, its menu item, sitemaps and feeds */
     on: z.boolean(),
     offMessage: words(300, 1),
     heading: words(90, 1),

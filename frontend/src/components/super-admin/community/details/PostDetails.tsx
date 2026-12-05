@@ -24,7 +24,8 @@ import { cn } from '@/lib/utils';
 import { communityAdmin } from '@/services/community-admin.service';
 import type { ApiError } from '@/types/api';
 import type { Person, StaffPost } from '@/types/community-admin';
-import BackToList from '../BackToList';
+import { useNavParent } from '@/components/layout/nav-parent';
+import BackToList, { LISTS } from '../BackToList';
 import { COMMUNITY_KEYS } from '../keys';
 import { countsOf } from '../lists/Counts';
 import { RowActions, RowNote, StatusBadges } from '../lists/RowParts';
@@ -281,6 +282,8 @@ export default function PostDetails({ id }: { id: string }) {
   const actions = usePostActions({ setup, publishers: editor.data?.publishers ?? [] });
   const [discarding, setDiscarding] = useState(false);
   const [removing, setRemoving] = useState(false);
+  // In the sidebar, under the list it's in
+  useNavParent(post ? LISTS[post.status].href : null);
 
   const gone = (error as unknown as ApiError | null)?.code === 'COMMUNITY_POST_NOT_FOUND';
   if (gone || (error && !post)) {
@@ -318,7 +321,7 @@ export default function PostDetails({ id }: { id: string }) {
       <div className="space-y-5" role="status">
         <span className="sr-only">Opening the post</span>
         <Skeleton variant="rect" height={96} />
-        <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_26rem]">
+        <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,46rem)_minmax(26rem,1fr)]">
           <Skeleton variant="rect" height={480} />
           <Skeleton variant="rect" height={320} />
         </div>
@@ -440,7 +443,11 @@ export default function PostDetails({ id }: { id: string }) {
         </Notice>
       )}
 
-      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_26rem]">
+      {/* The card's column is as wide as the card (the feed's own width), and
+          the rail takes the rest of the row (4 Dec 2026). The card's column
+          used to take the rest, so a wide screen left a gap between the card
+          and the rail. The rail stops at 48rem on the widest screens */}
+      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,46rem)_minmax(26rem,1fr)]">
         <section className="min-w-0 space-y-3">
           <h2 className="text-base font-semibold text-[var(--text)]">
             {isLive ? 'How visitors see it' : 'How it looks'}
@@ -457,7 +464,7 @@ export default function PostDetails({ id }: { id: string }) {
           </div>
         </section>
 
-        <div className="min-w-0 space-y-5">
+        <div className="min-w-0 space-y-5 xl:max-w-[48rem]">
           <Section title="Counts">
             <Counts post={post} />
           </Section>

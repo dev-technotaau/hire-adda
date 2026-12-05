@@ -8,6 +8,7 @@ import type { PublicJobCardData } from '@/components/job-search/PublicJobCard';
 import type { ExternalJobInfo, HiringTeamMember } from '@/types/job';
 import type { NamedCompany, PlaceSearchSummary, SearchCorrection } from '@/types/search';
 import type { BenefitItem } from '@/lib/benefits-catalog';
+import type { JobPageLandings } from '@/lib/job-landings';
 
 interface BackendEnvelope<T> {
   status?: string;
@@ -153,6 +154,12 @@ export interface PublicJobDetailResult {
     }>;
   };
   related: PublicJobCardData[];
+  /**
+   * The landing pages the job is on (5 Dec 2026; absent from older APIs): its
+   * places', its title's roles there and across India, its company's job
+   * pages. Only pages that list jobs and index themselves.
+   */
+  landings?: JobPageLandings;
 }
 
 /** One choice of an Industry filter: `value` is what is searched for, `count` how many hold it. */

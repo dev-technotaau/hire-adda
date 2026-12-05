@@ -14,6 +14,7 @@
 import { unstable_rethrow } from 'next/navigation';
 import { fetchFailure, fetchOnceMore } from '@/lib/fetch-once-more';
 import { serverRenderHeaders } from '@/lib/server-api';
+import { withLongTail } from '@/lib/long-tail';
 import {
   curatedSlugFromMatch,
   defaultHeroFromSlug,
@@ -76,7 +77,14 @@ export interface PageFacts {
 export async function fetchRelatedLandings(
   path: string,
   facts: PageFacts,
-): Promise<{ listed: boolean | null; landings: JobLanding[] }> {
+): Promise<{
+  listed: boolean | null;
+  landings: JobLanding[];
+  /** The places above the page's place, the closest first; with a role, that role there too (5 Dec 2026) */
+  parents: JobLanding[];
+  /** The places inside a district's or a state's page; with a role, that role there (5 Dec 2026) */
+  children: JobLanding[];
+}> {
   const qs = new URLSearchParams({ path });
   for (const [key, value] of Object.entries(facts)) {
     if (value !== null && value !== undefined && value !== '') qs.set(key, String(value));
@@ -86,14 +94,17 @@ export async function fetchRelatedLandings(
       headers: serverRenderHeaders(),
       next: { revalidate: 600 },
     });
-    if (!res.ok) return { listed: null, landings: [] };
+    if (!res.ok) return { listed: null, landings: [], parents: [], children: [] };
     const data = (await res.json())?.data;
+    const list = (value: unknown) => (Array.isArray(value) ? (value as JobLanding[]) : []);
     return {
       listed: typeof data?.listed === 'boolean' ? data.listed : null,
-      landings: Array.isArray(data?.landings) ? (data.landings as JobLanding[]) : [],
+      landings: list(data?.landings),
+      parents: list(data?.parents),
+      children: list(data?.children),
     };
   } catch {
-    return { listed: null, landings: [] };
+    return { listed: null, landings: [], parents: [], children: [] };
   }
 }
 
@@ -262,15 +273,21 @@ const LEVEL_NAMES: Record<PlaceLevel, string> = {
   state: 'states',
 };
 
-function makeGroup(perGroup: number) {
+/**
+ * A group of landings, biggest first and a few smaller ones after them
+ * (withLongTail, picked by the page's address), so each page links a
+ * different few of the smaller pages (5 Dec 2026).
+ */
+function makeGroup(perGroup: number, seed = '') {
   return (heading: string, items: JobLanding[]): RelatedGroup | null =>
     items.length === 0
       ? null
       : {
           heading,
-          links: items
-            .slice(0, perGroup)
-            .map((l) => ({ href: l.path, label: landingLabel(l.path, l) })),
+          links: withLongTail(items, perGroup, seed).map((l) => ({
+            href: l.path,
+            label: landingLabel(l.path, l),
+          })),
         };
 }
 
@@ -285,13 +302,15 @@ export function relatedLandings(
   landings: JobLanding[],
   self: string,
   perGroup = 12,
+  /** The places above and inside the page's place (5 Dec 2026, fetchRelatedLandings) */
+  around: { parents?: JobLanding[]; children?: JobLanding[] } = {},
 ): RelatedGroup[] {
   const role = roleOfPage(match);
   const city = placeOfPage(match);
   const years = yearsOfPage(match);
   const level: PlaceLevel = landings.find((l) => l.city === city)?.place ?? 'city';
   const others = landings.filter((l) => l.path !== self);
-  const group = makeGroup(perGroup);
+  const group = makeGroup(perGroup, self);
   const roleName = role ? roleLabel(role) : '';
   const cityName = city ? placeName(city) : '';
   const isPlacePage = (l: JobLanding) =>
@@ -388,7 +407,116 @@ export function relatedLandings(
       ),
     );
   }
+  // The place hierarchy (5 Dec 2026): a city's district and state, a state's
+  // districts and cities (with a role, that role there). Pages linked only
+  // places of their own level until then.
+  if (city) {
+    groups.push(
+      group(
+        'Wider areas',
+        (around.parents ?? []).filter((l) => l.path !== self),
+      ),
+      group(
+        `Places in ${cityName}`,
+        (around.children ?? []).filter((l) => l.path !== self),
+      ),
+    );
+  }
   return groups.filter((g): g is RelatedGroup => g !== null);
+}
+
+/**
+ * A landing page's breadcrumbs between Jobs and the page (5 Dec 2026): the
+ * places above its place, the widest first (Jobs in Maharashtra › Jobs in
+ * Pune District), then its place's own page when it's about more than the
+ * place (a role in Pune: Jobs in Pune). Only pages in the catalogue.
+ */
+export function landingTrail(
+  match: JobSearchSlugMatch,
+  landings: JobLanding[],
+  parents: JobLanding[],
+  self: string,
+): Array<{ name: string; href: string }> {
+  const city = placeOfPage(match);
+  if (!city) return [];
+  const isPlacePage = (l: JobLanding) =>
+    l.kind === 'city' || l.kind === 'district' || l.kind === 'state';
+  const places = parents.filter(isPlacePage).reverse();
+  const own = landings.find((l) => isPlacePage(l) && l.city === city && l.path !== self);
+  return [...places, ...(own ? [own] : [])]
+    .filter((l, i, all) => l.path !== self && all.findIndex((o) => o.path === l.path) === i)
+    .map((l) => ({ name: landingLabel(l.path, l), href: l.path }));
+}
+
+/** The landing pages a job is on, as its API answer has them (backend jobPageLandings) */
+export interface JobPageLandings {
+  /** The page of the place its own location names, the closest listed */
+  home?: JobLanding | null;
+  places?: JobLanding[];
+  roles?: JobLanding[];
+  company?: JobLanding[];
+  /** The curated pages that list it ("IT Jobs", "Work From Home Jobs"), with their names */
+  curated?: Array<{ path: string; label: string }>;
+  /** Those pages' role in its places ("IT Jobs in Pune") */
+  curatedPlaces?: JobLanding[];
+  /** The pages its facts name: its functional area's, its department's, its role's */
+  factPages?: { functionalArea?: string; department?: string; role?: string };
+}
+
+/** A job page's links to the landing pages it's on (5 Dec 2026), labelled */
+export interface JobPageLinks {
+  /** The trail between Jobs and the job: its place's page, then its role's page there */
+  trail: Array<{ name: string; href: string }>;
+  /** Its location line's link: its main place's page */
+  placeHref: string | null;
+  /** The groups below its similar jobs */
+  groups: RelatedGroup[];
+  /** Its facts' links: its functional area, department and role words (5 Dec 2026) */
+  factHrefs: { functionalArea?: string; department?: string; role?: string };
+}
+
+/**
+ * A job page's breadcrumbs and links from the landing pages it's on
+ * (backend jobPageLandings): Jobs › Jobs in Pune › Sales Manager Jobs in
+ * Pune › the job, and its role's, place's and company's pages to browse.
+ * Job pages linked no landing page until 5 Dec 2026.
+ */
+export function jobPageLinks(
+  landings: JobPageLandings | null | undefined,
+  companyName?: string | null,
+): JobPageLinks {
+  const places = landings?.places ?? [];
+  const roles = landings?.roles ?? [];
+  const company = landings?.company ?? [];
+  const link = (l: JobLanding) => ({ name: landingLabel(l.path, l), href: l.path });
+  // The page of the place its own location names (not one of its other cities)
+  const place = landings?.home ?? null;
+  // Its role in its place, else across India
+  const role =
+    (place && roles.find((l) => l.kind === 'role-city' && l.city === place.city)) ??
+    roles.find((l) => l.kind === 'role') ??
+    null;
+  const group = makeGroup(8);
+  // Its categories, departments, job types and the like, then those in its places
+  const categories = [
+    ...(landings?.curated ?? []).map(({ path, label }) => ({ href: path, label })),
+    ...(landings?.curatedPlaces ?? []).map((l) => ({
+      href: l.path,
+      label: landingLabel(l.path, l),
+    })),
+  ].slice(0, 8);
+  const groups = [
+    group('Jobs like this', roles),
+    categories.length > 0 ? { heading: 'Job categories', links: categories } : null,
+    group('Jobs in this area', places),
+    companyName ? group(`More jobs at ${companyName}`, company) : group('More jobs here', company),
+  ].filter((g): g is RelatedGroup => g !== null);
+  return {
+    trail: [...(place ? [link(place)] : []), ...(role ? [link(role)] : [])],
+    placeHref: place?.path ?? null,
+    groups,
+    factHrefs: landings?.factPages ?? {},
+  };
 }
 
 /** A company's other job pages (by place and by role), and the places it hires in. */

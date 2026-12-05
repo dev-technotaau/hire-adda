@@ -9,7 +9,7 @@ import PublicLayout from '@/components/layout/PublicLayout';
 import JsonLd from '@/components/seo/JsonLd';
 import { communityFaqs } from '@/lib/community/faqs';
 import { LOOK_COOKIE, readFeed, readLook, requestKey } from '@/lib/community/feed-state';
-import { feedJsonLd, feedMetadata, offMetadata, pageLinks } from '@/lib/community/seo';
+import { feedJsonLd, feedMetadata, feedPageUrl, offMetadata, pageLinks } from '@/lib/community/seo';
 import { fetchCommunitySettings, fetchFeed, fetchSummary } from '@/lib/community/server';
 import { fetchPublicCounts } from '@/lib/public-counts';
 
@@ -67,7 +67,7 @@ export default async function CommunityPage({ searchParams }: { searchParams: Se
   const faqs = communityFaqs(page);
   return (
     <PublicLayout>
-      <JsonLd id="jsonld-community" data={feedJsonLd(page, feed, faqs)} />
+      <JsonLd id="jsonld-community" data={feedJsonLd(page, feed, faqs, feedPageUrl(state, feed))} />
       <PaginationLinks {...pageLinks(state, feed)} />
       <FeedFileLinks />
       <FeedOpen

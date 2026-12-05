@@ -188,6 +188,22 @@ export const requestOf = (state: FeedState, size: number): Partial<FeedQuery> =>
 export const requestKey = (state: FeedState, size: number): string =>
   feedParams(requestOf(state, size)).toString();
 
+/**
+ * A page of the feed as it's shown, at its own address (5 Dec 2026): its
+ * search, filters and order, and the page number from page 2. Never its
+ * `asOf`: a link is to the page as it is when opened.
+ */
+export function feedPageHref(state: FeedState, page: number): string {
+  const params = feedParams({
+    ...filtersOf(state),
+    q: state.q.trim(),
+    sort: state.sort || undefined,
+  });
+  if (page > 1) params.set('page', String(page));
+  const query = params.toString();
+  return query ? `/community?${query}` : '/community';
+}
+
 /** An address on the feed for some filters: links, quick picks and hashtags */
 export function feedHref(filters: Partial<FeedFilters>): string {
   const params = feedParams(filters).toString();

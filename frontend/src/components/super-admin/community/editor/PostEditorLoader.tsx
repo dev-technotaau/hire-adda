@@ -14,6 +14,8 @@ import { blankContent } from '@/lib/community/post-content';
 import type { CommunityPostType } from '@/lib/community/types';
 import { communityAdmin } from '@/services/community-admin.service';
 import type { ApiError } from '@/types/api';
+import { useNavParent } from '@/components/layout/nav-parent';
+import { LISTS } from '../BackToList';
 import { COMMUNITY_KEYS } from '../keys';
 import PostEditor from './PostEditor';
 import { startFrom } from './use-post-editor';
@@ -59,6 +61,10 @@ export default function PostEditorLoader({
   useEffect(() => {
     if (moved) router.replace(ROUTES.SUPER_ADMIN.COMMUNITY.EDIT(id));
   }, [moved, id, router]);
+
+  // Its edit page is under the list it's in in the sidebar (Create Post's
+  // own address has an item)
+  useNavParent(startAs === undefined && post.data ? LISTS[post.data.status].href : null);
 
   const error = editor.error ?? post.error;
   if (error && (!editor.data || post.data === undefined)) {

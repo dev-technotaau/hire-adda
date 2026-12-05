@@ -35,6 +35,7 @@ import { showToast } from '@/components/ui/Toast';
 import { errorMessage } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { useClickOutside } from '@/hooks/use-click-outside';
+import { roomStyle, usePopoverPlacement } from '@/hooks/use-popover-placement';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
 import FlowIdPicker from '@/components/super-admin/whatsapp/FlowIdPicker';
 import FormattedTextarea from '@/components/super-admin/whatsapp/FormattedTextarea';
@@ -742,6 +743,10 @@ export default function TemplateBuilder({ onClose, template, cloneFrom }: Templa
   const [buttonMenuOpen, setButtonMenuOpen] = useState(false);
   const buttonMenuRef = useRef<HTMLDivElement>(null);
   useClickOutside(buttonMenuRef, () => setButtonMenuOpen(false), buttonMenuOpen);
+  // Six kinds, two lines each. Up when there's no room below in the form's
+  // scrolling column: Buttons is its last part (4 Dec 2026; it always opened
+  // down, into the column's edge)
+  const buttonMenu = usePopoverPlacement(buttonMenuRef, buttonMenuOpen, 380);
 
   // ── Authentication-only options ──
   const [addSecurityNote, setAddSecurityNote] = useState(seed.addSecurityNote);
@@ -2685,7 +2690,18 @@ export default function TemplateBuilder({ onClose, template, cloneFrom }: Templa
                           Add button
                         </Button>
                         {buttonMenuOpen && (
-                          <div className="absolute right-0 z-20 mt-1 w-56 overflow-hidden rounded-lg border border-[var(--border)] bg-white py-1 shadow-lg">
+                          <div
+                            data-lenis-prevent={buttonMenu.room !== undefined || undefined}
+                            className={cn(
+                              'absolute right-0 z-20 w-56 rounded-lg border border-[var(--border)] bg-white py-1 shadow-lg',
+                              buttonMenu.side === 'top' ? 'bottom-full mb-1' : 'top-full mt-1',
+                              // Scrolls only when there's too little room for all of it
+                              buttonMenu.room !== undefined
+                                ? 'scroll-inset overflow-y-auto overscroll-contain'
+                                : 'overflow-hidden',
+                            )}
+                            style={roomStyle(buttonMenu.room)}
+                          >
                             {(Object.keys(BUTTON_KIND_META) as ButtonKind[]).map((kind) => (
                               <button
                                 key={kind}

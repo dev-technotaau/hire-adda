@@ -15785,7 +15785,7 @@ the platform, even if a recruiter named in a post is also registered. Nothing a 
 saved against an account.
 
 **It starts switched off.** The team can prepare posts first. When you're ready, switch the page on in
-**Community → Settings**. Its menu item, footer link, sitemap entries and feeds go live at the same
+**Community → Settings**. Its menu item, sitemap entries and feeds go live at the same
 moment. Showing recruiters' contact details was approved on 1 December 2026.
 
 #### What visitors can do

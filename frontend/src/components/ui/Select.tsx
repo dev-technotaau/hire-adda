@@ -85,7 +85,9 @@ function Select({
   const searchInputRef = useRef<HTMLInputElement>(null);
   const { fieldId: selectId, fieldName } = useFieldId(id, label);
   // Search bar (~48px if searchable) + list (max-h-60 = 240px) + borders
-  const dropdownPlacement = usePopoverPlacement(containerRef, isOpen, searchable ? 320 : 280);
+  const dropdownPlacement = usePopoverPlacement(containerRef, isOpen, searchable ? 320 : 280, {
+    fixed: true,
+  }).side;
 
   // Dropdown is portalled to <body> so it isn't clipped by ancestor
   // `overflow-hidden` containers (e.g. the help-page hero with its
@@ -305,7 +307,7 @@ function Select({
                   : { position: 'fixed', top: -9999, left: -9999 }
               }
               data-lenis-prevent
-              className="animate-slide-down z-[60] rounded-lg border border-[var(--border)] bg-white shadow-lg"
+              className="scroll-inset animate-slide-down z-[60] rounded-lg border border-[var(--border)] bg-white shadow-lg"
             >
               {searchable && (
                 <div className="border-b border-[var(--border)] p-2">
@@ -322,7 +324,10 @@ function Select({
                   </div>
                 </div>
               )}
-              <div data-lenis-prevent className="max-h-60 overflow-y-auto overscroll-contain p-1">
+              <div
+                data-lenis-prevent
+                className="scroll-inset max-h-60 overflow-y-auto overscroll-contain p-1"
+              >
                 {filteredOptions.length === 0 ? (
                   <div className="px-3 py-6 text-center text-sm text-[var(--text-muted)]">
                     No options found

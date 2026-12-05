@@ -10,8 +10,8 @@
  *   - Stat-card modal
  *   - Pagination + helpful voting + share
  */
-import { useEffect, useMemo, useState } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useEffect, useState } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { ArrowRight, PenLine } from 'lucide-react';
@@ -25,7 +25,9 @@ import { useRememberAddress } from '@/hooks/use-url-state';
 import EmptyState from '@/components/ui/EmptyState';
 import Skeleton from '@/components/ui/Skeleton';
 import { companyReviewService } from '@/services/company-review.service';
-import type { ReviewChip, ReviewFacets, ReviewSort, ReviewStatsResponse } from '@/types/review';
+import { logoAlt } from '@/lib/image-alt';
+import type { Review, ReviewFacets, ReviewListResponse, ReviewStatsResponse } from '@/types/review';
+import { reviewListQuery, type ReviewListQuery } from '@/lib/review-address';
 import { Star } from 'lucide-react';
 
 interface Props {
@@ -34,37 +36,13 @@ interface Props {
   companyLogo: string | null;
   initialStats: ReviewStatsResponse | null;
   appOrigin: string;
-}
-
-const PAGE_SIZE = 10;
-
-function parseChip(s: string | null): ReviewChip | undefined {
-  if (!s) return undefined;
-  const allowed: ReviewChip[] = [
-    'highly_rated',
-    'critically_rated',
-    'latest',
-    'detailed',
-    'work_life_balance',
-    'salary',
-    'promotions',
-    'job_security',
-    'skill_development',
-    'work_satisfaction',
-    'company_culture',
-  ];
-  return allowed.includes(s as ReviewChip) ? (s as ReviewChip) : undefined;
-}
-
-function parseSort(s: string | null): ReviewSort {
-  const allowed: ReviewSort[] = [
-    'latest',
-    'helpful',
-    'highest_rated',
-    'lowest_rated',
-    'most_detailed',
-  ];
-  return s && allowed.includes(s as ReviewSort) ? (s as ReviewSort) : 'latest';
+  /**
+   * The reviews as the server fetched them for this address (5 Dec 2026):
+   * in the page's HTML from the start, where search engines read them (the
+   * browser's own fetch goes through /api/, which robots.txt keeps them out
+   * of). Refreshed once in the background, as it was fetched before.
+   */
+  initialList?: { query: ReviewListQuery; result: ReviewListResponse<Review> };
 }
 
 export default function ReviewsClient({
@@ -73,17 +51,16 @@ export default function ReviewsClient({
   companyLogo,
   initialStats,
   appOrigin,
+  initialList,
 }: Props) {
   const router = useRouter();
+  const pathname = usePathname();
   const searchParams = useSearchParams();
   // Remember the chip, sort and page for the review form's "Back to reviews"
   useRememberAddress();
 
-  const chip = parseChip(searchParams?.get('chip'));
-  const sort = parseSort(searchParams?.get('sort'));
-  const page = Math.max(1, Number(searchParams?.get('page') ?? 1));
-  const pageSize = Math.max(1, Number(searchParams?.get('limit') ?? PAGE_SIZE) || PAGE_SIZE);
-  const designation = searchParams?.get('designation') ?? undefined;
+  // Read as the server reads it (lib/review-address.ts), so its first view is this one
+  const { chip, sort, page, pageSize, designation } = reviewListQuery(searchParams);
   const focusId = searchParams?.get('focus') ?? undefined;
   const isNew = searchParams?.get('new') === '1';
 
@@ -119,6 +96,18 @@ export default function ReviewsClient({
     staleTime: 5 * 60 * 1000,
   });
 
+  // The server's fetch of this very view, while no sidebar filter is on
+  const serverView =
+    initialList &&
+    Object.values(sidebarFilters).every((v) => !v) &&
+    initialList.query.page === page &&
+    initialList.query.pageSize === pageSize &&
+    initialList.query.sort === sort &&
+    initialList.query.chip === chip &&
+    initialList.query.designation === designation
+      ? initialList.result
+      : undefined;
+
   // Reviews list
   const { data: list, isLoading } = useQuery({
     queryKey: ['reviews', 'list', slug, page, pageSize, sort, chip, designation, sidebarFilters],
@@ -139,6 +128,10 @@ export default function ReviewsClient({
               ? false
               : undefined,
       }),
+    // In the HTML from the start (search engines read it), then refreshed once
+    // in the background as before: `initialDataUpdatedAt: 0` makes it stale
+    initialData: serverView,
+    ...(serverView ? { initialDataUpdatedAt: 0 } : {}),
   });
 
   // Scroll to focused review on mount.
@@ -155,6 +148,18 @@ export default function ReviewsClient({
   const totalPages = list?.pagination.totalPages ?? 0;
 
   const reviewsHref = `/companies/${encodeURIComponent(slug)}/reviews`;
+
+  /** A page of the reviews at its own address: this view's chip, order and size kept */
+  function pageHref(next: number): string {
+    const params = new URLSearchParams(searchParams?.toString() ?? '');
+    if (next > 1) params.set('page', String(next));
+    else params.delete('page');
+    // Where the review it opened at was is the page it came from, not the next one
+    params.delete('focus');
+    params.delete('new');
+    const qs = params.toString();
+    return `${pathname ?? reviewsHref}${qs ? `?${qs}` : ''}`;
+  }
 
   async function handleVote(reviewId: string, helpful: boolean) {
     await companyReviewService.vote(reviewId, helpful);
@@ -175,7 +180,7 @@ export default function ReviewsClient({
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={companyLogo}
-              alt=""
+              alt={logoAlt(companyName)}
               className="h-12 w-12 rounded-lg bg-white object-contain"
             />
           )}
@@ -290,6 +295,7 @@ export default function ReviewsClient({
               onPageChange={(p) => setUrlState({ page: String(p) })}
               totalItems={total}
               pageSize={pageSize}
+              hrefFor={pageHref}
               onPageSizeChange={(s) => setUrlState({ limit: String(s), page: '1' })}
             />
           )}

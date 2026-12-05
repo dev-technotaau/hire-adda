@@ -7,18 +7,22 @@
  * Distinct from `SavedSearch` (which is an explicit, user-named save):
  *   - SearchHistory auto-records every search the user runs.
  *   - SearchHistory dedupes by `filtersHash` so re-running the same
- *     filter set increments `hits` and bumps `updatedAt` instead of
- *     creating a new row.
+ *     search (its filters, words and place: `searchIdentity`) increments
+ *     `hits` and bumps `updatedAt` instead of creating a new row.
  *   - SearchHistory supports guest sessions (sessionId → cookie).
+ *   - Each row keeps the page its search shows (`pagePath`, `pageHash`),
+ *     which the popular searches sitemap lists (4 Dec 2026).
  *
  * On login, `migrateGuestHistory(sessionId, userId)` merges the guest
- * rows into the user's history (dedup by filtersHash).
+ * rows into the user's history (dedup by the search each holds).
  */
 import crypto from 'node:crypto';
 import { prisma } from '../config/prisma';
-import type { SearchHistoryType } from '@prisma/client';
+import { Prisma, type SearchHistoryType } from '@prisma/client';
 import logger from '../config/logger';
 import { isFeatureEnabled } from '../config/feature-flags';
+import { buildCompanySearchUrl, buildJobSearchUrl, kebabize } from '../lib/slugs';
+import { keyHash } from '../utils/sitemap-buckets';
 import { searchService } from './search.service';
 
 // Cap entries per (user/session) — anything older gets pruned by a
@@ -51,6 +55,87 @@ function canonicalJsonString(value: unknown): string {
 
 export function computeFiltersHash(filters: unknown): string {
   return crypto.createHash('sha256').update(canonicalJsonString(filters)).digest('hex');
+}
+
+// ─── A search: what makes it one, and the page it shows (4 Dec 2026) ───
+
+/** What a search is made of, as recorded */
+interface SearchFields {
+  searchType: SearchHistoryType;
+  filters: unknown;
+  query?: string | null;
+  location?: string | null;
+}
+
+const asRecord = (value: unknown): Record<string, unknown> =>
+  value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+
+/**
+ * What makes two searches the same one, which `filtersHash` hashes: the
+ * filters, with the words and the place searched as `q` and `location`, the
+ * way the listing pages' filters already hold them (so their searches hash as
+ * before). The homepage search box sends those two apart from its filters,
+ * so until 4 Dec 2026 its searches were told apart by experience alone: a
+ * second one replaced the first in the person's history, and the popular
+ * searches counted them all as one.
+ */
+export function searchIdentity(
+  search: Pick<SearchFields, 'filters' | 'query' | 'location'>
+): Record<string, unknown> {
+  return {
+    ...asRecord(search.filters),
+    ...(search.query ? { q: search.query } : {}),
+    ...(search.location ? { location: search.location } : {}),
+  };
+}
+
+/** Text an address can be made from: something left once it's made an address part */
+const addressText = (value: unknown): string | undefined =>
+  typeof value === 'string' && kebabize(value) ? value.trim() : undefined;
+
+/** Whole years of experience: a number (the homepage's) or its text (the listing pages') */
+function wholeYears(value: unknown): number | undefined {
+  const years =
+    typeof value === 'number' ? value : typeof value === 'string' && value.trim() ? +value : NaN;
+  return Number.isInteger(years) && years >= 0 ? years : undefined;
+}
+
+/**
+ * The page a search shows, by its landing page's address (lib/slugs): /jobs or
+ * /companies when it has none, and '' for any other kind of search. Searches
+ * that differ only in what the address leaves out (salary, sort, a typed
+ * word's capitals) show the same page.
+ */
+export function searchPagePath(search: SearchFields): string {
+  const f = asRecord(search.filters);
+  const place = addressText(search.location) ?? addressText(f.location);
+  if (search.searchType === 'COMPANY') {
+    return buildCompanySearchUrl({
+      category: addressText(f.category),
+      industry: addressText(f.industry),
+      city: place,
+      collection: addressText(f.collection),
+    });
+  }
+  if (search.searchType !== 'JOB') return '';
+  return buildJobSearchUrl({
+    role: addressText(search.query),
+    city: place,
+    category: addressText(f.category) ?? addressText(f.roleCategory),
+    department: addressText(f.department),
+    qualification: addressText(f.qualification),
+    collection: addressText(f.collection),
+    experienceYears: wholeYears(f.experienceMin),
+    curatedPreset: addressText(f.preset),
+  });
+}
+
+/** A search's page and the hash its sitemap file is chosen by (utils/sitemap-buckets) */
+function searchPage(search: SearchFields): { pagePath: string; pageHash: string } {
+  const pagePath = searchPagePath(search);
+  return { pagePath, pageHash: keyHash(pagePath) };
 }
 
 // ─── Public API ────────────────────────────────────────────────────────
@@ -93,18 +178,19 @@ async function countKeywordMatches(input: RecordSearchInput): Promise<number | n
 
 /**
  * Record a search. Idempotent on (owner, type, filtersHash) — increments
- * `hits` + bumps `lastSeenAt`/`updatedAt` if the same filter set was
- * recorded before. Also enforces the per-owner cap by pruning the
- * oldest rows over MAX_ENTRIES_PER_OWNER.
+ * `hits` + bumps `lastSeenAt`/`updatedAt` if the same search (its filters,
+ * words and place) was recorded before. Also enforces the per-owner cap by
+ * pruning the oldest rows over MAX_ENTRIES_PER_OWNER.
  */
 export async function recordSearch(input: RecordSearchInput) {
   if (!input.userId && !input.sessionId) {
     // Without an owner, there's no chip to display anyway. Skip.
     return null;
   }
-  const filtersHash = computeFiltersHash(input.filters);
+  const filtersHash = computeFiltersHash(searchIdentity(input));
   const now = new Date();
   const matchCount = await countKeywordMatches(input);
+  await adoptEarlierRow(input, filtersHash);
 
   // Deterministic upsert on the matching unique constraint.
   const baseData = {
@@ -115,6 +201,7 @@ export async function recordSearch(input: RecordSearchInput) {
     location: input.location ?? null,
     resultsCount: input.resultsCount ?? 0,
     matchCount,
+    ...searchPage(input),
     lastSeenAt: now,
   };
 
@@ -157,6 +244,40 @@ export async function recordSearch(input: RecordSearchInput) {
   );
 
   return row;
+}
+
+/**
+ * A search the homepage recorded before 4 Dec 2026 is under the hash of its
+ * filters alone (searchIdentity). When this owner's row under that hash holds
+ * this same search, it takes the search's own hash, so running the search
+ * again updates it rather than adding a second row of it. A row holding
+ * another search (the homepage's last one before it) stays as it is.
+ */
+async function adoptEarlierRow(input: RecordSearchInput, filtersHash: string): Promise<void> {
+  const earlierHash = computeFiltersHash(input.filters);
+  if (earlierHash === filtersHash) return;
+  const owner = input.userId ? { userId: input.userId } : { sessionId: input.sessionId };
+  const search = { ...owner, searchType: input.searchType };
+  try {
+    const [current, earlier] = await Promise.all([
+      prisma.searchHistory.findFirst({ where: { ...search, filtersHash }, select: { id: true } }),
+      prisma.searchHistory.findFirst({
+        where: {
+          ...search,
+          filtersHash: earlierHash,
+          query: input.query ?? null,
+          location: input.location ?? null,
+        },
+        select: { id: true },
+      }),
+    ]);
+    if (current || !earlier) return;
+    await prisma.searchHistory.update({ where: { id: earlier.id }, data: { filtersHash } });
+  } catch (err) {
+    // A request recording the same search took the hash first: the upsert
+    // updates that row, and this one stays as it was
+    logger.debug('search-history: earlier row not adopted', err);
+  }
 }
 
 async function pruneOverCap(owner: { userId?: string; sessionId?: string }) {
@@ -302,11 +423,12 @@ export async function deleteEntry(input: DeleteHistoryInput) {
 }
 
 /**
- * On login, merge guest history into the authenticated user's
- * history. Dedupes by (userId, type, filtersHash) — if the user
- * already has a row with the same filtersHash, we keep theirs and
- * delete the guest one (preserving their existing lastSeenAt and
- * hits counter).
+ * On login, merge guest history into the authenticated user's history. A
+ * search they both have keeps the user's row, with the guest's hits added and
+ * the later lastSeenAt, and the guest's copy is deleted; the rest move to the
+ * user. The same search is the same type with the same hash, or with the same
+ * search under another hash (searchIdentity: one side recorded it before
+ * 4 Dec 2026).
  */
 export async function migrateGuestHistory(sessionId: string, userId: string) {
   const guestRows = await prisma.searchHistory.findMany({
@@ -314,26 +436,46 @@ export async function migrateGuestHistory(sessionId: string, userId: string) {
   });
   if (guestRows.length === 0) return { migrated: 0, dedup: 0 };
 
+  // The user's rows, by their hash and by the search each holds
+  const userRows = await prisma.searchHistory.findMany({
+    where: { userId, searchType: { in: [...new Set(guestRows.map((r) => r.searchType))] } },
+    select: {
+      id: true,
+      searchType: true,
+      filtersHash: true,
+      filters: true,
+      query: true,
+      location: true,
+      lastSeenAt: true,
+    },
+  });
+  type Kept = { id: string; lastSeenAt: Date };
+  const byHash = new Map<string, Kept>();
+  const bySearch = new Map<string, Kept>();
+  const searchKey = (row: (typeof userRows)[number]) =>
+    `${row.searchType}:${computeFiltersHash(searchIdentity(row))}`;
+  const keep = (row: (typeof userRows)[number]) => {
+    const kept = { id: row.id, lastSeenAt: row.lastSeenAt };
+    byHash.set(`${row.searchType}:${row.filtersHash}`, kept);
+    bySearch.set(searchKey(row), kept);
+  };
+  userRows.forEach(keep);
+
   let migrated = 0;
   let dedup = 0;
 
   for (const row of guestRows) {
-    const existing = await prisma.searchHistory.findFirst({
-      where: {
-        userId,
-        searchType: row.searchType,
-        filtersHash: row.filtersHash,
-      },
-    });
+    const existing =
+      byHash.get(`${row.searchType}:${row.filtersHash}`) ?? bySearch.get(searchKey(row));
     if (existing) {
       // Already have it — bump existing + delete guest copy.
+      const lastSeenAt =
+        row.lastSeenAt > existing.lastSeenAt ? row.lastSeenAt : existing.lastSeenAt;
       await prisma.searchHistory.update({
         where: { id: existing.id },
-        data: {
-          hits: { increment: row.hits },
-          lastSeenAt: row.lastSeenAt > existing.lastSeenAt ? row.lastSeenAt : existing.lastSeenAt,
-        },
+        data: { hits: { increment: row.hits }, lastSeenAt },
       });
+      existing.lastSeenAt = lastSeenAt;
       await prisma.searchHistory.delete({ where: { id: row.id } });
       dedup += 1;
     } else {
@@ -341,8 +483,159 @@ export async function migrateGuestHistory(sessionId: string, userId: string) {
         where: { id: row.id },
         data: { userId, sessionId: null },
       });
+      // A later guest row of the same search merges into this one
+      keep(row);
       migrated += 1;
     }
   }
   return { migrated, dedup };
+}
+
+// ─── Popular searches: the pages people searched (4 Dec 2026) ──────────
+
+/**
+ * Pages that are never a popular search: the plain listings, in the sitemap's
+ * main file, and '' (a search with no page).
+ */
+const NOT_POPULAR_PAGES = ['', '/jobs', '/companies'];
+
+/** A page people searched, and when it was last recorded */
+export interface PopularPage {
+  path: string;
+  updatedAt: Date | null;
+}
+
+/** The searches whose pages are listed: those with one, in a range of their hashes */
+function popularWhere(
+  range: { gte?: string; lt?: string },
+  after: string | null
+): Prisma.SearchHistoryWhereInput {
+  return {
+    pageHash: { not: null, ...range, ...(after ? { gt: after } : {}) },
+    pagePath: { notIn: NOT_POPULAR_PAGES },
+  };
+}
+
+/** The pages of grouped searches (one group a page) */
+const pagesOf = (
+  groups: Array<{ _min: { pagePath: string | null }; _max: { updatedAt: Date | null } }>
+): PopularPage[] =>
+  groups.flatMap((g) =>
+    g._min.pagePath ? [{ path: g._min.pagePath, updatedAt: g._max.updatedAt }] : []
+  );
+
+/**
+ * One popular searches sitemap file's pages: those whose hash falls in its
+ * range (utils/sitemap-buckets.ts), by hash, after the last page's. A page is
+ * listed once however many searches show it.
+ */
+export async function listPopularPagesInBucket({
+  range,
+  after,
+  limit,
+}: {
+  range: { gte?: string; lt?: string };
+  after: string | null;
+  limit: number;
+}): Promise<{ items: PopularPage[]; cursor: string | null }> {
+  const groups = await prisma.searchHistory.groupBy({
+    by: ['pageHash'],
+    where: popularWhere(range, after),
+    _min: { pagePath: true },
+    _max: { updatedAt: true },
+    orderBy: { pageHash: 'asc' },
+    take: limit,
+  });
+  return {
+    items: pagesOf(groups),
+    cursor: groups.length === limit ? (groups[groups.length - 1].pageHash ?? null) : null,
+  };
+}
+
+/** The popular search pages by position, in hash order: the feed's total's page */
+export async function listPopularPagesByOffset({
+  offset,
+  limit,
+}: {
+  offset: number;
+  limit: number;
+}): Promise<PopularPage[]> {
+  const groups = await prisma.searchHistory.groupBy({
+    by: ['pageHash'],
+    where: popularWhere({}, null),
+    _min: { pagePath: true },
+    _max: { updatedAt: true },
+    orderBy: { pageHash: 'asc' },
+    skip: offset,
+    take: limit,
+  });
+  return pagesOf(groups);
+}
+
+/** How many different pages people's searches show (the plain listings left out) */
+export async function countPopularPages(): Promise<number> {
+  const [row] = await prisma.$queryRaw<Array<{ pages: bigint }>>`
+    SELECT count(DISTINCT "pageHash") AS pages
+    FROM "SearchHistory"
+    WHERE "pageHash" IS NOT NULL
+      AND "pagePath" NOT IN (${Prisma.join(NOT_POPULAR_PAGES)})
+  `;
+  return Number(row?.pages ?? 0);
+}
+
+/**
+ * The most searched pages, the most searches first: what the sitemap read
+ * whole before its split feed (/public/search-aggregates), for one from
+ * before it (a rollout).
+ */
+export async function topPopularPages(limit: number): Promise<PopularPage[]> {
+  const groups = await prisma.searchHistory.groupBy({
+    by: ['pageHash'],
+    where: popularWhere({}, null),
+    _sum: { hits: true },
+    _min: { pagePath: true },
+    _max: { updatedAt: true },
+    orderBy: { _sum: { hits: 'desc' } },
+    take: limit,
+  });
+  return pagesOf(groups);
+}
+
+/** Rows the sweep gives their page a batch at a time, and at most in one run */
+const PAGE_FILL_BATCH = 500;
+const PAGE_FILL_MAX = 50_000;
+
+/**
+ * Give the rows without a page theirs (searchPage): those recorded before
+ * 4 Dec 2026, or by a pod from before then during a rollout. Their dates stay
+ * as they were: raw SQL, as Prisma would move `updatedAt`, the page's
+ * lastmod. Run by the search-history sweep; returns how many it filled.
+ */
+export async function fillSearchPages(max = PAGE_FILL_MAX): Promise<number> {
+  let filled = 0;
+  while (filled < max) {
+    const take = Math.min(PAGE_FILL_BATCH, max - filled);
+    const rows = await prisma.searchHistory.findMany({
+      where: { pageHash: null },
+      select: { id: true, searchType: true, filters: true, query: true, location: true },
+      orderBy: { id: 'asc' },
+      take,
+    });
+    if (rows.length === 0) break;
+    const idsByPage = new Map<string, string[]>();
+    for (const row of rows) {
+      const path = searchPagePath(row);
+      idsByPage.set(path, [...(idsByPage.get(path) ?? []), row.id]);
+    }
+    for (const [path, ids] of idsByPage) {
+      await prisma.$executeRaw`
+        UPDATE "SearchHistory"
+        SET "pagePath" = ${path}, "pageHash" = ${keyHash(path)}
+        WHERE "id" IN (${Prisma.join(ids)}) AND "pageHash" IS NULL
+      `;
+    }
+    filled += rows.length;
+    if (rows.length < take) break;
+  }
+  return filled;
 }

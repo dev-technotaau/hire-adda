@@ -10,6 +10,7 @@ import Tooltip from '@/components/ui/Tooltip';
 import HandledNote from '@/components/notifications/HandledNote';
 import BrowserNotificationsPrompt from '@/components/notifications/BrowserNotificationsPrompt';
 import type { Notification, NotificationType } from '@/types/notification';
+import { roomStyle, type PopoverSide } from '@/hooks/use-popover-placement';
 
 const typeIcons: Record<NotificationType, typeof Info> = {
   INFO: Info,
@@ -27,12 +28,15 @@ const typeColors: Record<NotificationType, string> = {
 
 interface NotificationDropdownProps {
   onClose: () => void;
-  placement?: 'top' | 'bottom';
+  placement?: PopoverSide;
+  /** How tall it can be there before it's cut off (usePopoverPlacement) */
+  room?: number;
 }
 
 export default function NotificationDropdown({
   onClose,
   placement = 'bottom',
+  room,
 }: NotificationDropdownProps) {
   const { data, isLoading } = useNotifications({ limit: 8 });
   const markRead = useMarkAsRead();
@@ -57,6 +61,7 @@ export default function NotificationDropdown({
         // the screen's left edge from the bell
         'max-sm:fixed max-sm:inset-x-2 max-sm:top-20 max-sm:bottom-auto max-sm:mb-0 max-sm:w-auto',
       )}
+      style={roomStyle(room, 'calc(100dvh - 6.5rem)')}
     >
       <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--border)] px-4 py-3">
         <h3 className="font-semibold text-[var(--text)]">Notifications</h3>

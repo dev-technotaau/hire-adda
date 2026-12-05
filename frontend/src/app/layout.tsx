@@ -30,6 +30,8 @@ import WebVitals from '@/components/common/WebVitals';
 import { CommunitySwitch } from '@/components/community/CommunitySwitch';
 import JsonLd from '@/components/seo/JsonLd';
 import Providers from '@/contexts/providers';
+import { SiteLinksProvider } from '@/components/layout/SiteLinksContext';
+import { fetchSiteLinks } from '@/lib/site-links';
 import { communityOn } from '@/lib/community/switch';
 import { organizationSchema, softwareApplicationSchema, websiteSchema } from '@/lib/json-ld';
 import { OG_IMAGE_VARIANTS, TWITTER_IMAGE_URL } from '@/constants/og-images';
@@ -231,8 +233,9 @@ export default async function RootLayout({
   children: React.ReactNode;
 }>) {
   const nonce = (await headers()).get('x-nonce') || '';
-  // The menu and footer link to the community feed only while it's on
-  const showCommunity = await communityOn();
+  // The menu links to the community feed only while it's on; the menus' and
+  // footer's curated links in the page's HTML (lib/site-links.ts, 5 Dec 2026)
+  const [showCommunity, siteLinks] = await Promise.all([communityOn(), fetchSiteLinks()]);
 
   return (
     // `data-scroll-behavior`: globals.css makes <html> scroll smoothly, and since Next.js 16 this
@@ -579,8 +582,9 @@ export default async function RootLayout({
         <TopLoadingBar />
         <OfflineBanner />
         <Providers>
-          <SmoothScroll>
-            {/* This is the skip-link target, but it's NOT the <main>
+          <SiteLinksProvider value={siteLinks}>
+            <SmoothScroll>
+              {/* This is the skip-link target, but it's NOT the <main>
                 landmark. Every page renders inside a layout component
                 (PublicLayout / AuthLayout / DashboardLayout) — or its
                 own page-shell — that already provides a single proper
@@ -589,7 +593,7 @@ export default async function RootLayout({
                 duplicate-landmark a11y violation). The skip link
                 targets the id, not the element type, so accessibility
                 of "Skip to main content" is preserved. */}
-            {/* ⚠️ DO NOT add an `app/loading.tsx` next to this file.
+              {/* ⚠️ DO NOT add an `app/loading.tsx` next to this file.
                 A ROOT loading UI makes Next wrap this `{children}` slot in
                 <Suspense>. Public pages suspend during SSR, so React streams
                 the fallback inline and parks the real page in
@@ -600,10 +604,11 @@ export default async function RootLayout({
                 Route-transition feedback is <TopLoadingBar /> above; the five
                 private trees (admin/auth/candidate/employer/super-admin) keep
                 their own loading.tsx, which is fine — they are noindex. */}
-            <div id="main-content" className="flex flex-1 flex-col">
-              <CommunitySwitch on={showCommunity}>{children}</CommunitySwitch>
-            </div>
-          </SmoothScroll>
+              <div id="main-content" className="flex flex-1 flex-col">
+                <CommunitySwitch on={showCommunity}>{children}</CommunitySwitch>
+              </div>
+            </SmoothScroll>
+          </SiteLinksProvider>
           {/* Command palette (⌘K) lives INSIDE Providers because it now
               consumes React Query (sidebar prefs + entitlements). It renders a
               fixed overlay, so its position in the tree is otherwise irrelevant. */}

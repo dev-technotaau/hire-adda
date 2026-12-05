@@ -16,6 +16,7 @@ import {
 import { BETWEEN_CARDS, cardsFor, placeCards } from '@/lib/community/cards';
 import {
   allowedSorts,
+  feedPageHref,
   filterCount,
   filtersOf,
   isPlain,
@@ -365,6 +366,8 @@ export default function CommunityFeed({
           pageSize={look.size}
           pageSizeOptions={[...PAGE_SIZES]}
           onPageChange={goTo}
+          // Each page a link to its own address, which search engines follow (5 Dec 2026)
+          hrefFor={(page) => feedPageHref(state, page)}
           onPageSizeChange={(size) =>
             changeLook({ ...look, size: PAGE_SIZES.find((n) => n === size) ?? look.size })
           }
