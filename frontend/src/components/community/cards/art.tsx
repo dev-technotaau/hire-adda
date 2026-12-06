@@ -4,9 +4,12 @@
  * (lib/community/card-looks.ts), and all are the same size but Premium's.
  *
  * They move gently with the site's own card animations (globals.css), and
- * stay still for people who ask for less motion. A part that moves never
- * carries a `transform` of its own, which the animation would replace.
+ * stay still for people who ask for less motion, and while they're off
+ * screen (MovingSvg). A part that moves never carries a `transform` of its
+ * own, which the animation would replace.
  */
+
+import MovingSvg from '@/components/common/MovingSvg';
 
 const FLOAT = 'animate-cta-float motion-reduce:animate-none';
 const PING = 'animate-cta-ping transform-fill origin-center motion-reduce:animate-none';
@@ -64,7 +67,7 @@ function Person({
 /** Jobs by email: a job card coming out of an envelope, with a ringing bell */
 export function AlertsArt({ className }: ArtProps) {
   return (
-    <svg viewBox="0 0 120 100" className={className} {...svgProps}>
+    <MovingSvg viewBox="0 0 120 100" className={className} {...svgProps}>
       <circle cx="58" cy="54" r="43" fill="#a9c9ee" opacity="0.45" />
       <circle cx="14" cy="30" r="4" fill="#f5880a" opacity="0.5" />
       <circle cx="108" cy="80" r="6" fill="#0ea5e9" opacity="0.3" />
@@ -94,7 +97,7 @@ export function AlertsArt({ className }: ArtProps) {
           <circle cy="7" r="1.6" fill="#ffffff" />
         </g>
       </g>
-    </svg>
+    </MovingSvg>
   );
 }
 
@@ -109,7 +112,7 @@ export function StandOutArt({ className }: ArtProps) {
     </g>
   );
   return (
-    <svg viewBox="0 0 160 116" className={className} {...svgProps}>
+    <MovingSvg viewBox="0 0 160 116" className={className} {...svgProps}>
       <circle cx="80" cy="60" r="54" fill="#ffffff" opacity="0.07" />
       <circle cx="80" cy="60" r="40" fill="#f5880a" opacity="0.14" />
       {other(8)}
@@ -139,14 +142,14 @@ export function StandOutArt({ className }: ArtProps) {
         opacity="0.8"
         {...line}
       />
-    </svg>
+    </MovingSvg>
   );
 }
 
 /** The resume builder: a finished resume, and the pencil that's writing it */
 export function ResumeArt({ className }: ArtProps) {
   return (
-    <svg viewBox="0 0 120 100" className={className} {...svgProps}>
+    <MovingSvg viewBox="0 0 120 100" className={className} {...svgProps}>
       <circle cx="60" cy="52" r="43" fill="#b9b2f5" opacity="0.4" />
       <circle cx="15" cy="72" r="5" fill="#38bdf8" opacity="0.4" />
       <rect x="34" y="14" width="54" height="76" rx="7" fill="#4338ca" opacity="0.18" />
@@ -172,14 +175,14 @@ export function ResumeArt({ className }: ArtProps) {
         </g>
       </g>
       <Tick cx={85} cy={15} r={9} fill="#16a34a" />
-    </svg>
+    </MovingSvg>
   );
 }
 
 /** Open jobs: a briefcase with job cards in it, and a magnifying glass (for its dark card) */
 export function OpenJobsArt({ className }: ArtProps) {
   return (
-    <svg viewBox="0 0 120 100" className={className} {...svgProps}>
+    <MovingSvg viewBox="0 0 120 100" className={className} {...svgProps}>
       <circle cx="58" cy="54" r="43" fill="#ffffff" opacity="0.1" />
       <circle cx="108" cy="24" r="4" fill="#f5880a" opacity="0.8" />
       <circle cx="10" cy="62" r="3" fill="#ffffff" opacity="0.5" />
@@ -217,14 +220,14 @@ export function OpenJobsArt({ className }: ArtProps) {
         <circle r="13" fill="#0b3b6f" stroke="#e0f2fe" strokeWidth="4" />
         <path d="M-5.5 -1 a6 6 0 0 1 6 -5" stroke="#7dd3fc" strokeWidth="2.4" {...line} />
       </g>
-    </svg>
+    </MovingSvg>
   );
 }
 
 /** What's popular: a hashtag, a place and a rising chart */
 export function PopularArt({ className }: ArtProps) {
   return (
-    <svg viewBox="0 0 120 100" className={className} {...svgProps}>
+    <MovingSvg viewBox="0 0 120 100" className={className} {...svgProps}>
       <circle cx="60" cy="54" r="42" fill="#bcd3ef" opacity="0.4" />
       <circle cx="104" cy="20" r="4" fill="#f5880a" opacity="0.5" />
       <rect x="20" y="30" width="80" height="58" rx="9" fill="#ffffff" stroke="#bcd3ef" />
@@ -263,14 +266,14 @@ export function PopularArt({ className }: ArtProps) {
         />
         <circle cx="103" cy="71" r="3.8" fill="#ffffff" />
       </g>
-    </svg>
+    </MovingSvg>
   );
 }
 
 /** Spotting a fake job: a shield in front of a job with a warning on it */
 export function FakeJobsArt({ className }: ArtProps) {
   return (
-    <svg viewBox="0 0 120 100" className={className} {...svgProps}>
+    <MovingSvg viewBox="0 0 120 100" className={className} {...svgProps}>
       <circle cx="60" cy="53" r="43" fill="#fbb6a6" opacity="0.4" />
       <circle cx="13" cy="34" r="4" fill="#f5880a" opacity="0.55" />
       <g transform="rotate(-7 48 50)">
@@ -301,14 +304,14 @@ export function FakeJobsArt({ className }: ArtProps) {
         <path d="M82 53 v13" stroke="#ffffff" strokeWidth="4.5" {...line} />
         <circle cx="82" cy="73.5" r="2.7" fill="#ffffff" />
       </g>
-    </svg>
+    </MovingSvg>
   );
 }
 
 /** The WhatsApp channel: new messages arriving on a phone (for its dark card) */
 export function ChannelArt({ className }: ArtProps) {
   return (
-    <svg viewBox="0 0 120 100" className={className} {...svgProps}>
+    <MovingSvg viewBox="0 0 120 100" className={className} {...svgProps}>
       <circle cx="62" cy="52" r="43" fill="#ffffff" opacity="0.09" />
       <rect x="42" y="7" width="48" height="86" rx="9" fill="#022c22" />
       <rect x="45" y="10" width="42" height="80" rx="6.5" fill="#ecfdf5" />
@@ -344,14 +347,14 @@ export function ChannelArt({ className }: ArtProps) {
         opacity="0.75"
         {...line}
       />
-    </svg>
+    </MovingSvg>
   );
 }
 
 /** Post a job: a job on a board, and the people who have come for it */
 export function HiringArt({ className }: ArtProps) {
   return (
-    <svg viewBox="0 0 120 100" className={className} {...svgProps}>
+    <MovingSvg viewBox="0 0 120 100" className={className} {...svgProps}>
       <circle cx="60" cy="51" r="43" fill="#f8cf91" opacity="0.45" />
       <circle cx="109" cy="40" r="4" fill="#1e5caf" opacity="0.4" />
       <rect x="18" y="10" width="84" height="58" rx="7" fill="#133d7a" />
@@ -373,14 +376,14 @@ export function HiringArt({ className }: ArtProps) {
         <Person cx={60} cy={80} r={11} back="#dcfce7" fill="#15803d" />
         <Person cx={82} cy={80} r={11} back="#ffe4e6" fill="#be123c" />
       </g>
-    </svg>
+    </MovingSvg>
   );
 }
 
 /** Pay: a wallet with notes and a rupee coin */
 export function PayArt({ className }: ArtProps) {
   return (
-    <svg viewBox="0 0 120 100" className={className} {...svgProps}>
+    <MovingSvg viewBox="0 0 120 100" className={className} {...svgProps}>
       <circle cx="60" cy="53" r="43" fill="#8fdcae" opacity="0.4" />
       <circle cx="12" cy="40" r="4" fill="#f5880a" opacity="0.5" />
       <g className={FLOAT} style={{ animationDelay: '-2.5s' }}>
@@ -414,14 +417,14 @@ export function PayArt({ className }: ArtProps) {
           {...line}
         />
       </g>
-    </svg>
+    </MovingSvg>
   );
 }
 
 /** Walk-ins: an open door, the day, and where it is */
 export function WalkInArt({ className }: ArtProps) {
   return (
-    <svg viewBox="0 0 120 100" className={className} {...svgProps}>
+    <MovingSvg viewBox="0 0 120 100" className={className} {...svgProps}>
       <circle cx="58" cy="52" r="43" fill="#ffc48f" opacity="0.45" />
       <circle cx="108" cy="30" r="4" fill="#e11d48" opacity="0.35" />
       <rect x="10" y="86" width="98" height="5" rx="2.5" fill="#e8a56b" />
@@ -452,7 +455,7 @@ export function WalkInArt({ className }: ArtProps) {
         />
         <circle cx="80" cy="17" r="5" fill="#ffffff" />
       </g>
-    </svg>
+    </MovingSvg>
   );
 }
 
@@ -470,7 +473,7 @@ export function WorkPlacesArt({ className }: ArtProps) {
     />
   ));
   return (
-    <svg viewBox="0 0 120 100" className={className} {...svgProps}>
+    <MovingSvg viewBox="0 0 120 100" className={className} {...svgProps}>
       <circle cx="60" cy="52" r="43" fill="#7dd8d8" opacity="0.38" />
       <path
         d="M30 30 C42 10 74 6 90 18"
@@ -495,14 +498,14 @@ export function WorkPlacesArt({ className }: ArtProps) {
         <rect x="50" y="59" width="21" height="2.5" rx="1.25" fill="#a5d8de" />
         <path d="M40 71 h42 l-3 4.5 a3 3 0 0 1-2.5 1.3 H45.5 a3 3 0 0 1-2.5-1.3 Z" fill="#94a3b8" />
       </g>
-    </svg>
+    </MovingSvg>
   );
 }
 
 /** First-job interview questions: a question, an answer, and a graduate's cap */
 export function InterviewArt({ className }: ArtProps) {
   return (
-    <svg viewBox="0 0 120 100" className={className} {...svgProps}>
+    <MovingSvg viewBox="0 0 120 100" className={className} {...svgProps}>
       <circle cx="60" cy="52" r="43" fill="#f7d35f" opacity="0.42" />
       <circle cx="13" cy="70" r="4" fill="#1e5caf" opacity="0.4" />
       <path
@@ -531,14 +534,14 @@ export function InterviewArt({ className }: ArtProps) {
         <path d="M87 23.5 L106 27 V38" stroke="#f5880a" strokeWidth="2" {...line} />
         <circle cx="106" cy="40" r="2.8" fill="#f5880a" />
       </g>
-    </svg>
+    </MovingSvg>
   );
 }
 
 /** The anonymous profile: its work shows, the person doesn't (for its dark card) */
 export function AnonymousArt({ className }: ArtProps) {
   return (
-    <svg viewBox="0 0 120 100" className={className} {...svgProps}>
+    <MovingSvg viewBox="0 0 120 100" className={className} {...svgProps}>
       <circle cx="58" cy="52" r="43" fill="#ffffff" opacity="0.09" />
       <circle cx="12" cy="36" r="3" fill="#ddd2ff" opacity="0.7" />
       <rect x="24" y="12" width="66" height="78" rx="10" fill="#ffffff" />
@@ -562,14 +565,14 @@ export function AnonymousArt({ className }: ArtProps) {
         <circle cx="92" cy="30" r="3.2" fill="#1c1538" />
         <path d="M84 38 L100 22" stroke="#1c1538" strokeWidth="3" {...line} />
       </g>
-    </svg>
+    </MovingSvg>
   );
 }
 
 /** How useful the feed is: three faces, from unhappy to happy */
 export function FeedbackArt({ className }: ArtProps) {
   return (
-    <svg viewBox="0 0 120 100" className={className} {...svgProps}>
+    <MovingSvg viewBox="0 0 120 100" className={className} {...svgProps}>
       <circle cx="60" cy="50" r="43" fill="#f7a8c8" opacity="0.36" />
       <circle cx="104" cy="22" r="4" fill="#7c3aed" opacity="0.35" />
       <circle cx="16" cy="28" r="3" fill="#f5880a" opacity="0.6" />
@@ -599,6 +602,6 @@ export function FeedbackArt({ className }: ArtProps) {
       </g>
       <rect x="22" y="84" width="76" height="5" rx="2.5" fill="#eebbd0" />
       <circle cx="60" cy="86.5" r="5.5" fill="#9d174d" stroke="#ffffff" strokeWidth="2" />
-    </svg>
+    </MovingSvg>
   );
 }

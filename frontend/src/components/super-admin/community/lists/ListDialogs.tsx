@@ -189,7 +189,11 @@ export function ReopenDialog({
           minDate={pickerDate(today)}
           maxDate={pickerDate(addDays(today, 365))}
           error={problem ?? undefined}
-          helperText={endsOn ? `Open until the end of ${longDay(endsOn)}.` : undefined}
+          helperText={
+            endsOn
+              ? `Open until the end of ${longDay(endsOn)}. A last date to apply before then moves to that day.`
+              : undefined
+          }
           onChange={(day) => {
             setEndsOn(day);
             setProblem(null);

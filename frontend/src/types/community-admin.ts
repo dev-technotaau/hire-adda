@@ -490,7 +490,12 @@ export interface CommunitySettings {
     sources: string[];
     duplicateDays: number;
   };
-  endDates: { openDays: number; archiveDays: number };
+  endDates: {
+    openDays: number;
+    /** Whether closed posts move to Archive by themselves. Off (Never): they all stay. */
+    autoArchive: boolean;
+    archiveDays: number;
+  };
   scheduling: { from: string; to: string; gapMinutes: number; lateHours: number };
   safety: {
     oneTapContact: boolean;

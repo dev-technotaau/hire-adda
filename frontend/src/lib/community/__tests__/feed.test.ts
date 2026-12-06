@@ -296,11 +296,16 @@ describe('the feed, to search engines', () => {
   });
 
   it('says how long posts stay open, from Settings', () => {
-    const open = (openDays: number, archiveDays: number) =>
-      communityFaqs({ openDays, archiveDays }).find((f) => f.question.includes('stay open'))
-        ?.answer;
+    const open = (openDays: number, archiveDays: number, autoArchive?: boolean) =>
+      communityFaqs({ openDays, autoArchive, archiveDays }).find((f) =>
+        f.question.includes('stay open'),
+      )?.answer;
     expect(open(30, 15)).toMatch(/^30 days.*15 days later/);
+    expect(open(30, 15, true)).toMatch(/^30 days.*15 days later/);
     expect(open(1, 0)).toMatch(/^1 day,.*within a few hours/);
+    // Settings keep closed posts (Never)
+    expect(open(30, 15, false)).toMatch(/^30 days.*Closed posts stay on the site\./);
+    expect(open(30, 15, false)).not.toMatch(/leave the feed/);
   });
 });
 

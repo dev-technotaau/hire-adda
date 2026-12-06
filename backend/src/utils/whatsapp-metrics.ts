@@ -37,6 +37,29 @@ export const waWebhookEventsTotal = new client.Counter({
 });
 
 /**
+ * `wa_notice_sends_total` — the codes and notices the app sends itself
+ * (jobs/whatsapp.worker; utils/whatsapp-notice-tag), by template and result:
+ * `sent` (Meta accepted it), `failed` (Meta refused it, or the request failed;
+ * each try counts) or `skipped` (WhatsApp switched off or not set up). 6 Dec 2026.
+ */
+export const waNoticeSendsTotal = new client.Counter({
+  name: 'wa_notice_sends_total',
+  help: 'WhatsApp codes and notices the app sends itself, by template and result',
+  labelNames: ['template', 'result'] as const,
+});
+
+/**
+ * `wa_notice_statuses_total` — Meta's delivery callbacks for those codes and
+ * notices, by template, status (sent | delivered | read | failed) and, for a
+ * failure, Meta's error code. Drives WhatsAppNoticesNotDelivered. 6 Dec 2026.
+ */
+export const waNoticeStatusesTotal = new client.Counter({
+  name: 'wa_notice_statuses_total',
+  help: 'Delivery callbacks for the WhatsApp codes and notices the app sends itself',
+  labelNames: ['template', 'status', 'error_code'] as const,
+});
+
+/**
  * `wa_send_duration_seconds` — Cloud-API send latency keyed by result.
  * result = ok | error
  */

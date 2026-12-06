@@ -14,11 +14,17 @@
  *
  * The first step names the account by its email or by its mobile number
  * (5 Dec 2026): one or the other, never both, so filling one blocks the
- * other. Only a verified number on a candidate's or an employer's account
- * signs in (the API's rule); the password and two-factor steps are the same.
+ * other. Only a candidate's or an employer's number signs in (the API's
+ * rule); the password and two-factor steps are the same.
+ *
+ * With the right password, the sign-in may wait for a code (6 Dec 2026): a
+ * number not verified yet gets one by text, and an email not confirmed yet
+ * gets one by email, each asked for here in the same step the sign-up form
+ * uses (CodeVerifyStep), and then the sign-in goes on. Those requests bring
+ * the sign-in's own token from the API instead of a new CAPTCHA.
  */
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useForm, useWatch } from 'react-hook-form';
@@ -30,11 +36,14 @@ import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
 import PhoneInput from '@/components/ui/PhoneInput';
 import OtpInput from '@/components/auth/OtpInput';
+import CodeVerifyStep, { resendWaitText } from '@/components/auth/CodeVerifyStep';
 import Checkbox from '@/components/ui/Checkbox';
 import Divider from '@/components/ui/Divider';
 import Turnstile from '@/components/auth/Turnstile';
 import { showToast } from '@/components/ui/Toast';
 import { useAuth } from '@/hooks/use-auth';
+import { useOtpConfig } from '@/hooks/use-otp-config';
+import { TURNSTILE_WAIT_TEXT, useTurnstileToken } from '@/hooks/use-turnstile-token';
 import { useAuthStore } from '@/store/auth.store';
 import { authService } from '@/services/auth.service';
 import { webauthnService } from '@/services/webauthn.service';
@@ -45,7 +54,7 @@ import { ROUTES, ROLE_DASHBOARDS } from '@/constants/routes';
 import Tooltip from '@/components/ui/Tooltip';
 import AuthSupportFooter from '@/components/support/AuthSupportFooter';
 import AuthRoleTabs from '@/components/auth/AuthRoleTabs';
-import type { Role } from '@/types/auth';
+import type { LoginRequest, Role } from '@/types/auth';
 import type { ApiError } from '@/types/api';
 import type { FaqAudience, FaqPageContext } from '@/data/faqs';
 import { safeRedirectPath, withRedirect } from '@/lib/safe-redirect';
@@ -70,8 +79,30 @@ function signedIn(method: string, role: string): void {
   analytics.track({ name: 'login', props: { method, role } });
 }
 
-// 'email': the first step, which names the account by email or mobile number
-type Step = 'email' | 'password' | 'mfa' | 'mfa-recovery';
+// 'email': the first step, which names the account by email or mobile number.
+// 'verify-mobile' and 'verify-email': the sign-in waits for the code it sent
+type Step = 'email' | 'password' | 'verify-mobile' | 'verify-email' | 'mfa' | 'mfa-recovery';
+
+/** The API's answers that mean the sign-in waits for a code, and the step that asks for it */
+const WAITS_FOR_CODE: Partial<Record<string, Step>> = {
+  MOBILE_NOT_VERIFIED: 'verify-mobile',
+  EMAIL_NOT_VERIFIED: 'verify-email',
+};
+
+/** What such an answer carries (6 Dec 2026) */
+interface CodeWait {
+  /** The sign-in's own token: the next requests bring it instead of a new CAPTCHA */
+  signInStep?: string;
+  /** False when one went too recently, or too many have: the last one still stands */
+  codeSent?: boolean;
+  /** Seconds until another may be sent */
+  resendIn?: number;
+  /** Signed in by number: the account's email, which the email's code went to */
+  email?: string;
+}
+
+const isCodeStep = (step: Step): step is 'verify-mobile' | 'verify-email' =>
+  step === 'verify-mobile' || step === 'verify-email';
 
 /** How the account was named: its email, or its mobile number (never both) */
 function namedAccount(
@@ -149,6 +180,7 @@ export default function RoleLoginForm({
   const [isLoading, setIsLoading] = useState(false);
   const [mfaRequired, setMfaRequired] = useState(false);
   const [passkeyLoading, setPasskeyLoading] = useState(false);
+  // Account recovery's check (the password step's is `captcha`, below)
   const [turnstileToken, setTurnstileToken] = useState('');
   const [useBackupCode, setUseBackupCode] = useState(false);
   const [trustDevice, setTrustDevice] = useState(false);
@@ -162,12 +194,24 @@ export default function RoleLoginForm({
   const [resendTimer, setResendTimer] = useState(0);
   // A Turnstile token works once: each recovery request gets a fresh widget.
   const [recoveryTurnstileKey, setRecoveryTurnstileKey] = useState(0);
+  // The password step's check, fresh for each sign-in it sends (a used token is refused)
+  const captcha = useTurnstileToken();
+  // A sign-in waiting for a code (6 Dec 2026): the code typed, the sign-in's own
+  // token (instead of a new CAPTCHA), and the email the email's code went to
+  const otpConfig = useOtpConfig();
+  const [verifyCode, setVerifyCode] = useState('');
+  const [signInStep, setSignInStep] = useState<string | null>(null);
+  const [codeEmail, setCodeEmail] = useState('');
+  const [isResendingCode, setIsResendingCode] = useState(false);
+  // A code works once, and it's sent as its last digit is typed: never again by
+  // a click on the button at the same moment
+  const codeSending = useRef(false);
   // Past the password or passkey only the code is left: another way in, or a new account, would
   // just lead back to it.
-  const askingForCode = step === 'mfa' || step === 'mfa-recovery';
+  const askingForCode = step === 'mfa' || step === 'mfa-recovery' || isCodeStep(step);
   // Conversion tracking: the form shown, the code asked for (src/tracking)
   useFunnelStep('login', 'form');
-  useFunnelStep('login', step === 'mfa' ? 'mfa' : null);
+  useFunnelStep('login', step === 'mfa' ? 'mfa' : isCodeStep(step) ? 'code' : null);
 
   const {
     register,
@@ -210,27 +254,82 @@ export default function RoleLoginForm({
     else handOffAuthEmail(getValues('email'));
   };
 
-  // `code`: the MFA code when the code box auto-submits, since this render's
-  // `mfaCode` state is still missing its last digit. (react-hook-form passes
-  // its submit event in this slot, hence `unknown`.)
-  const onSubmit = async (data: RoleLoginFormData, code?: unknown) => {
-    setIsLoading(true);
-    trackFunnelStep('login', 'submitted');
+  /** Back to the password step, the waiting sign-in dropped: signing in again asks again */
+  const backToPassword = () => {
+    setStep('password');
+    setVerifyCode('');
+    setSignInStep(null);
+    setCodeEmail('');
+    setResendTimer(0);
+  };
+
+  /** The sign-in waits for a code (6 Dec 2026): the step that asks for it, as the API's answer says */
+  const waitForCode = (next: 'verify-mobile' | 'verify-email', wait: CodeWait | undefined) => {
+    // The same step asked again: a new code was asked for
+    const again = step === next;
+    if (step === 'verify-mobile' && next === 'verify-email') showToast.success('Mobile number verified');
+    if (wait?.signInStep) setSignInStep(wait.signInStep);
+    // By email, the one typed; by number, the account's, which the API names
+    if (next === 'verify-email') setCodeEmail(wait?.email || getValues('email')?.trim() || '');
+    setVerifyCode('');
+    setResendTimer(Math.max(0, Math.ceil(wait?.resendIn ?? 0)));
+    setStep(next);
+    if (wait?.codeSent) {
+      showToast.success(
+        again
+          ? 'Verification code resent!'
+          : next === 'verify-mobile'
+            ? 'We’ve sent a code to your mobile number.'
+            : 'We’ve sent a code to your email.',
+      );
+    } else if (again) {
+      // Too many went lately: the last one still stands
+      showToast.error(
+        `Too many codes were sent. You can ask for another in ${resendWaitText(wait?.resendIn ?? 0)}.`,
+      );
+    }
+  };
+
+  /**
+   * Send the sign-in: the account as the first step named it, the password, and
+   * what this step adds (the two-factor code, or the code that verifies the
+   * number or confirms the email). Then go where the answer leads.
+   */
+  const sendSignIn = async (
+    data: RoleLoginFormData,
+    adds: Pick<LoginRequest, 'mfaCode' | 'trustDevice' | 'mobileCode' | 'emailCode'>,
+    stepName: string,
+  ) => {
     const { email, mobileNumber, ...rest } = data;
     // The account as the first step named it: one of the two, never both
     const named = namedAccount(email, mobileNumber);
     const way = named && 'mobileNumber' in named ? 'mobile' : 'email';
+    // Turnstile once per sign-in: a later step brings the sign-in's own token, or
+    // the two-factor code, and the API asks for no CAPTCHA then
+    const usesCaptcha = !signInStep && !adds.mfaCode;
+    if (usesCaptcha && !captcha.ready) {
+      showToast.info(TURNSTILE_WAIT_TEXT);
+      return;
+    }
     try {
-      const loginData = {
+      const loginData: LoginRequest = {
         ...rest,
         ...named,
-        ...(mfaRequired && { mfaCode: typeof code === 'string' ? code : mfaCode, trustDevice }),
+        ...adds,
+        // Not with the two-factor code, which needs no CAPTCHA anyway: a token
+        // that ran out while it was typed mustn't end the sign-in
+        ...(signInStep && !adds.mfaCode && { signInStep }),
         trustDeviceToken: getTrustedDeviceToken(),
       };
-      const res = await login(loginData, turnstileToken || undefined);
+      // The check's token is spent on this sign-in, and a fresh one made for the
+      // next try (a wrong password, or back from a code)
+      const res = await login(loginData, usesCaptcha ? captcha.spend() : undefined);
 
       // Handle MFA required response (success path, not error)
       if (res.data.requireMfa) {
+        if (isCodeStep(step)) {
+          showToast.success(step === 'verify-mobile' ? 'Mobile number verified' : 'Email verified');
+        }
         setMfaRequired(true);
         setStep('mfa');
         return;
@@ -250,19 +349,73 @@ export default function RoleLoginForm({
       router.replace(redirect || ROLE_DASHBOARDS[userRole]);
     } catch (err) {
       const error = err as ApiError;
-      formFailed('login', errorCodeOf(err), { step: mfaRequired ? 'mfa' : 'password' });
-      if (error.code === 'EMAIL_NOT_VERIFIED') {
-        // The email goes by sessionStorage: an address is seen by the tags. Signed in
-        // by number, the API says which email it is (only once the password was right)
-        const accountEmail = (error.details as { email?: unknown } | undefined)?.email;
-        handOffAuthEmail(typeof accountEmail === 'string' ? accountEmail : getValues('email'));
+      const next = error.code ? WAITS_FOR_CODE[error.code] : undefined;
+      const wait = error.details as CodeWait | undefined;
+      if (next === 'verify-email' && !wait?.signInStep) {
+        // An API from before 6 Dec 2026 (a deploy under way) sends no code and
+        // takes none here: its own page confirms the email. The email goes by
+        // sessionStorage, as an address is seen by the tags
+        handOffAuthEmail(wait?.email || getValues('email'));
         router.push(authPageHref(ROUTES.AUTH.VERIFY_EMAIL, role, redirect));
         return;
       }
+      if (next && isCodeStep(next)) {
+        waitForCode(next, wait);
+        return;
+      }
+      formFailed('login', errorCodeOf(err), { step: stepName });
+      if (error.code === 'SIGN_IN_STEP_EXPIRED') {
+        // Too long since the password: sign in again
+        backToPassword();
+      } else if (isCodeStep(step)) {
+        // A wrong or expired code: typed again, or a new one asked for
+        setVerifyCode('');
+      }
       showToast.error(error.message || 'Login failed');
+    }
+  };
+
+  // `code`: the MFA code when the code box auto-submits, since this render's
+  // `mfaCode` state is still missing its last digit. (react-hook-form passes
+  // its submit event in this slot, hence `unknown`.)
+  const onSubmit = async (data: RoleLoginFormData, code?: unknown) => {
+    setIsLoading(true);
+    trackFunnelStep('login', 'submitted');
+    try {
+      await sendSignIn(
+        data,
+        mfaRequired ? { mfaCode: typeof code === 'string' ? code : mfaCode, trustDevice } : {},
+        mfaRequired ? 'mfa' : 'password',
+      );
     } finally {
       setIsLoading(false);
     }
+  };
+
+  // The code that verifies the number or confirms the email. The code box
+  // passes it: this render's state lacks its last digit
+  const handleCodeSubmit = (typed?: string) => {
+    const code = typeof typed === 'string' ? typed : verifyCode;
+    if (!isCodeStep(step) || code.length !== otpConfig.LENGTH || codeSending.current) return;
+    codeSending.current = true;
+    setIsLoading(true);
+    const adds = step === 'verify-mobile' ? { mobileCode: code } : { emailCode: code };
+    const stepName = step === 'verify-mobile' ? 'verify_mobile' : 'verify_email';
+    void handleSubmit((data) => sendSignIn(data, adds, stepName))().finally(() => {
+      codeSending.current = false;
+      setIsLoading(false);
+    });
+  };
+
+  // Another code: the same sign-in again without one, and the API sends it
+  // (within its limits)
+  const handleResendCode = () => {
+    if (!isCodeStep(step) || isResendingCode) return;
+    setIsResendingCode(true);
+    const stepName = step === 'verify-mobile' ? 'verify_mobile' : 'verify_email';
+    void handleSubmit((data) => sendSignIn(data, {}, stepName))().finally(() =>
+      setIsResendingCode(false),
+    );
   };
 
   const handleMfaSubmit = (completedCode?: string) => {
@@ -430,6 +583,7 @@ export default function RoleLoginForm({
     e.preventDefault();
     if (step === 'email') handleEmailNext();
     else if (step === 'password') handleSubmit(onSubmit)();
+    else if (isCodeStep(step)) handleCodeSubmit();
     else if (step === 'mfa') handleMfaSubmit();
     else if (step === 'mfa-recovery') {
       if (recoveryStep === 'request') handleRecoveryRequest();
@@ -522,7 +676,7 @@ export default function RoleLoginForm({
                   helperText={
                     typedEmail
                       ? 'Clear the email to sign in with your mobile number'
-                      : 'A verified mobile number'
+                      : 'The mobile number on your account'
                   }
                   disabled={Boolean(typedEmail)}
                   value={mobileValue ?? ''}
@@ -586,7 +740,8 @@ export default function RoleLoginForm({
                   </Tooltip>
                 </div>
 
-                <Turnstile onSuccess={setTurnstileToken} onExpire={() => setTurnstileToken('')} />
+                {/* Made anew after each sign-in it sends: a used token is refused */}
+                {captcha.widget}
 
                 <Button
                   type="submit"
@@ -597,6 +752,43 @@ export default function RoleLoginForm({
                 >
                   Sign In
                 </Button>
+              </motion.div>
+            )}
+
+            {/* The number or the email, verified here with the code it was sent
+                (6 Dec 2026): the sign-up form's step, word for word */}
+            {isCodeStep(step) && (
+              <motion.div
+                key={step}
+                variants={slideVariants}
+                initial="enter"
+                animate="center"
+                exit="exit"
+                transition={{ duration: 0.2 }}
+              >
+                <CodeVerifyStep
+                  channel={step === 'verify-mobile' ? 'mobile' : 'email'}
+                  sentTo={step === 'verify-mobile' ? (mobileValue ?? '') : codeEmail}
+                  value={verifyCode}
+                  onChange={setVerifyCode}
+                  onComplete={handleCodeSubmit}
+                  length={otpConfig.LENGTH}
+                  isVerifying={isLoading}
+                  resendIn={resendTimer}
+                  isResending={isResendingCode}
+                  onResend={handleResendCode}
+                  footer={
+                    <Tooltip content="Go back to login">
+                      <button
+                        type="button"
+                        onClick={backToPassword}
+                        className="mt-2 text-sm text-[var(--text-muted)] hover:text-[var(--text)]"
+                      >
+                        Back to login
+                      </button>
+                    </Tooltip>
+                  }
+                />
               </motion.div>
             )}
 
@@ -682,7 +874,7 @@ export default function RoleLoginForm({
                     <button
                       type="button"
                       onClick={() => {
-                        setStep('password');
+                        backToPassword();
                         setMfaRequired(false);
                         setMfaCode('');
                         setPasskeyMfaRequired(false);

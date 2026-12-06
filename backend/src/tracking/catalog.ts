@@ -239,10 +239,12 @@ export const FUNNELS: FunnelDef[] = [
   {
     id: 'login',
     label: 'Sign-in',
-    description: 'The sign-in form: shown, sent, two-factor (when on), signed in.',
+    description:
+      'The sign-in form: shown, sent, a code to verify the number or confirm the email (when not yet), two-factor (when on), signed in.',
     steps: [
       { key: 'form', label: 'Sign-in form' },
       { key: 'submitted', label: 'Sent' },
+      { key: 'code', label: 'Verification code', optional: true },
       { key: 'mfa', label: 'Two-factor code', optional: true },
       { key: 'success', label: 'Signed in' },
     ],

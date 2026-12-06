@@ -137,6 +137,19 @@ function stable(value: unknown): string {
   );
 }
 
+/**
+ * The day a post's own dates close it, if they do: its last day, or a
+ * requirement's last date to apply, whichever comes first (the API's
+ * `ownLastDay()` in backend store.ts). Without one, a requirement closes
+ * after Settings' days open.
+ */
+export function ownLastDay(content: Pick<PostContent, 'type' | 'endsOn' | 'requirement'>): string | null {
+  const applyBy = content.type === 'REQUIREMENT' ? (content.requirement?.applyBy ?? null) : null;
+  const days = [content.endsOn, applyBy].filter((day): day is string => Boolean(day));
+  // Days are written YYYY-MM-DD, so the first in order is the earliest
+  return days.sort()[0] ?? null;
+}
+
 /** Whether anything has been put in a new post yet: an empty one isn't worth a draft. */
 export const isStarted = (content: PostContent): boolean =>
   !sameContent(content, {

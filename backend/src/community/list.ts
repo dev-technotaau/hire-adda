@@ -253,6 +253,7 @@ export interface StaffRow {
   endsAt: string | null;
   closedAt: string | null;
   closedReason: string | null;
+  /** When a closed post moves to Archive. Null while Settings keep closed posts (Never). */
   archiveDueAt: string | null;
   scheduledAt: string | null;
   scheduleProblem: CommunityPost['scheduleProblem'];
@@ -406,7 +407,8 @@ export async function staffRows(rows: StaffColumns[], actor: Actor): Promise<Sta
       endsAt: iso(r.endsAt),
       closedAt: iso(r.closedAt),
       closedReason: r.closedReason,
-      archiveDueAt: iso(r.archiveDueAt),
+      // Its date is kept, but it won't move while Settings say Never (upkeep.ts)
+      archiveDueAt: settings.endDates.autoArchive ? iso(r.archiveDueAt) : null,
       scheduledAt: iso(r.scheduledAt),
       scheduleProblem: r.scheduleProblem,
       scheduleNote: r.scheduleNote,

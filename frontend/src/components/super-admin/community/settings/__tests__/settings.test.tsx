@@ -84,7 +84,7 @@ const settings: CommunitySettings = {
     sources: [],
     duplicateDays: 30,
   },
-  endDates: { openDays: 30, archiveDays: 15 },
+  endDates: { openDays: 30, autoArchive: true, archiveDays: 15 },
   scheduling: { from: '09:00', to: '20:00', gapMinutes: 20, lateHours: 6 },
   safety: {
     oneTapContact: true,
@@ -155,6 +155,15 @@ describe('what’s checked', () => {
     });
   });
 
+  it('leaves out a number that’s hidden while its switch is off', () => {
+    const noDays = { ...settings.endDates, archiveDays: null };
+    expect(problems({ endDates: noDays })).toEqual({
+      'endDates.archiveDays': 'Choose a number from 0 to 365.',
+    });
+    expect(problems({ endDates: { ...noDays, autoArchive: false } })).toEqual({});
+    expect(problems({ feed: { ...settings.feed, cards: false, cardEvery: null } })).toEqual({});
+  });
+
   it('uses the API’s own limits', () => {
     const api = fs.readFileSync(
       path.resolve(process.cwd(), '../backend/src/community/settings.ts'),
@@ -214,6 +223,35 @@ describe('saving', () => {
     );
     expect(confirmed).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+  });
+
+  it('keeps closed posts when Move closed posts to Archive is off', async () => {
+    await open();
+    const days = 'Days before a closed post moves to Archive';
+    expect(screen.getByLabelText(days)).toHaveValue('15');
+    fireEvent.click(screen.getByRole('switch', { name: /^Move closed posts to Archive/ }));
+    expect(screen.queryByLabelText(days)).not.toBeInTheDocument();
+    pressSave();
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Settings saved'));
+    expect(save).toHaveBeenCalledWith(
+      { ...settings, endDates: { openDays: 30, autoArchive: false, archiveDays: 15 } },
+      '2026-12-01T04:00:00.000Z',
+    );
+  });
+
+  it('saves a hidden number that isn’t right as it was', async () => {
+    await open();
+    type('Days before a closed post moves to Archive', '');
+    fireEvent.click(screen.getByRole('switch', { name: /^Move closed posts to Archive/ }));
+    pressSave();
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Settings saved'));
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        endDates: { openDays: 30, autoArchive: false, archiveDays: 15 },
+      }),
+      expect.anything(),
+    );
   });
 
   it('stops at a problem, says where it is, and shows it there', async () => {

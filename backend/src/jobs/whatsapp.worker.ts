@@ -8,6 +8,8 @@ import { WHATSAPP_QUEUE_NAME } from './whatsapp.queue';
 import { sendWhatsAppMessage } from '../services/whatsapp.service';
 import { withExtractedContext, SpanKind } from '../utils/trace-propagation';
 import { oneLineParam } from '../utils/whatsapp-template-params';
+import { noticeTag } from '../utils/whatsapp-notice-tag';
+import { waNoticeSendsTotal } from '../utils/whatsapp-metrics';
 
 interface WhatsAppJobData {
   to: string;
@@ -15,6 +17,12 @@ interface WhatsAppJobData {
   languageCode?: string;
   components?: any[];
   params?: string[];
+  /**
+   * Whose code or notice it is (6 Dec 2026): it rides in the send's tag, so a
+   * delivery failure Meta reports later names the account
+   * (utils/whatsapp-notice-tag)
+   */
+  userId?: string;
 }
 
 /**
@@ -46,6 +54,10 @@ export function createWhatsappWorker(): Worker<WhatsAppJobData> {
           const timeoutId = setTimeout(() => {
             /* safety net */
           }, TIMEOUT_MS);
+          // Meta's delivery callbacks for this send come back with this tag, so
+          // they're counted per template and a failure names the account
+          const tag = noticeTag(job.data.templateName, job.data.userId);
+          const template = tag ? job.data.templateName : 'other';
           try {
             logger.info(`Processing WhatsApp job ${job.id} to ${job.data.to}`);
 
@@ -58,17 +70,20 @@ export function createWhatsappWorker(): Worker<WhatsAppJobData> {
                 job.data.to,
                 job.data.templateName,
                 job.data.languageCode || 'en',
-                components
+                components,
+                tag
               ),
               new Promise<never>((_resolve, reject) =>
                 setTimeout(() => reject(new Error('WhatsApp worker timeout after 30s')), TIMEOUT_MS)
               ),
             ]);
+            waNoticeSendsTotal.inc({ template, result: sent ? 'sent' : 'skipped' });
             if (!sent) {
               logger.warn(`WhatsApp not sent to ${job.data.to} - service may be unconfigured`);
             }
             return { sent };
           } catch (error) {
+            waNoticeSendsTotal.inc({ template, result: 'failed' });
             logger.error(`Failed to send WhatsApp to ${job.data.to}:`, error);
             // Don't retry non-recoverable errors (4xx except 429 rate limit)
             if (error instanceof Error) {

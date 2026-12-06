@@ -108,12 +108,19 @@ const LABEL_COLOURS: Record<string, string> = {
 const LABEL =
   'inline-flex max-w-full items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset [overflow-wrap:anywhere]';
 
-/** Closed and Pinned, then the labels staff chose */
+/** Open (a requirement) or Closed, and Pinned, then the labels staff chose */
 export function PostLabels({ post, most = 5 }: { post: CommunityPost; most?: number }) {
   const { closed, pinned, labels } = post;
-  if (!closed && !pinned && labels.length === 0) return null;
+  // Only a requirement says it's open: a social post has nothing to apply to
+  const open = !closed && post.type === 'REQUIREMENT';
+  if (!open && !closed && !pinned && labels.length === 0) return null;
   return (
     <ul className="flex flex-wrap gap-1.5" aria-label="Labels">
+      {open && (
+        <li className={cn(LABEL, 'bg-emerald-700 text-white ring-emerald-700')}>
+          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-white" aria-hidden="true" /> Open
+        </li>
+      )}
       {closed && (
         <li className={cn(LABEL, 'bg-slate-700 text-white ring-slate-700')}>
           <Lock className="h-3 w-3 shrink-0" aria-hidden="true" /> Closed

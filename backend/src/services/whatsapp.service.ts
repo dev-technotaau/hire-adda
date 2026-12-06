@@ -17,7 +17,12 @@ export const sendWhatsAppMessage = async (
   to: string,
   templateName: string,
   languageCode = 'en',
-  components?: any[]
+  components?: any[],
+  /**
+   * Our tag for this send, which Meta echoes on each of its delivery callbacks
+   * as `biz_opaque_callback_data` (utils/whatsapp-notice-tag; 6 Dec 2026)
+   */
+  opaqueId?: string | null
 ): Promise<boolean> => {
   if (!(await isFeatureEnabled('enableWhatsApp'))) {
     logger.debug('WhatsApp disabled via feature flag — skipping');
@@ -41,6 +46,7 @@ export const sendWhatsAppMessage = async (
     messaging_product: 'whatsapp',
     to: normalizedTo,
     type: 'template',
+    ...(opaqueId ? { biz_opaque_callback_data: opaqueId } : {}),
     template: {
       name: templateName,
       language: { code: languageCode },

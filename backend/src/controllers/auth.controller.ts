@@ -87,6 +87,13 @@ export const login = async (req: Request, res: Response, next: NextFunction): Pr
       },
     });
   } catch (error) {
+    // The password checked out; the sign-in waits for the code it sent to the
+    // number or the email (6 Dec 2026), as it waits for a second factor
+    const code = (error as AppError | undefined)?.code;
+    if (code === 'MOBILE_NOT_VERIFIED' || code === 'EMAIL_NOT_VERIFIED') {
+      res.locals.auditOutcome = 'INCOMPLETE';
+      res.locals.auditReason = `${code}: waiting for the code it sent`;
+    }
     next(error);
   }
 };

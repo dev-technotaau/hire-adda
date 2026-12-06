@@ -4,7 +4,8 @@ import SuggestionInput from '@/components/onboarding/SuggestionInput';
 import DatePicker from '@/components/ui/DatePicker';
 import Switch from '@/components/ui/Switch';
 import Textarea from '@/components/ui/Textarea';
-import { addDays, indiaDay, pickerDate } from '@/lib/community/india-time';
+import { addDays, indiaDay, longDay, pickerDate } from '@/lib/community/india-time';
+import { ownLastDay } from '@/lib/community/post-content';
 import { Field, Section, useEditorContext, useIssue } from './context';
 
 /**
@@ -14,9 +15,23 @@ import { Field, Section, useEditorContext, useIssue } from './context';
 export default function OptionsField() {
   const { content, change, setup, readOnly } = useEditorContext();
   const endIssue = useIssue('endsOn');
-  const { openDays, archiveDays } = setup.endDates;
+  const { openDays, autoArchive, archiveDays } = setup.endDates;
   const today = indiaDay();
   const days = (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`;
+  // Missing from an older API: closed posts do move
+  const afterClosing =
+    autoArchive === false
+      ? 'Closed posts stay on the site, marked Closed.'
+      : `Closed posts move to Archive ${days(archiveDays)} later.`;
+  // A requirement also closes at the end of its last date to apply, if that's first
+  const applyBy = content.type === 'REQUIREMENT' ? (content.requirement?.applyBy ?? null) : null;
+  const closesOn = ownLastDay(content);
+  const whenItCloses =
+    closesOn === null
+      ? `Without one or a last date to apply, it closes ${days(openDays)} after it’s published.`
+      : applyBy && closesOn === applyBy && closesOn !== content.endsOn
+        ? `It closes at the end of its last date to apply, ${longDay(applyBy)}${content.endsOn ? ', which comes first' : ''}.`
+        : 'It closes at the end of this day.';
 
   return (
     <>
@@ -31,7 +46,7 @@ export default function OptionsField() {
             error={endIssue}
             helperText={
               content.type === 'REQUIREMENT'
-                ? `Without one, it closes ${days(openDays)} after it’s published. Closed posts move to Archive ${days(archiveDays)} later.`
+                ? `${whenItCloses} ${afterClosing}`
                 : 'The post closes at the end of this day. Without one, it stays open.'
             }
             disabled={readOnly}

@@ -3,11 +3,15 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { usePathname } from 'next/navigation';
 import Lenis from 'lenis';
+import { useMediaQuery } from '@/hooks/use-media-query';
+import { keepScrollStateOffClasses, MOUSE_POINTER } from '@/lib/lenis-state';
 import { registerSmoothScroll } from '@/lib/scroll-lock';
 
 /**
  * Global smooth scroll provider using Lenis.
- * - Disabled on touch devices (native momentum scroll is better)
+ * - Only while the main pointer is a mouse or trackpad (MOUSE_POINTER): a
+ *   touch screen keeps the browser's own momentum scroll, while a laptop
+ *   with a touch screen still glides for its mouse and trackpad
  * - Leaves every box that scrolls on its own (tables, modals, sidebars,
  *   dropdowns) to the browser while it can still scroll that way
  *   (`allowNestedScroll`); `data-lenis-prevent` is no longer needed for it
@@ -51,16 +55,16 @@ function startTabbingFrom(el: HTMLElement) {
 export default function SmoothScroll({ children }: { children: React.ReactNode }) {
   const lenisRef = useRef<Lenis | null>(null);
   const pathname = usePathname();
+  const mouse = useMediaQuery(MOUSE_POINTER);
 
   useEffect(() => {
-    // Skip on touch devices — native momentum scroll is smoother
-    const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
-    if (isTouchDevice) return;
+    // Only while the main pointer is a mouse or trackpad (lib/lenis-state.ts)
+    if (!mouse) return;
 
     const lenis = new Lenis({
       duration: 1.0,
       easing: (t: number) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
-      touchMultiplier: 0, // Disable Lenis on touch (handled by guard above)
+      touchMultiplier: 0, // Touches stay the browser's own, a laptop's touch screen's too
       infinite: false,
       // A wheel or trackpad over a box that scrolls on its own (a table, a
       // modal, a sidebar, a dropdown) scrolls that box, and the page once the
@@ -71,14 +75,19 @@ export default function SmoothScroll({ children }: { children: React.ReactNode }
     });
 
     lenisRef.current = lenis;
+    // Each scroll's start and end as attributes on <html>, not classes, which
+    // made the page stutter (lib/lenis-state.ts)
+    const undoScrollState = keepScrollStateOffClasses(lenis);
     // Paused while a dialog locks the page (lib/scroll-lock.ts)
     registerSmoothScroll(lenis);
 
+    // Stopped with this Lenis: it can stop and start again now, when the main pointer changes
+    let frame = 0;
     function raf(time: number) {
       lenis.raf(time);
-      requestAnimationFrame(raf);
+      frame = requestAnimationFrame(raf);
     }
-    requestAnimationFrame(raf);
+    frame = requestAnimationFrame(raf);
 
     // Override native scrollIntoView to use Lenis
     const originalScrollIntoView = Element.prototype.scrollIntoView;
@@ -111,12 +120,15 @@ export default function SmoothScroll({ children }: { children: React.ReactNode }
     };
 
     return () => {
+      cancelAnimationFrame(frame);
       registerSmoothScroll(null);
+      undoScrollState();
       lenis.destroy();
       lenisRef.current = null;
       Element.prototype.scrollIntoView = originalScrollIntoView;
     };
-  }, []);
+    // Starts or stops if the main pointer changes, as a 2-in-1 going into tablet mode
+  }, [mouse]);
 
   // A new page has gone in, and Next has already jumped to its top (its layout effects
   // sit inside `children`, so they run before this one). A wheel scroll still gliding
@@ -138,7 +150,7 @@ export default function SmoothScroll({ children }: { children: React.ReactNode }
   // like /pricing/employer#vendor_connect only ever worked on a hard reload.
   // Drive the scroll through Lenis instead (with a sticky-header offset),
   // retrying until the section has mounted after a client-side navigation.
-  // Falls back to native scrollIntoView on touch devices (Lenis disabled).
+  // Falls back to native scrollIntoView where Lenis is off (no mouse or trackpad).
   useEffect(() => {
     const HEADER_OFFSET = 96; // clears the sticky h-20 (80px) header
 

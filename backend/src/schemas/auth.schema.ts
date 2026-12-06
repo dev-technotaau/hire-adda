@@ -82,6 +82,13 @@ const namingIssue = (data: { email?: string; mobileNumber?: string }) => {
 // ===============================
 // Login
 // ===============================
+
+/** A code sent to confirm an email or a number: digits only (spaces typed around it go) */
+const signInCode = z
+  .string()
+  .trim()
+  .regex(/^\d{4,8}$/, 'Enter the code we sent you');
+
 export const loginSchema = z.object({
   body: z
     .object({
@@ -90,6 +97,15 @@ export const loginSchema = z.object({
       mobileNumber: e164PhoneOptional,
       password: z.string().min(1, 'Password is required'),
       mfaCode: z.string().min(6).max(9).optional(),
+      /**
+       * A sign-in waiting for a code brings it here (6 Dec 2026): the one
+       * texted to the mobile number it signs in with, while that isn't
+       * verified, or the one emailed while the email isn't confirmed
+       */
+      mobileCode: signInCode.optional(),
+      emailCode: signInCode.optional(),
+      /** That sign-in's own token, in place of a new CAPTCHA (services/sign-in-step.service.ts) */
+      signInStep: z.string().min(1).max(512).optional(),
       rememberMe: z.boolean().optional(),
       trustDevice: z.boolean().optional(),
       trustDeviceToken: z.string().optional(),

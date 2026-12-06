@@ -343,3 +343,37 @@ describe("the share kit's links", () => {
     await expect(shareKit(id)).rejects.toMatchObject({ code: 'COMMUNITY_NOT_LIVE' });
   });
 });
+
+describe('a closed post’s day for Archive', () => {
+  const viewer = staff(uuid(4), ['community.posts.view']);
+  const DUE = new Date(NOW.getTime() + 15 * 86_400_000);
+  const rows = async () =>
+    (await listPosts(listQuery.parse({ status: 'PUBLISHED' }), viewer)).rows;
+
+  beforeEach(() => db.reset());
+
+  it('shows staff when it moves, and nothing while Settings keep closed posts', async () => {
+    const post = await db.prisma.communityPost.create({
+      data: {
+        status: 'PUBLISHED',
+        type: 'SOCIAL',
+        content: social(),
+        headline: 'A closed post',
+        slug: 'a-closed-post-x1',
+        publishedAt: NOW,
+        feedAt: NOW,
+        closedAt: NOW,
+        closedReason: 'STAFF',
+        archiveDueAt: DUE,
+        createdById: uuid(9),
+      },
+    });
+    expect(await rows()).toEqual([
+      expect.objectContaining({ id: post.id, archiveDueAt: DUE.toISOString() }),
+    ]);
+    await db.prisma.systemConfig.create({
+      data: { key: 'community.settings', value: { endDates: { autoArchive: false } } },
+    });
+    expect(await rows()).toEqual([expect.objectContaining({ id: post.id, archiveDueAt: null })]);
+  });
+});

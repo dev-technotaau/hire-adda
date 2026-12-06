@@ -115,10 +115,21 @@ router.post(
  *     summary: Login with an email or a verified mobile number, and the password
  *     description: >
  *       Send `email` or `mobileNumber` (E.164), never both. A mobile number
- *       names an account only when it's verified and the account is a
- *       candidate's or an employer's; any other number gets the same 401 as a
- *       wrong password. An account signing in by number still needs its email
- *       confirmed: that 403 (EMAIL_NOT_VERIFIED) carries `details.email`.
+ *       names a candidate's or an employer's account; any other number gets
+ *       the same 401 as a wrong password.
+ *
+ *       With the right password, a sign-in may wait for a code (6 Dec 2026).
+ *       A number that isn't verified yet answers 403 MOBILE_NOT_VERIFIED, and
+ *       an email that isn't confirmed yet answers 403 EMAIL_NOT_VERIFIED (by
+ *       number, with `details.email`). Either sends a code first, within the
+ *       resend limits. `details` says whether one went (`codeSent`), when
+ *       another may (`resendIn`, seconds) and carries `signInStep`, this
+ *       sign-in's token. Send the same request again with `signInStep`, in
+ *       place of a new CAPTCHA, and the code as `mobileCode` or `emailCode`;
+ *       without a code it sends a new one. A wrong code answers 400 saying
+ *       why (CODE_WRONG, CODE_EXPIRED, CODE_TRIES_USED). A `signInStep` that
+ *       has expired, or isn't this account's, answers 401
+ *       SIGN_IN_STEP_EXPIRED: sign in again.
  *     requestBody:
  *       required: true
  *       content:
@@ -131,17 +142,30 @@ router.post(
  *               mobileNumber: { type: string, description: 'E.164, e.g. +919876543210' }
  *               password: { type: string }
  *               mfaCode: { type: string, description: Required if MFA is enabled }
+ *               mobileCode: { type: string, description: The code texted to the number signing in }
+ *               emailCode: { type: string, description: The code emailed to confirm the email }
+ *               signInStep: { type: string, description: From the 403 that asked for the code }
  *     responses:
  *       200: { description: Login successful }
- *       401: { description: Invalid credentials }
+ *       400: { description: A wrong or expired code }
+ *       401: { description: Invalid credentials, or SIGN_IN_STEP_EXPIRED }
+ *       403: { description: MOBILE_NOT_VERIFIED or EMAIL_NOT_VERIFIED, a code was sent }
  *       423: { description: Account locked }
  */
 router.post(
   '/login',
-  // Skip Turnstile on MFA retry — token was already consumed on the initial attempt
-  (req, res, next) => (req.body.mfaCode ? next() : verifyTurnstile(req, res, next)),
+  // Turnstile once per sign-in. Skipped for the MFA retry (the token was
+  // already consumed on the initial attempt) and for a step that brings its
+  // sign-in's own token (6 Dec 2026), which login() checks before anything
+  // else: services/sign-in-step.service.ts
+  (req, res, next) =>
+    req.body.mfaCode || req.body.signInStep ? next() : verifyTurnstile(req, res, next),
   validate(loginSchema),
-  audit('AUTH_SIGN_IN', 'User', { anonymous: true, actorFromResponse: true }),
+  audit('AUTH_SIGN_IN', 'User', {
+    anonymous: true,
+    actorFromResponse: true,
+    redact: ['mobileCode', 'emailCode', 'signInStep'],
+  }),
   authController.login
 );
 

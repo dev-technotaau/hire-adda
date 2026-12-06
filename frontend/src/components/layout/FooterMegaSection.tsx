@@ -23,7 +23,7 @@
  */
 
 import { useState } from 'react';
-import Link from 'next/link';
+import IntentLink from '@/components/common/IntentLink';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import {
@@ -64,13 +64,13 @@ function FooterSection({ heading, items }: SectionProps) {
       <ul className="grid grid-cols-2 gap-x-4 gap-y-2 lg:grid-cols-5">
         {visible.map((item) => (
           <li key={item.id}>
-            <Link
+            <IntentLink
               href={curatedHref(item)}
               aria-label={curatedAriaLabel(item)}
               className="block rounded text-sm text-[var(--text-secondary)] transition-colors hover:text-[var(--primary)]"
             >
               {item.label}
-            </Link>
+            </IntentLink>
           </li>
         ))}
       </ul>

@@ -19,7 +19,7 @@ import { usePermissions } from '@/hooks/use-permissions';
 import { errorMessage } from '@/lib/api';
 import { postNumber } from '@/lib/community/format';
 import { dateTimeLabel, longDay, shortDate } from '@/lib/community/india-time';
-import { partNames } from '@/lib/community/post-content';
+import { ownLastDay, partNames } from '@/lib/community/post-content';
 import { cn } from '@/lib/utils';
 import { communityAdmin } from '@/services/community-admin.service';
 import type { ApiError } from '@/types/api';
@@ -330,6 +330,8 @@ export default function PostDetails({ id }: { id: string }) {
   }
 
   const { content } = post;
+  // Its last day or last date to apply, whichever is first: else it's the usual time
+  const lastDay = ownLastDay(content);
   const isLive = post.status === 'PUBLISHED';
   const mayChange =
     post.canEdit &&
@@ -493,7 +495,7 @@ export default function PostDetails({ id }: { id: string }) {
                 ['Published', when(post.publishedAt, post.publishedBy)],
                 ['Reposted', when(post.repostedAt)],
                 ['Edited', when(post.editedAt)],
-                ['Open until', content.endsOn ? longDay(content.endsOn) : when(post.endsAt)],
+                ['Open until', lastDay ? longDay(lastDay) : when(post.endsAt)],
                 [
                   'Closed',
                   post.closedAt

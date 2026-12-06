@@ -117,18 +117,49 @@ export const NO_OVERRIDE: Override = {
   overriddenAt: null,
 };
 
-/** When a post stops being open: its last day, or a requirement's usual time (D7). */
+/**
+ * The day a post's own dates close it, if they do: its last day, or a
+ * requirement's last date to apply, whichever comes first. Nobody can apply
+ * after that date, so the post can't stay open past it.
+ */
+export function ownLastDay(content: CommunityContent): string | null {
+  const applyBy = content.type === 'REQUIREMENT' ? (content.requirement?.applyBy ?? null) : null;
+  const days = [content.endsOn, applyBy].filter((day): day is string => Boolean(day));
+  // Days are written YYYY-MM-DD, so the first in order is the earliest
+  return days.sort()[0] ?? null;
+}
+
+/** When a post stops being open: its own last day, or a requirement's usual time (D7). */
 export function endsAtFor(
   content: CommunityContent,
   settings: CommunitySettings,
   publishedAt: Date
 ): Date | null {
-  if (content.endsOn) return endOfIndiaDay(content.endsOn);
+  const day = ownLastDay(content);
+  if (day) return endOfIndiaDay(day);
   if (content.type !== 'REQUIREMENT') return null;
   return new Date(publishedAt.getTime() + settings.endDates.openDays * 24 * 60 * 60_000);
 }
 
-/** Closing a post: when, why, and when it moves to Archive. */
+/**
+ * A post given a new last day (Reopen). A requirement's last date to apply
+ * before it moves to it too, or that date would close the post first.
+ */
+export function withLastDay(content: CommunityContent, endsOn: string): CommunityContent {
+  const req = content.requirement;
+  const moved = content.type === 'REQUIREMENT' && req?.applyBy && req.applyBy < endsOn;
+  return {
+    ...content,
+    endsOn,
+    ...(moved && req ? { requirement: { ...req, applyBy: endsOn } } : {}),
+  };
+}
+
+/**
+ * Closing a post: when, why, and when it moves to Archive. The date is set
+ * even while Settings keep closed posts (Never), so the post moves when it's
+ * due if that's switched back on (upkeep.ts).
+ */
 export const closing = (
   reason: 'ENDED' | 'STAFF',
   settings: CommunitySettings,

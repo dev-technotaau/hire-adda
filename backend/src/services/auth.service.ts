@@ -57,17 +57,25 @@ import { publishEvent } from '../kafka/producer';
 import { sendWelcomeEmail, sendWelcomeWhatsapp } from './welcome.service';
 import { KafkaTopics } from '../kafka/topics';
 import { trackServerEvent } from '../tracking/ingest';
-import { checkOtpAttempts, recentResends, resetOtpAttempts } from '../utils/otp-rate-limit';
+import {
+  checkOtpAttempts,
+  OTP_WINDOW_SECONDS,
+  recentResends,
+  resendsResumeIn,
+  resetOtpAttempts,
+} from '../utils/otp-rate-limit';
 import { sendPhoneCode, smsCodeText } from './phone-code.service';
 import {
   EMAIL_SIGN_IN_REFUSED,
   mayNameAccount,
+  mayVerifyAtSignIn,
   namesByMobile,
   signInLookup,
   signInRefused,
   signInRoleParam,
   type SignInIdentifier,
 } from './sign-in-account';
+import { signInStepAccount, signInStepExpired, signInStepToken } from './sign-in-step.service';
 
 const SALT_ROUNDS = 12;
 
@@ -228,29 +236,236 @@ export async function assertPassword(
   await checkPassword(user, password, refused);
 }
 
-function enforceResendLimits(lastSentAt: Date | null, resendCount: number): void {
-  const cooldown = getOtpResendCooldown();
-  const maxAttempts = getOtpMaxResendAttempts();
+/**
+ * Why another code can't be sent yet, and for how many seconds: too many sent
+ * lately, or the last one too recently. Null when one may go now.
+ */
+function resendHold(
+  lastSentAt: Date | null,
+  resendCount: number
+): { reason: 'max' | 'cooldown'; seconds: number } | null {
+  if (recentResends(lastSentAt, resendCount) >= getOtpMaxResendAttempts()) {
+    return { reason: 'max', seconds: resendsResumeIn(lastSentAt) };
+  }
+  if (lastSentAt) {
+    const elapsed = (Date.now() - lastSentAt.getTime()) / 1000;
+    const cooldown = getOtpResendCooldown();
+    if (elapsed < cooldown) return { reason: 'cooldown', seconds: Math.ceil(cooldown - elapsed) };
+  }
+  return null;
+}
 
-  if (recentResends(lastSentAt, resendCount) >= maxAttempts) {
+function enforceResendLimits(lastSentAt: Date | null, resendCount: number): void {
+  const hold = resendHold(lastSentAt, resendCount);
+  if (hold?.reason === 'max') {
     throw new AppError(
       'Maximum resend attempts reached. Please try again later.',
       429,
       'OTP_MAX_RESEND'
     );
   }
-
-  if (lastSentAt) {
-    const elapsed = (Date.now() - lastSentAt.getTime()) / 1000;
-    if (elapsed < cooldown) {
-      const remaining = Math.ceil(cooldown - elapsed);
-      throw new AppError(
-        `Please wait ${remaining} seconds before requesting another code`,
-        429,
-        'OTP_COOLDOWN'
-      );
-    }
+  if (hold) {
+    throw new AppError(
+      `Please wait ${hold.seconds} seconds before requesting another code`,
+      429,
+      'OTP_COOLDOWN'
+    );
   }
+}
+
+// ── A sign-in that waits for a code (6 Dec 2026) ──────────────────────
+//
+// The password was right, but the account's email isn't confirmed yet, or the
+// mobile number it signs in with isn't verified yet (sign-in-account.ts,
+// mayVerifyAtSignIn). The sign-in sends a code there and answers 403 with what
+// the form needs: this sign-in's own token in place of a new CAPTCHA
+// (sign-in-step.service.ts), whether a code went, and when another may. The
+// next request brings the code with the password again, and the sign-in goes
+// on. The number comes first, then the email.
+
+/** What the form is told about the code it now asks for */
+interface CodeWait {
+  /** False when one went too recently, or too many have: the last one still stands */
+  codeSent: boolean;
+  /** Seconds until another may be sent */
+  resendIn: number;
+}
+
+/**
+ * A code for a sign-in waiting on one, within the same limits as any resend.
+ * Past them it sends nothing and says when it may: never an error of its own,
+ * because the sign-in itself went right.
+ */
+async function sendSignInCode(
+  user: { id: string },
+  last: { sentAt: Date | null; resendCount: number },
+  send: () => Promise<unknown>
+): Promise<CodeWait> {
+  const hold = resendHold(last.sentAt, last.resendCount);
+  if (hold) return { codeSent: false, resendIn: hold.seconds };
+  try {
+    await checkOtpAttempts(user.id);
+  } catch (err) {
+    if (err instanceof AppError && err.code === 'OTP_RATE_LIMITED') {
+      return { codeSent: false, resendIn: OTP_WINDOW_SECONDS };
+    }
+    throw err;
+  }
+  await send();
+  return { codeSent: true, resendIn: getOtpResendCooldown() };
+}
+
+/** The answer that asks for a code, carrying this sign-in's token */
+function waitingForCode(
+  user: { id: string },
+  code: 'MOBILE_NOT_VERIFIED' | 'EMAIL_NOT_VERIFIED',
+  message: string,
+  details: CodeWait & { email?: string }
+): AppError {
+  return Object.assign(new AppError(message, 403, code), {
+    details: { ...details, signInStep: signInStepToken(user.id) },
+  });
+}
+
+type WaitingAccount = Pick<
+  User,
+  | 'id'
+  | 'email'
+  | 'role'
+  | 'mobileNumber'
+  | 'mobileVerificationToken'
+  | 'mobileVerificationExpires'
+  | 'mobileOtpLastSentAt'
+  | 'mobileOtpResendCount'
+  | 'emailVerificationToken'
+  | 'emailVerificationExpires'
+  | 'emailOtpLastSentAt'
+  | 'emailOtpResendCount'
+>;
+
+/** Who did it, for the audit entry of a number or an email verified at sign-in */
+interface SignInClient {
+  ipAddress?: string;
+  userAgent?: string;
+}
+
+/** The sign-in waits for the code texted to the number it named */
+async function waitForNumberCode(user: WaitingAccount): Promise<AppError> {
+  // Found by this number (sign-in-account.ts), so it's on the account
+  const number = user.mobileNumber as string;
+  const wait = await sendSignInCode(
+    user,
+    { sentAt: user.mobileOtpLastSentAt, resendCount: user.mobileOtpResendCount },
+    // Not quiet: the password was right, so they may know why a number can't get one
+    () =>
+      sendPhoneCode({
+        purpose: 'verify-mobile',
+        subject: subjectOf(user.id, number),
+        to: number,
+        minutes: getOtpExpiryMinutes(),
+        text: smsCodeText.verify,
+        smsPurpose: 'otp.mobile_verify_sign_in',
+        userId: user.id,
+        save: (stored, expiresAt) =>
+          prisma.user.update({
+            where: { id: user.id },
+            data: {
+              mobileVerificationToken: stored,
+              mobileVerificationExpires: expiresAt,
+              mobileOtpResendCount:
+                recentResends(user.mobileOtpLastSentAt, user.mobileOtpResendCount) + 1,
+              mobileOtpLastSentAt: new Date(),
+            },
+          }),
+      })
+  );
+  return waitingForCode(
+    user,
+    'MOBILE_NOT_VERIFIED',
+    wait.codeSent
+      ? 'We’ve sent a code to your mobile number. Enter it to verify the number and sign in.'
+      : 'Enter the code we sent to your mobile number to verify it and sign in.',
+    wait
+  );
+}
+
+/** The sign-in waits for the code emailed to confirm the account's email */
+async function waitForEmailCode(user: WaitingAccount, byMobile: boolean): Promise<AppError> {
+  const wait = await sendSignInCode(
+    user,
+    { sentAt: user.emailOtpLastSentAt, resendCount: user.emailOtpResendCount },
+    () => sendEmailConfirmationCode(user)
+  );
+  return waitingForCode(
+    user,
+    'EMAIL_NOT_VERIFIED',
+    wait.codeSent
+      ? 'We’ve sent a code to your email. Enter it to confirm your email and sign in.'
+      : 'Enter the code we sent to your email to confirm it and sign in.',
+    // Signed in by number, which email it is. The password was right, so it's
+    // theirs to see; by email it was typed
+    { ...wait, ...(byMobile ? { email: user.email } : {}) }
+  );
+}
+
+/** The number a sign-in named, verified with the code sent to it */
+async function confirmNumberAtSignIn(
+  user: WaitingAccount,
+  code: string,
+  client: SignInClient
+): Promise<void> {
+  const number = user.mobileNumber as string;
+  // The password was right, so the answer may say what's wrong with the code
+  await requireCode({
+    purpose: 'verify-mobile',
+    subject: subjectOf(user.id, number),
+    code,
+    stored: user.mobileVerificationToken,
+    expiresAt: user.mobileVerificationExpires,
+    sentTo: number,
+  });
+  await mobileVerified(user, number);
+  AuditService.log({
+    action: 'AUTH_MOBILE_VERIFY',
+    entity: 'User',
+    entityId: user.id,
+    performedBy: user.id,
+    ipAddress: client.ipAddress,
+    userAgent: client.userAgent,
+    details: { via: 'sign-in' },
+  }).catch(() => {});
+}
+
+/** The account's email, confirmed at sign-in with the code sent to it */
+async function confirmEmailAtSignIn(
+  user: WaitingAccount,
+  code: string,
+  client: SignInClient
+): Promise<void> {
+  await requireCode({
+    purpose: 'verify-email',
+    subject: user.email,
+    code,
+    stored: user.emailVerificationToken,
+    expiresAt: user.emailVerificationExpires,
+  });
+  await prisma.user.update({ where: { id: user.id }, data: EMAIL_CONFIRMED });
+  await emailConfirmed(user);
+  // Conversion: the sign-up's email confirmed, once (as the verify-email route records it)
+  void trackServerEvent(
+    user.id,
+    { name: 'email_verified' },
+    { role: user.role, dedupeKey: `email_verified:${user.id}` }
+  );
+  AuditService.log({
+    action: 'AUTH_EMAIL_VERIFY',
+    entity: 'User',
+    entityId: user.id,
+    performedBy: user.id,
+    ipAddress: client.ipAddress,
+    userAgent: client.userAgent,
+    details: { via: 'sign-in' },
+  }).catch(() => {});
 }
 
 // ===============================
@@ -491,16 +706,29 @@ export const login = async (
   const byMobile = namesByMobile(data);
   // One answer for every refusal: no account, a number that can't be used, a wrong password
   const refused = signInRefused(data);
+  // A step that brings a code brings its sign-in's token in place of a CAPTCHA
+  // (sign-in-step.service.ts). One that isn't good goes no further: nothing is
+  // looked up and no password compared, so it can never stand in for Turnstile
+  const stepAccount =
+    data.signInStep === undefined ? undefined : signInStepAccount(data.signInStep);
+  if (stepAccount === null) throw signInStepExpired();
 
   // Find user (include company profile basics for immediate header display)
-  const user = await accountNamedBy(data, (where) =>
-    prisma.user.findUnique({
-      where,
-      include: {
-        companyProfile: { select: { logo: true, coverImage: true, companyName: true } },
-      },
-    })
-  );
+  const where = signInLookup(data);
+  const found = where
+    ? await prisma.user.findUnique({
+        where,
+        include: {
+          companyProfile: { select: { logo: true, coverImage: true, companyName: true } },
+        },
+      })
+    : null;
+  // A candidate's or an employer's number not verified yet names the account
+  // here only, to be verified with a code (sign-in-account.ts, 6 Dec 2026)
+  const verifiesNumber = Boolean(found && mayVerifyAtSignIn(data, found));
+  const user = found && (verifiesNumber || mayNameAccount(data, found)) ? found : null;
+  // Another account's sign-in, or none: before the password, as above
+  if (stepAccount !== undefined && stepAccount !== user?.id) throw signInStepExpired();
   if (!user) {
     await comparedForNoAccount(password);
     throw new AppError(refused, 401);
@@ -508,18 +736,20 @@ export const login = async (
 
   await checkPassword(user, password, refused);
 
-  // Check email verification (after password to prevent enumeration). The
-  // account still needs its email confirmed when it signs in by number
+  // Only now, with the password right, the codes (6 Dec 2026): the number the
+  // sign-in names, if it isn't verified yet, then the email, if it isn't
+  // confirmed yet. Each is sent when the sign-in reaches it, and the sign-in
+  // goes on once the next request brings it
+  const client: SignInClient = { ipAddress, userAgent };
+  if (verifiesNumber) {
+    if (!data.mobileCode) throw await waitForNumberCode(user);
+    await confirmNumberAtSignIn(user, data.mobileCode, client);
+    user.isMobileVerified = true;
+  }
   if (!user.isEmailVerified) {
-    const unverified = new AppError(
-      'Please verify your email before logging in. Check your inbox for the verification code.',
-      403,
-      'EMAIL_NOT_VERIFIED'
-    );
-    // Signed in by number, the page that confirms the email needs to know which
-    // one it is. The password was right, so it's theirs to see
-    if (byMobile) Object.assign(unverified, { details: { email: user.email } });
-    throw unverified;
+    if (!data.emailCode) throw await waitForEmailCode(user, byMobile);
+    await confirmEmailAtSignIn(user, data.emailCode, client);
+    user.isEmailVerified = true;
   }
 
   // Check MFA
@@ -736,6 +966,7 @@ export const logoutEverywhere = async (
         to: target,
         templateName: tmpl.templateName,
         components: tmpl.components,
+        userId,
       });
     }
   } catch (waErr) {
@@ -928,6 +1159,49 @@ async function refreshWithUsedToken(
 // ===============================
 // Verify Email
 // ===============================
+
+/** What a confirmed email changes on the account, wherever it was confirmed */
+const EMAIL_CONFIRMED = {
+  isEmailVerified: true,
+  emailVerificationToken: null,
+  emailVerificationExpires: null,
+  emailOtpResendCount: 0,
+  emailOtpLastSentAt: null,
+} satisfies Prisma.UserUpdateInput;
+
+/**
+ * What follows a confirmed email, wherever it was confirmed: the verify-email
+ * page or its link, or the sign-in that waited for it (6 Dec 2026)
+ */
+async function emailConfirmed(user: { id: string; email: string; role: Role }): Promise<void> {
+  // Reset OTP attempt counter after successful verification
+  resetOtpAttempts(user.id).catch(() => {});
+
+  logger.info(`Email verified: ${user.email}`);
+
+  // Fire the welcome EMAIL now that email is verified — the registration-time
+  // welcome skipped it because email wasn't verified yet. Fire-and-forget.
+  sendWelcomeEmail(user.id).catch(() => {});
+
+  // Company integrity: what waited for a confirmed email — the request to
+  // join a company reaches it, verified owners hear of a look-alike company.
+  // An account made from a team invitation takes its seat first (awaited:
+  // the next page already shows the company; it never throws).
+  if (user.role === 'EMPLOYER') {
+    const { acceptSignupInvitation } = await import('./team.service');
+    await acceptSignupInvitation(user.id);
+    void import('./company-integrity.service')
+      .then(({ afterEmployerEmailVerified }) => afterEmployerEmailVerified(user.id))
+      .catch(() => {});
+    // Enterprise quotes they sent as a guest with this email become theirs,
+    // offers included (23 Nov 2026; after the seat above, so a team member's
+    // go to the company)
+    void import('./quote.service')
+      .then(({ linkGuestQuotesToUser }) => linkGuestQuotesToUser(user.id, user.email))
+      .catch(() => {});
+  }
+}
+
 export interface EmailVerified {
   account: { id: string; role: Role };
   /** The new account, signed in. Null when it has to sign in itself */
@@ -1000,41 +1274,12 @@ export const verifyEmail = async (
   await prisma.user.update({
     where: { id: user.id },
     data: {
-      isEmailVerified: true,
-      emailVerificationToken: null,
-      emailVerificationExpires: null,
-      emailOtpResendCount: 0,
-      emailOtpLastSentAt: null,
+      ...EMAIL_CONFIRMED,
       ...(signsIn ? { lastLoginAt: now, lastLoginIp: ipAddress } : {}),
     },
   });
 
-  // Reset OTP attempt counter after successful verification
-  resetOtpAttempts(user.id).catch(() => {});
-
-  logger.info(`Email verified: ${user.email}`);
-
-  // Fire the welcome EMAIL now that email is verified — the registration-time
-  // welcome skipped it because email wasn't verified yet. Fire-and-forget.
-  sendWelcomeEmail(user.id).catch(() => {});
-
-  // Company integrity: what waited for a confirmed email — the request to
-  // join a company reaches it, verified owners hear of a look-alike company.
-  // An account made from a team invitation takes its seat first (awaited:
-  // the next page already shows the company; it never throws).
-  if (user.role === 'EMPLOYER') {
-    const { acceptSignupInvitation } = await import('./team.service');
-    await acceptSignupInvitation(user.id);
-    void import('./company-integrity.service')
-      .then(({ afterEmployerEmailVerified }) => afterEmployerEmailVerified(user.id))
-      .catch(() => {});
-    // Enterprise quotes they sent as a guest with this email become theirs,
-    // offers included (23 Nov 2026; after the seat above, so a team member's
-    // go to the company)
-    void import('./quote.service')
-      .then(({ linkGuestQuotesToUser }) => linkGuestQuotesToUser(user.id, user.email))
-      .catch(() => {});
-  }
+  await emailConfirmed(user);
 
   if (!signsIn) return { account: { id: user.id, role: user.role }, session: null };
 
@@ -1159,6 +1404,7 @@ async function sendResetCodeByWhatsapp(user: User, otp: string): Promise<void> {
         to: target,
         templateName: tmpl.templateName,
         components: tmpl.components,
+        userId: user.id,
       });
     }
   } catch (waErr) {
@@ -1456,6 +1702,18 @@ export const resendEmailVerification = async (rawEmail: string): Promise<void> =
 
   enforceResendLimits(user.emailOtpLastSentAt, user.emailOtpResendCount);
 
+  await sendEmailConfirmationCode(user);
+  logger.info(`Resent email verification for ${user.email}`);
+};
+
+/**
+ * A new code to confirm the account's email, counted as a resend: from the
+ * verify-email page, or from a sign-in that waits for it (6 Dec 2026). The
+ * caller checks the limits first.
+ */
+async function sendEmailConfirmationCode(
+  user: Pick<User, 'id' | 'email' | 'role' | 'emailOtpLastSentAt' | 'emailOtpResendCount'>
+): Promise<void> {
   const verification = await issueCode('verify-email', user.email);
   const verificationExpires = new Date(Date.now() + getOtpExpiryMinutes() * 60 * 1000);
 
@@ -1484,8 +1742,7 @@ export const resendEmailVerification = async (rawEmail: string): Promise<void> =
   } catch (error) {
     logger.error('Failed to queue verification email', error);
   }
-  logger.info(`Resent email verification for ${user.email}`);
-};
+}
 
 // ===============================
 // Verify Mobile
@@ -1504,6 +1761,17 @@ export const verifyMobile = async (mobileNumber: string, otp: string): Promise<v
     : 'wrong';
   if (!user || result !== 'ok') throw codeRefused();
 
+  await mobileVerified(user, mobileNumber);
+};
+
+/**
+ * A number confirmed with its code, and what follows, wherever it was
+ * confirmed: Settings, or the sign-in that named it (6 Dec 2026)
+ */
+async function mobileVerified(
+  user: { id: string; role: Role },
+  mobileNumber: string
+): Promise<void> {
   await prisma.user.update({
     where: { id: user.id },
     data: {
@@ -1529,16 +1797,17 @@ export const verifyMobile = async (mobileNumber: string, otp: string): Promise<v
   }
 
   // Fire the welcome SMS on first mobile verification (respects the SMS flag).
-};
+}
 
 // ===============================
 // Resend Mobile OTP
 // ===============================
 export const resendMobileOtp = async (mobileNumber: string): Promise<void> => {
   const user = await prisma.user.findUnique({ where: { mobileNumber } });
-  if (!user) return; // Silent return to prevent mobile number enumeration
-
-  if (user.isMobileVerified) throw new AppError('Mobile already verified', 400);
+  // The same silence for a number with no account and for one already verified
+  // (6 Dec 2026): anyone can ask, and "already verified" said the number had an
+  // account (sign-in-account.ts). Settings only asks for a number not verified yet
+  if (!user || user.isMobileVerified) return;
 
   // Rate-limit OTP sends per user
   await checkOtpAttempts(user.id);
@@ -1647,6 +1916,7 @@ export const verifyWhatsapp = async (
       to: targetNumber,
       templateName: tmpl.templateName,
       components: tmpl.components,
+      userId,
     });
   } catch (error) {
     logger.error('Failed to send WhatsApp OTP', error);
@@ -1786,6 +2056,7 @@ export const changeWhatsappNumber = async (
       to: targetNumber,
       templateName: tmpl.templateName,
       components: tmpl.components,
+      userId,
     });
   } catch (error) {
     logger.error('Failed to send WhatsApp OTP for number change', error);
@@ -1936,6 +2207,7 @@ export const confirmChangeEmail = async (userId: string, otp: string): Promise<v
         to: target,
         templateName: tmpl.templateName,
         components: tmpl.components,
+        userId,
       });
     }
   } catch (waErr) {

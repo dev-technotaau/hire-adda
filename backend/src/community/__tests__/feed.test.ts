@@ -417,6 +417,7 @@ describe('the page’s settings', () => {
     expect(open).toMatchObject({ on: true, preview: false });
     expect(Object.keys(open.page ?? {}).sort()).toEqual([
       'archiveDays',
+      'autoArchive',
       'cardEvery',
       'cards',
       'heading',

@@ -313,7 +313,7 @@ export default function PostStep({
                 value={forAll.endsOn ?? ''}
                 minDate={pickerDate(today)}
                 maxDate={pickerDate(addDays(today, 366))}
-                helperText={`Without one, requirements close ${many(setup.endDates.openDays, 'day')} after they’re published.`}
+                helperText={`Requirements close at the end of their last date to apply, if that’s first. Without either, they close ${many(setup.endDates.openDays, 'day')} after they’re published.`}
                 onChange={(day) => set({ endsOn: day || null })}
               />
             </div>

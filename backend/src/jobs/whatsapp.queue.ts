@@ -31,6 +31,8 @@ export async function addWhatsAppJob(
     params?: string[];
     languageCode?: string;
     components?: any[];
+    /** Whose code or notice it is: named by a delivery failure (utils/whatsapp-notice-tag) */
+    userId?: string;
   },
   priority?: number
 ) {

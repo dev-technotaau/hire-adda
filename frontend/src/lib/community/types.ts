@@ -232,6 +232,8 @@ export interface CommunityPageSettings {
     oneTapContact: boolean;
     safetyMessage: string;
     openDays: number;
+    /** Whether closed posts move to Archive by themselves. Missing from an older API: they do. */
+    autoArchive?: boolean;
     archiveDays: number;
   } | null;
   /** A staff member's early look, while it's off for everyone else */

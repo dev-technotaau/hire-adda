@@ -378,6 +378,36 @@ spec:
             description: '{{ $value }} send failures/sec over the last 10 minutes — check Meta error codes + channel quality.'
             runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#whatsappsendfailurespike'
 
+        # ── The app's own codes and notices (6 Dec 2026) ──
+        # Verification codes, security notices and the other notifications
+        # (jobs/whatsapp.worker) carry a notice tag that Meta echoes on each
+        # delivery callback, so their outcomes are counted per template. One
+        # failure (a number that isn't on WhatsApp) doesn't fire; three in an
+        # hour mean something broader: a template, the number, the token.
+        - alert: WhatsAppNoticesNotDelivered
+          expr: |
+            sum(increase(wa_notice_statuses_total{status="failed"}[1h])) >= 3
+          for: 5m
+          labels:
+            severity: warning
+            team: backend
+          annotations:
+            summary: '{{ $value | humanize }} WhatsApp codes or notices were not delivered in the last hour'
+            description: 'Meta accepted them, then reported them failed. By template and error code: wa_notice_statuses_total{status="failed"}. The backend log names each account ("WhatsApp notice not delivered").'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#whatsappnoticesnotdelivered'
+
+        - alert: WhatsAppNoticesNotSent
+          expr: |
+            sum(increase(wa_notice_sends_total{result="failed"}[1h])) >= 3
+          for: 5m
+          labels:
+            severity: warning
+            team: backend
+          annotations:
+            summary: '{{ $value | humanize }} tries at sending WhatsApp codes or notices failed in the last hour'
+            description: 'Meta refused them, or the request failed. By template: wa_notice_sends_total{result="failed"}. The reason is in the backend log ("Failed to send WhatsApp").'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#whatsappnoticesnotsent'
+
         # ── Channel quality dropped to RED ──
         - alert: WhatsAppQualityRed
           expr: |

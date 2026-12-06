@@ -16,7 +16,7 @@ import Input from '@/components/ui/Input';
 import PhoneInput from '@/components/ui/PhoneInput';
 import OtpInput from '@/components/auth/OtpInput';
 import PasswordStrength from '@/components/auth/PasswordStrength';
-import Turnstile from '@/components/auth/Turnstile';
+import { TURNSTILE_WAIT_TEXT, useTurnstileToken } from '@/hooks/use-turnstile-token';
 import { showToast } from '@/components/ui/Toast';
 import { authService } from '@/services/auth.service';
 import { forgotPasswordSchema, type ForgotPasswordFormData } from '@/validators/auth';
@@ -56,7 +56,10 @@ export default function ForgotPasswordPage() {
   const [isLoading, setIsLoading] = useState(false);
   // Where the code went: the email, or the mobile number (5 Dec 2026)
   const [submittedTo, setSubmittedTo] = useState<ForgotPasswordRequest | null>(null);
-  const [turnstileToken, setTurnstileToken] = useState('');
+  // Every send takes a check of its own, the first and each "Resend": the API
+  // asks for one, and a used token is refused (6 Dec 2026: "Resend" sent none,
+  // and a second try sent the spent one)
+  const captcha = useTurnstileToken();
 
   // OTP step state
   const [otp, setOtp] = useState('');
@@ -112,9 +115,13 @@ export default function ForgotPasswordPage() {
     const named: ForgotPasswordRequest = data.email
       ? { email: data.email }
       : { mobileNumber: data.mobileNumber ?? '' };
+    if (!captcha.ready) {
+      showToast.info(TURNSTILE_WAIT_TEXT);
+      return;
+    }
     setIsLoading(true);
     try {
-      await authService.forgotPassword(named, turnstileToken || undefined);
+      await authService.forgotPassword(named, captcha.spend());
       setSubmittedTo(named);
       setResendTimer(otpConfig.RESEND_COOLDOWN);
       setStep('otp');
@@ -129,9 +136,13 @@ export default function ForgotPasswordPage() {
 
   const handleResend = async () => {
     if (!submittedTo) return;
+    if (!captcha.ready) {
+      showToast.info(TURNSTILE_WAIT_TEXT);
+      return;
+    }
     setIsResending(true);
     try {
-      await authService.forgotPassword(submittedTo);
+      await authService.forgotPassword(submittedTo, captcha.spend());
       showToast.success('New verification code sent!');
       setResendTimer(otpConfig.RESEND_COOLDOWN);
       setOtp('');
@@ -261,7 +272,7 @@ export default function ForgotPasswordPage() {
                   }}
                 />
 
-                <Turnstile onSuccess={setTurnstileToken} onExpire={() => setTurnstileToken('')} />
+                {captcha.widget}
 
                 <Button
                   type="submit"
@@ -363,6 +374,8 @@ export default function ForgotPasswordPage() {
                       </Tooltip>
                     )}
                   </p>
+                  {/* "Resend Code"'s own check */}
+                  {captcha.widget}
                 </div>
 
                 {/* New password fields */}

@@ -3440,27 +3440,37 @@ never in the address). `/portal/login` stays email-only (`loginSchema`).
 ```ts
 router.post(
   '/login',
-  // Skip Turnstile on MFA retry — token was already consumed on the initial attempt
-  (req, res, next) => (req.body.mfaCode ? next() : verifyTurnstile(req, res, next)),
+  // Turnstile once per sign-in: skipped for the MFA retry and for a step that
+  // brings its sign-in's own token, which login() checks before anything else
+  (req, res, next) =>
+    req.body.mfaCode || req.body.signInStep ? next() : verifyTurnstile(req, res, next),
   validate(loginSchema),
+  audit('AUTH_SIGN_IN', 'User', { anonymous: true, actorFromResponse: true, redact: [...] }),
   authController.login,
 );
 ```
 
 Accepted body: `email` **or** `mobileNumber` (E.164, normalised by `e164Phone`; exactly one),
-`password`, optional `mfaCode` (6–9 chars, allowing 8-char backup codes),
-`rememberMe`, `trustDevice`, `trustDeviceToken`.
+`password`, optional `mfaCode` (6–9 chars, allowing 8-char backup codes), optional `mobileCode`
+and `emailCode` (4–8 digits) with `signInStep` (see step 6), `rememberMe`, `trustDevice`,
+`trustDeviceToken`. The audit entry keeps neither the codes nor the token.
 
 **The `login()` sequence in `auth.service.ts`:**
 
+0. A `signInStep` that isn't good (its signature, its 15 minutes) ends the sign-in at once:
+   `401 SIGN_IN_STEP_EXPIRED`, with nothing looked up and no password compared. So does a good one
+   that names another account than the request (checked once the account is found, still before
+   the password). It can never stand in for the CAPTCHA of a password guess.
 1. Load the user by lower-cased email, or by mobile number, including
    `companyProfile { logo, coverImage, companyName }` so the header can paint immediately. A number
-   names an account only when it is verified and the account is a `CANDIDATE`'s or an `EMPLOYER`'s
-   (`services/sign-in-account.ts`); any other number is treated as no account and never counts a
-   try against anyone. No account → a bcrypt compare against a throwaway hash, so the time taken
-   doesn't say whether the account exists, then `401 Invalid email or password`, or for a number
-   _"Invalid mobile number or password. A mobile number can be used to sign in once it’s
-   verified."_: one answer whatever the reason.
+   names an account only when the account is a `CANDIDATE`'s or an `EMPLOYER`'s
+   (`services/sign-in-account.ts`). A verified one names it as an email does. One not verified yet
+   names it here only, to be verified with a code (`mayVerifyAtSignIn`, step 6). Any other number
+   (no account, a staff member's) is treated as no account and never counts a try against anyone.
+   No account → a bcrypt compare against a throwaway hash, so the time taken doesn't say whether
+   the account exists, then `401 Invalid email or password`, or for a number _"Invalid mobile
+   number or password. If this number isn’t on your account, sign in with your email."_: one
+   answer whatever the reason.
 2. `isActive === false` → `403 Your account has been deactivated.`
 3. `isSuspended === true` → `403 Your account has been suspended.`
 4. `lockUntil > now` → `423` with the remaining minutes.
@@ -3469,10 +3479,27 @@ Accepted body: `email` **or** `mobileNumber` (E.164, normalised by `e164Phone`; 
    (default 15) and a `423` is returned. Otherwise `401`. A new lock tells the account
    (`notifyAccountLocked`: the `accountLockedOut` email with the unlock time, `security_alert` on
    WhatsApp, in-app; essential), at most once a day so a stream of guesses can't flood the inbox.
-6. **Only after** the password check is `isEmailVerified` tested — an unverified account returns
-   `403` with code `EMAIL_NOT_VERIFIED`, so an attacker cannot use the verification state to probe
-   which emails exist. Signed in by number, that `403` also carries `details.email` (the password
-   was right), so the form can hand the address to `/auth/verify-email`.
+6. **Only after** the password check, the codes (6 Dec 2026), so an attacker cannot use the
+   verification state to probe which accounts exist:
+   - A number not verified yet (signing in by it): a code goes to it by Twilio Verify, the plain
+     SMS as the backup (`sendPhoneCode`, purpose `verify-mobile`, `smsPurpose`
+     `otp.mobile_verify_sign_in`, not quiet: the password was right, so Verify's refusal is told),
+     and the answer is `403 MOBILE_NOT_VERIFIED`.
+   - Then an email not confirmed yet: a fresh code by email (the sign-up code lasts 10 minutes),
+     and `403 EMAIL_NOT_VERIFIED`. Signed in by number, it carries `details.email`.
+   - Each code goes within the usual resend limits (`resendHold`: the cooldown, 5 an hour) and
+     `checkOtpAttempts`; past them nothing goes, and the answer still asks for the last code. The
+     `details` say `codeSent`, `resendIn` (seconds) and carry `signInStep`: the account's id and a
+     time 15 minutes on, signed with a key of its own from `JWT_SECRET`
+     (`services/sign-in-step.service.ts`), in place of a new CAPTCHA, since a Turnstile token works
+     once.
+   - The next request is the same with `signInStep` and the code as `mobileCode` or `emailCode`
+     (without one, a new code is sent). `requireCode` checks it and says what's wrong (`CODE_WRONG`,
+     `CODE_EXPIRED`, `CODE_TRIES_USED`); the right one verifies the number (`mobileVerified`, as
+     Settings does) or confirms the email (`EMAIL_CONFIRMED` and `emailConfirmed`, as the
+     verify-email page does, plus the `email_verified` conversion), each with its audit entry
+     (`AUTH_MOBILE_VERIFY` / `AUTH_EMAIL_VERIFY`, `details.via: 'sign-in'`), and the sign-in goes
+     on. The controller records these answers as `INCOMPLETE`, like the wait for a second factor.
 7. **MFA branch** (only when `user.mfaEnabled`):
    - If the request carried a `trustDeviceToken`, `verifyTrustedDevice()` checks it against
      `MfaTrustedDevice.tokenHash` with `expiresAt > now`. A hit skips MFA entirely.
@@ -4731,7 +4758,7 @@ Connected sockets auto-join `user:<id>`; `ADMIN` and `SUPER_ADMIN` additionally 
 | Code send limiter | `checkOtpAttempts`                                                                                     | 5 codes per 15 minutes per user, Redis key `otp:attempts:<userId>`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | Wrong codes       | `checkCode`                                                                                            | 5 tries per code, then a new one is needed (`CODE_TRIES`), Redis key `code:tries:<purpose>:<hash of the subject>` (§3.16.4)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | Account lockout   | `login()` and `verifyMfaRecovery()`                                                                    | `MAX_LOGIN_ATTEMPTS` (5) → `ACCOUNT_LOCK_DURATION_MINUTES` (15)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| CAPTCHA           | `verifyTurnstile` on `/register`, `/forgot-password` and non-MFA `/login`                              | Cloudflare Turnstile, `CF_TURNSTILE_SECRET_KEY` (required in production by a Zod `superRefine`). **Fails closed**: a production request with no key configured is rejected with _"CAPTCHA verification is unavailable"_, never waved through                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| CAPTCHA           | `verifyTurnstile` on `/register`, `/forgot-password` and non-MFA `/login`                              | Cloudflare Turnstile, `CF_TURNSTILE_SECRET_KEY` (required in production by a Zod `superRefine`). **Fails closed**: a production request with no key configured is rejected with _"CAPTCHA verification is unavailable"_, never waved through. A token works once: the forms that may send more than once spend theirs per request through `useTurnstileToken()`, and a sign-in's later code steps bring its signed `signInStep` instead (6 Dec 2026)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | CSRF              | `doubleCsrfProtection` on all `POST/PUT/PATCH/DELETE` under `/api`                                     | Stateless HMAC token `nonce.timestamp.signature` signed with `CSRF_SECRET`, 24-hour max age, timing-safe comparison, issued by `GET /api/csrf-token`. Server-to-server BFF calls bypass it by presenting `x-bff-secret === BFF_SECRET`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | Audit redaction   | `backend/src/middleware/audit.ts`                                                                      | `password`, `newpassword`, `currentpassword`, `confirmpassword`, `token`, `secret`, `mfacode`, `otp`, `refreshtoken`, `accesstoken` (among others) are recursively replaced with `[REDACTED]` before anything is written to `AuditLog`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | Audit entries     | `backend/src/middleware/audit.ts`                                                                      | Written once the response is sent (6 Nov 2026; before, ahead of the handler): a failed attempt is kept with `details.outcome` `FAILED` and its status (`INCOMPLETE` when the client left first), shown as a badge on the audit page. The entity id is `res.locals.auditEntityId`, else the route parameter (`idParam`, `id`, the one the entity is named after, else the first; never `token`/`secret`/`otp`/`password`/`signature`, which are also redacted in the stored URL), else the body `id`, a bulk request's one id (with `details.count`), a successful response's `data.id`, and on `/me` routes the account. Routes whose code writes the success entry use `{ failuresOnly: true }` (33 actions were logged twice)                                                                                                                                                                      |
@@ -10678,7 +10705,7 @@ The frontend checks too: `salaryHidden(job)` in `lib/job-stats.ts` is true for `
 
 So a guest sees at most 30 results, `total` is clamped to 30, and `loginRequired: true` says more than that matched, on every page. `totalMatching` keeps the true total, so the prompt can say how many more a signed-in visitor would find (true total minus the 30). `PublicJobListingShell` and `PublicCompanyListingShell` page guests through those 30 with the same `Pagination` as everyone else (2 pages of 20), show the login prompt on the last page, after the 30th result, and send a `?page=` past the end to the last page. `loginRequired` can't decide whether the controls show: hiding them on it left guests with 20 results and no way to the other 10. The frontend renders the prompts through `LoginToContinueBanner`, `TopStickyLoginBanner`, `StickyMobileBottomCta`, `InlineSignupCard` and `SidebarSignupCard` in `frontend/src/components/job-search/`.
 
-**Guest CTAs, filter suggestions and the relevance question (12 Nov 2026).** The prompts were redesigned. `InlineSignupCard` has a soft brand gradient, an animated drawing (job alerts, or companies to follow, by `variant`), three perks and sign up or log in; it lays itself out by its own width (`@container`). `LoginToContinueBanner` is a deep gradient with a padlock coming open over the waiting results, its perks now with checks instead of Sparkles. `SidebarSignupCard` has a gradient header with a ringing bell, and `variant` for companies. The drawings are inline SVGs in `components/job-search/cta/Illustrations.tsx`, in fixed brand colours, moved by the `cta-float`, `cta-swing`, `cta-ping` and `cta-shine` keyframes in `globals.css` (transform and opacity only, `motion-reduce:animate-none` everywhere). `NarrowResultsCta` and `StickyMobileBottomCta` lost their Sparkles too.
+**Guest CTAs, filter suggestions and the relevance question (12 Nov 2026).** The prompts were redesigned. `InlineSignupCard` has a soft brand gradient, an animated drawing (job alerts, or companies to follow, by `variant`), three perks and sign up or log in; it lays itself out by its own width (`@container`). `LoginToContinueBanner` is a deep gradient with a padlock coming open over the waiting results, its perks now with checks instead of Sparkles. `SidebarSignupCard` has a gradient header with a ringing bell, and `variant` for companies. The drawings are inline SVGs in `components/job-search/cta/Illustrations.tsx`, in fixed brand colours, moved by the `cta-float`, `cta-swing`, `cta-ping` and `cta-shine` keyframes in `globals.css` (transform and opacity only, `motion-reduce:animate-none` everywhere). Each drawing's `<svg>` is a `MovingSvg`, which pauses its motion while it's off screen (6 Dec 2026). `NarrowResultsCta` and `StickyMobileBottomCta` lost their Sparkles too.
 
 The right rail of both shells holds the guest's signup card, then `CandidatePremiumCard`: the candidate plan from the live catalogue (`usePlans({ category: 'CANDIDATE_PREMIUM' })`, the highlighted one, else the first on sale) with its badge, name, price (`formatPaise`), validity and first four included features, linking to `/pricing/{slug}` and `/pricing/candidate`. It shows to guests and to candidates without `feature.candidate_top_visibility`; other roles get nothing, and so does a candidate while their entitlements load. The rail now renders for candidates too (desktop only). It stays in view (`sticky top-24`) only on screens at least 860 px tall, where it all fits.
 
@@ -14283,6 +14310,21 @@ The transactional worker (`jobs/whatsapp.worker.ts`) additionally races each sen
 malformed template send isn't retried three times. `paramsToComponents()` turns a flat
 `params: string[]` into Meta's `{ type: 'body', parameters: [{ type: 'text', text }] }` shape.
 
+**Delivery of the app's own codes and notices (6 Dec 2026).** These sends have no `WaMessage`
+row, by design: the rows are the inbox's, and one would show a person's verification code to
+staff. So Meta's delivery callbacks for them named no message the app knew, and the recovery
+pass replayed them until they aged out. A code that never arrived went unnoticed. Each send now
+carries a notice tag as `biz_opaque_callback_data` (`utils/whatsapp-notice-tag.ts`:
+`notice:v1:<template>[:<userId>]`; the job's `userId`, which every sender passes). Meta echoes
+it on each callback. `processStatuses` in `jobs/whatsapp-inbound.worker.ts` takes those statuses
+out of the batch before the row lookups (so the event is never deferred for them) and records
+each in `wa_notice_statuses_total{template, status, error_code}`. A failure is logged as
+"WhatsApp notice not delivered", with the template, the account and Meta's code, title and
+details, never the number. The worker counts its own tries in
+`wa_notice_sends_total{template, result}` (`sent`, `failed`, `skipped`). Nothing is stored. The
+alerts `WhatsAppNoticesNotDelivered` (3 failed deliveries in an hour) and
+`WhatsAppNoticesNotSent` (3 failed tries in an hour) watch both counters.
+
 #### Cron jobs
 
 `jobs/whatsapp-cron.queue.ts` registers nine repeating jobs on the shared `scheduler-queue`;
@@ -15838,7 +15880,12 @@ four ordered steps:
    channels the user still permits (§11.3).
 3. **Dispatch.** Each allowed channel is pushed onto a promise array and resolved with
    `Promise.allSettled`, so one broken transport cannot take down the others. `isEssential` sets
-   BullMQ `priority: 1` (highest) on every enqueued job.
+   BullMQ `priority: 1` (highest) on every enqueued job. `notifications_dispatched_total{channel,
+   category}` counts a channel only when something goes out on it (6 Dec 2026). Email counts
+   only with `emailOptions`. WhatsApp counts inside `dispatchWhatsApp`, once the opt-out and
+   block check has passed and the job is queued; the job carries the account's `userId` for its
+   notice tag (§ the transactional worker). Before this, every allowed channel was counted up
+   front, so a notification with no WhatsApp message read as a WhatsApp send.
 4. **Emit an analytics event.** `publishEvent(KafkaTopics.NOTIFICATION_SENT, userId, { userId, type, channels })`,
    fire-and-forget with `.catch(() => {})`.
 
@@ -20781,6 +20828,16 @@ Settings are one `SystemConfig` row, `community.settings`. A missing or invalid 
 default (`settings.ts`). `updateSettings()` saves them all at once: if someone else has saved since the
 page loaded them, it answers `409 STALE_WRITE` instead of replacing their changes.
 
+`endDates.autoArchive` (on by default) says whether closed posts move to Archive by themselves. A post
+still gets its `archiveDueAt` when it closes, but `archiveClosed()` (`upkeep.ts`) moves nothing while
+it's off, and staff rows show no date. So Never keeps every closed post at once, and switching it back on
+moves the ones that are due. The days settings only affect posts published or closed from then on.
+A post's `endsAt` comes from `ownLastDay()` (`store.ts`): its last day or a requirement's last date to
+apply, whichever is first. Without either, a requirement closes `openDays` after publishing, and a
+social post stays open. An edit that changes either date moves `endsAt` (`newEnd()` in `posts.ts`),
+and Reopen with a new last day moves an earlier last date to apply to it (`withLastDay()`).
+Visitors' cards mark an open requirement **Open** and a closed post **Closed** (`PostLabels`).
+
 #### 13.6.3 How a post is stored, saved and moved
 
 - **One shape.** `contentSchema` (`content.ts`) is used for a post, its unsaved edits (`pending`), its
@@ -20980,7 +21037,7 @@ What someone is waiting for goes first: `check-media`, then `read-import`, `shar
 | ------------------------ | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `community-publish-due`  | `* * * * *`   | Publishes posts whose time has come. One that can't go out stays on Scheduled as Failed. One more than `lateHours` (6) late is held as Missed. Whoever scheduled it is told |
 | `community-save-counts`  | `* * * * *`   | Saves the views and clicks collected in Redis                                                                                                                               |
-| `community-hourly`       | `11 * * * *`  | Closes ended posts, archives posts closed 15 days ago (D7), updates Trending, and restarts any Bulk Post batch that has stopped                                             |
+| `community-hourly`       | `11 * * * *`  | Closes ended posts, archives posts closed 15 days ago (D7) unless Settings say Never, updates Trending, and restarts any Bulk Post batch that has stopped                   |
 | `community-nightly`      | `50 20 * * *` | 02:20 IST. Deletes posts that have been in Trash for 30 days (D5), cleans up uploads, and clears personal details (§13.6.12)                                                |
 
 All times are India time, including on staff computers set to another time zone (`india-time.ts`).
@@ -34893,6 +34950,8 @@ Anticipatory navigation is handled by a **Chrome Speculation Rules** script inje
 
 Job and company links are _prerendered_ at `moderate` eagerness (hover/pointerdown, not hover-immediately); marketing pages are merely _prefetched_ at `conservative` eagerness.
 
+**Long link lists load on intent, not in view (6 Dec 2026).** A plain `<Link>` prefetches its page as it scrolls into view, so scrolling past the long lists sent one request per link, each a server render: 117 down /jobs and 74 down the homepage, at 0.5-1 s each on the website's pods. `components/common/IntentLink.tsx` is a `<Link prefetch={false}>` that calls `router.prefetch(href)` (the same AUTO prefetch) on mouse enter, focus and touch start instead. It's used by the Browse chip blocks (`seo/LinkGroupsNav.tsx`, on /jobs, /companies, landing pages and the vendor pages), the homepage's Browse jobs chips, /jobs's Latest jobs list, `FooterMegaSection` and the footer's link columns. The header menu and job cards keep the default prefetch.
+
 ---
 
 ### 22.3 The middleware: `src/proxy.ts`
@@ -35645,7 +35704,7 @@ Four normalisation blocks sit outside the layer because they fight user-agent st
 - **Number inputs**: `appearance: textfield` plus hidden `::-webkit-*-spin-button`, because UA-drawn spinners follow the OS colour scheme and can't be recoloured to brand tokens cross-browser. Surfaces that genuinely need steppers (e.g. `ProfileBoostCard`) ship their own.
 - **Autofill**: the spec forbids overriding `background-color` on `:-webkit-autofill`, so the only working override is `box-shadow: 0 0 0 1000px white inset !important` plus `-webkit-text-fill-color: var(--text)`, `caret-color`, and a 5000 s transition to suppress the repaint between form interaction and Chrome's re-evaluation. Applied to `input`, `textarea` and `select` across `:hover`, `:focus` and `:active`.
 
-Lenis smooth scrolling gets three rules (`html.lenis` height, `scroll-behavior: auto !important` under `.lenis-smooth`, and `overscroll-behavior: contain` for `[data-lenis-prevent]` regions).
+Lenis smooth scrolling gets three rules (`html.lenis` height, `scroll-behavior: auto !important` under `.lenis[data-lenis-smooth]`, and `overscroll-behavior: contain` for `[data-lenis-prevent]` regions). **Since 6 Dec 2026, Lenis's scroll state is attributes, not classes** (`lib/lenis-state.ts`, used by `SmoothScroll` and `useBoxSmoothScroll`): Lenis wrote `lenis-scrolling` and `lenis-smooth` on `<html>` four times per wheel gesture, and a class change on `<html>` makes Chrome recheck every element's styles (40-65 ms on /jobs, 39 ms on the homepage, measured live), so each scroll stuttered as it began and ended. `keepScrollStateOffClasses()` replaces Lenis's private `updateClassName` with one that writes `data-lenis-scrolling` and `data-lenis-smooth` (0.6 ms) and keeps `lenis-stopped`/`lenis-locked` as classes (they change only with dialogs). A Lenis without that method keeps its own classes. `lib/__tests__/lenis-state.test.ts` uses the real Lenis, so an update that renames it fails there. **Moving drawings keep still off screen** (`hooks/use-pause-offscreen.ts`, `components/common/MovingSvg.tsx`): motion inside an SVG runs on the main thread every frame, seen or not (/jobs had 13 such animations), so one shared IntersectionObserver sets `data-offscreen` on each drawing's `<svg>` while it's out of view, and an unlayered `[data-offscreen], [data-offscreen] * { animation-play-state: paused }` stops it. Used by the listings' sign-up card drawings (`job-search/cta/Illustrations.tsx`) and the community feed's (`community/cards/art.tsx`).
 
 #### 22.11.4 Keyframes and utilities
 
@@ -37776,7 +37835,7 @@ One component serves both `/auth/login/candidate` and `/auth/login/employer`. Th
 
 Props: `role: 'candidate' | 'employer'`, plus three chrome toggles — `showRoleTabs` (default `false`), `showCrossLinks` (default `true`), `showSupportFooter` (default `true`).
 
-**The four steps** (`type Step = 'email' | 'password' | 'mfa' | 'mfa-recovery'`) are animated with Framer Motion `AnimatePresence mode="wait"` and a shared slide variant (`x: 20 → 0 → -20`, 0.2 s).
+**The six steps** (`type Step = 'email' | 'password' | 'verify-mobile' | 'verify-email' | 'mfa' | 'mfa-recovery'`) are animated with Framer Motion `AnimatePresence mode="wait"` and a shared slide variant (`x: 20 → 0 → -20`, 0.2 s).
 
 _Step `email`._ A single email `Input` with a `Mail` left icon and `autoFocus`. "Continue" runs `trigger('email')` against `loginSchema` and advances only on success.
 
@@ -37786,27 +37845,32 @@ _Step `password`._ A grey summary row shows the entered email with a "Change" bu
 href={`${ROUTES.AUTH.FORGOT_PASSWORD}?email=${encodeURIComponent(getValues('email') || '')}`}
 ```
 
-A `Turnstile` widget sits above the "Sign In" button.
+A `Turnstile` widget sits above the "Sign In" button. A Turnstile token works once, so the password step takes its token from `useTurnstileToken()` (`hooks/use-turnstile-token.tsx`): `spend()` hands it over for one sign-in and makes the widget anew (a new `key`) for the next. A retry after a wrong password used to send the spent token and be refused as an invalid CAPTCHA (fixed 6 Dec 2026). Until the new widget has a token (`ready`), "Sign In" says "Just a moment…" (`TURNSTILE_WAIT_TEXT`) instead of sending. The sign-up form, the forgotten-password page (its first send and every "Resend Code", which used to send no token at all) and the staff portal's password step take theirs the same way. The account-recovery request keeps its own widget, made anew for each request.
 
-Submission assembles:
+Every step sends through one function, `sendSignIn(data, adds, stepName)`:
 
 ```ts
-const loginData = {
-  ...data,
-  ...(mfaRequired && { mfaCode, trustDevice }),
+const loginData: LoginRequest = {
+  ...rest,
+  ...named, // { email } or { mobileNumber }
+  ...adds, // { mfaCode, trustDevice } | { mobileCode } | { emailCode } | {}
+  ...(signInStep && !adds.mfaCode && { signInStep }),
   trustDeviceToken: getTrustedDeviceToken(),
 };
 ```
 
-`getTrustedDeviceToken()` reads the `ha_mfa_trust` cookie with a regex; if the backend recognises it, MFA is skipped for that device.
+It sends the Turnstile token only when neither `signInStep` nor an `mfaCode` goes. `getTrustedDeviceToken()` reads the `ha_mfa_trust` cookie with a regex; if the backend recognises it, MFA is skipped for that device.
 
-Two success-path branches and one error branch matter:
+What the answer leads to:
 
 - `res.data.requireMfa` → set `mfaRequired`, go to step `mfa`. This arrives as a **success** response, not an error.
 - `res.data.trustedDeviceToken` → `setTrustedDeviceCookie(token)` writes `ha_mfa_trust` with a 30-day expiry, `path=/`, `SameSite=Strict`, `Secure`.
-- `error.code === 'EMAIL_NOT_VERIFIED'` → instead of a toast, the user is routed to `/auth/verify-email` so they can finish verification rather than being stuck at a dead end. Their email goes with them in this tab's `sessionStorage` (`lib/auth-email-handoff.ts`), never in the address.
+- `MOBILE_NOT_VERIFIED` / `EMAIL_NOT_VERIFIED` (6 Dec 2026) → `waitForCode`: keep `details.signInStep`, start the resend countdown from `details.resendIn`, and go to step `verify-mobile` or `verify-email`. By number, the email step names the account's email from `details.email`. An answer without `signInStep` comes from an API before this change (a deploy under way); then, as before, the user goes to `/auth/verify-email`, the email handed over in this tab's `sessionStorage` (`lib/auth-email-handoff.ts`), never in the address.
+- `SIGN_IN_STEP_EXPIRED` → back to the password step (`backToPassword`), to sign in again.
 
-Otherwise: `showToast.success('Welcome back!')` and `router.push(redirect || ROLE_DASHBOARDS[userRole])`, where `redirect` comes from `?redirect=` in the URL.
+Otherwise: `showToast.success('Welcome back!')` and `router.replace(redirect || ROLE_DASHBOARDS[userRole])`, where `redirect` comes from `?redirect=` in the URL.
+
+_Steps `verify-mobile` and `verify-email`._ The sign-up form's own email step, word for word, as one component (`components/auth/CodeVerifyStep.tsx`, which the sign-up form uses too): an icon in a circle (`Smartphone` or `Mail`), "Verify Your Mobile Number" or "Verify Your Email", "Enter the 6-digit code we sent to …", the six-box `OtpInput`, "Verify & Continue", and "Didn't receive the code? Resend Code" with its countdown ("Resend in 60s", or in minutes for a long wait). The code is sent as its last digit is typed, once (`codeSending`), as `mobileCode` or `emailCode` with the password again and `signInStep`, and the answer is handled as above: the next code step, the two-factor step, or signed in. A wrong code empties the box with the API's reason. "Resend Code" sends the same sign-in without a code; the API sends a new one within its limits ("Verification code resent!", or "Too many codes were sent…"). "Back to login" drops the waiting sign-in. The passkey button and the sign-up footer are hidden here, as on the MFA steps.
 
 _Step `mfa`._ Two input modes. TOTP uses the six-box `OtpInput`; "Use backup code" switches to a text `Input` with placeholder `XXXX-XXXX` and `maxLength={9}`. The submit button's disabled rule differs per mode (`mfaCode.length < 8` for backup codes, `!== 6` for TOTP), and `handleMfaSubmit` uses `const minLength = useBackupCode ? 8 : 6`. A "Trust this device for 30 days" checkbox appears — but only for the password flow, not the passkey-then-MFA flow. "Back to login" resets every MFA-related state field at once (`step`, `mfaRequired`, `mfaCode`, `passkeyMfaRequired`, `passkeyCredential`, `useBackupCode`, `trustDevice`). A final "Can't access authenticator?" link enters the recovery step.
 
@@ -50995,10 +51059,16 @@ browser prefetch heuristics still consume them.
 
 The global Lenis smooth-scroll provider, wrapping `{children}` in the root layout.
 
-The Lenis instance is created only on non-touch devices — `'ontouchstart' in window || navigator.maxTouchPoints > 0`
-short-circuits the whole effect, because native momentum scrolling is better on touch. Config
-is `{ duration: 1.0, easing: t => Math.min(1, 1.001 - Math.pow(2, -10 * t)), touchMultiplier: 0, infinite: false }`,
-driven by a self-scheduling `requestAnimationFrame` loop.
+The Lenis instance is created only while the main pointer is a mouse or trackpad:
+`useMediaQuery(MOUSE_POINTER)`, `'(hover: hover) and (pointer: fine)'` in `lib/lenis-state.ts`
+(6 Dec 2026). A touch-first device keeps native momentum scrolling, which is better there. It asks
+about the main pointer rather than whether a touch screen exists (the old check was
+`'ontouchstart' in window || navigator.maxTouchPoints > 0`), so a laptop with a touch screen glides
+for its mouse and trackpad, while `touchMultiplier: 0` leaves its touches to the browser. The effect
+depends on it, so Lenis starts or stops if the main pointer changes (a 2-in-1 going into tablet
+mode); its `requestAnimationFrame` loop is cancelled with it. `useBoxSmoothScroll` uses the same
+check. Config is `{ duration: 1.0, easing: t => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
+touchMultiplier: 0, infinite: false }`, driven by a self-scheduling `requestAnimationFrame` loop.
 
 **`Element.prototype.scrollIntoView` is monkey-patched** for the lifetime of the provider,
 with three branches:
@@ -51028,7 +51098,7 @@ like `/pricing/employer#vendor_connect` previously only worked on a hard reload.
   mounting after a client-side navigation.
 - It calls `lenis.resize()` before `lenis.scrollTo(el, { offset: -HEADER_OFFSET, duration: 0.9 })`,
   and falls back to native `scrollIntoView({ behavior: 'smooth', block: 'start' })` when
-  Lenis is absent (touch devices).
+  Lenis is absent (no mouse or trackpad as the main pointer).
 - A `document` click listener handles **same-page clicks on a plain `<a href="#id">`**. It
   ignores modified clicks and already-prevented events, matches `a[href*="#"]`, and only acts
   when the link's path is empty or equals the current pathname, deferring by one macrotask so

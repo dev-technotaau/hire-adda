@@ -89,6 +89,7 @@ jest.mock('../../utils/whatsapp-metrics', () => {
     waInboundSideEffectFailuresTotal: counter(),
     waWebhookUnhandledTotal: counter(),
     waAccountAlertsTotal: counter(),
+    waNoticeStatusesTotal: counter(),
     captureWaException: jest.fn(),
   };
 });
@@ -236,6 +237,8 @@ jest.mock('@prisma/client', () => ({
 }));
 
 import { processInboundEvent } from '../whatsapp-inbound.worker';
+import logger from '../../config/logger';
+import { waNoticeStatusesTotal } from '../../utils/whatsapp-metrics';
 
 // ── fixtures ────────────────────────────────────────────────────────────────
 const CHANNEL = { id: 'chan1', qualityRating: 'GREEN', messagingTier: 'TIER_1K' };
@@ -686,6 +689,109 @@ describe('processInboundEvent — inbound messages', () => {
     // The conversation preview and the message search both read `text`, so it
     // has to say something rather than being null.
     expect(data.text).toBe('[order] 3 items · INR 400.00 — deliver after 6pm');
+  });
+});
+
+describe('processInboundEvent — the app’s own codes and notices (6 Dec 2026)', () => {
+  // jobs/whatsapp.worker sends them with a notice tag and no message row
+  // (utils/whatsapp-notice-tag): their callbacks are counted, never replayed
+  const USER = '11111111-1111-4111-8111-111111111111';
+  const TAG = `notice:v1:auth_otp:${USER}`;
+
+  it('counts a notice’s callback by its tag, and does not hold the event back', async () => {
+    prismaMock.waWebhookEvent.findUnique.mockResolvedValue(
+      eventWithValue(statusValue('wamid.NOTICE', 'delivered', '1700000100', TAG), {
+        eventType: 'status',
+      })
+    );
+
+    const res = await processInboundEvent('evt1');
+
+    expect(res).not.toMatchObject({ deferred: true });
+    // Stamped processed: there is no row to wait for
+    expect(prismaMock.waWebhookEvent.update).toHaveBeenCalledTimes(1);
+    expect(prismaMock.waMessage.findMany).not.toHaveBeenCalled();
+    expect(waNoticeStatusesTotal.inc).toHaveBeenCalledWith({
+      template: 'auth_otp',
+      status: 'delivered',
+      error_code: '',
+    });
+  });
+
+  it('logs a failure with Meta’s reason and the account, never the number', async () => {
+    const value = statusValue('wamid.NOTICE', 'failed', '1700000100', TAG);
+    (value.statuses[0] as Record<string, unknown>).errors = [
+      {
+        code: 131026,
+        title: 'Message undeliverable',
+        error_data: { details: 'Unable to deliver the message.' },
+      },
+    ];
+    prismaMock.waWebhookEvent.findUnique.mockResolvedValue(
+      eventWithValue(value, { eventType: 'status' })
+    );
+
+    await processInboundEvent('evt1');
+
+    expect(waNoticeStatusesTotal.inc).toHaveBeenCalledWith({
+      template: 'auth_otp',
+      status: 'failed',
+      error_code: '131026',
+    });
+    expect(logger.warn).toHaveBeenCalledWith('WhatsApp notice not delivered', {
+      template: 'auth_otp',
+      userId: USER,
+      errorCode: '131026',
+      errorTitle: 'Message undeliverable',
+      errorDetails: 'Unable to deliver the message.',
+    });
+    expect(JSON.stringify(jest.mocked(logger.warn).mock.calls)).not.toContain(FROM);
+  });
+
+  it('settles the inbox’s own statuses in the same batch as before', async () => {
+    prismaMock.waMessage.findMany.mockResolvedValue([
+      {
+        id: 'msg1',
+        wamid: 'wamid.OUT1',
+        status: 'SENT',
+        conversationId: 'conv1',
+        contactId: 'contact1',
+      },
+    ]);
+    const value = statusValue('wamid.OUT1', 'delivered');
+    value.statuses.push(statusValue('wamid.NOTICE', 'read', '1700000100', TAG).statuses[0]);
+    prismaMock.waWebhookEvent.findUnique.mockResolvedValue(
+      eventWithValue(value, { eventType: 'status' })
+    );
+
+    const res = await processInboundEvent('evt1');
+
+    expect(res).not.toMatchObject({ deferred: true });
+    // Only the inbox's message is looked up, and it moves on
+    expect(prismaMock.waMessage.findMany.mock.calls[0][0].where).toEqual({
+      wamid: { in: ['wamid.OUT1'] },
+    });
+    expect(prismaMock.waMessage.updateMany.mock.calls[0][0].data).toMatchObject({
+      status: 'DELIVERED',
+    });
+    expect(waNoticeStatusesTotal.inc).toHaveBeenCalledWith({
+      template: 'auth_otp',
+      status: 'read',
+      error_code: '',
+    });
+  });
+
+  it('still waits for an untagged status whose message has no row yet', async () => {
+    prismaMock.waWebhookEvent.findUnique.mockResolvedValue(
+      eventWithValue(statusValue('wamid.UNKNOWN', 'delivered', '1700000100', 'notice:v2:x'), {
+        eventType: 'status',
+      })
+    );
+
+    const res = await processInboundEvent('evt1');
+
+    expect(res).toMatchObject({ deferred: true });
+    expect(waNoticeStatusesTotal.inc).not.toHaveBeenCalled();
   });
 });
 

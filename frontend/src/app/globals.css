@@ -102,15 +102,17 @@ select:-webkit-autofill:active {
     color 5000s ease-in-out 0s;
 }
 
-/* Lenis smooth scroll */
+/* Lenis smooth scroll. "Smooth scrolling now" is an attribute on its root,
+   not Lenis's own lenis-smooth class: a class change on <html> made every
+   scroll stutter (lib/lenis-state.ts) */
 html.lenis,
 html.lenis body {
   height: auto;
 }
-.lenis.lenis-smooth {
+.lenis[data-lenis-smooth] {
   scroll-behavior: auto !important;
 }
-.lenis.lenis-smooth [data-lenis-prevent] {
+.lenis[data-lenis-smooth] [data-lenis-prevent] {
   overscroll-behavior: contain;
 }
 
@@ -573,6 +575,13 @@ html.lenis body {
   100% {
     transform: translateX(260%) skewX(-18deg);
   }
+}
+
+/* A moving drawing keeps still while it's off screen: inside an SVG its
+   motion is drawn on the page's main thread (hooks/use-pause-offscreen.ts) */
+[data-offscreen],
+[data-offscreen] * {
+  animation-play-state: paused;
 }
 
 @keyframes shimmer {

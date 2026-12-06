@@ -505,6 +505,7 @@ function ApplySection() {
             minDate={pickerDate(today)}
             maxDate={pickerDate(addDays(today, 366))}
             error={dateIssue}
+            helperText="The post closes at the end of this day, or of its last day if that’s first."
             disabled={readOnly}
             onChange={(applyBy) => changeRequirement({ applyBy: applyBy || null })}
           />

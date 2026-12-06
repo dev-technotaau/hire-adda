@@ -46,6 +46,7 @@ import {
 import type { Metadata } from 'next';
 import HeroShowcase from '@/components/home/HeroShowcase';
 import Link from 'next/link';
+import IntentLink from '@/components/common/IntentLink';
 import HeroJobSearchBar from '@/components/job-search/HeroJobSearchBar';
 import JobSearchHistoryChips from '@/components/job-search/JobSearchHistoryChips';
 // Discovery widgets (Sections 1–4 of the homepage discovery layer).
@@ -948,7 +949,9 @@ export default async function Home() {
           </div>
 
           {/* More ways in (5 Dec 2026): the biggest city and role pages and
-              popular searches, server-rendered links the homepage lacked */}
+              popular searches, server-rendered links the homepage lacked.
+              Each loads its page ahead only once it's about to be used
+              (IntentLink), not as the list scrolls into view */}
           {browse.length > 0 && (
             <nav aria-label="Browse jobs" className="mt-12 space-y-6">
               {browse.map((group) => (
@@ -957,12 +960,12 @@ export default async function Home() {
                   <ul className="mt-3 flex flex-wrap gap-2">
                     {group.links.map((link) => (
                       <li key={link.href}>
-                        <Link
+                        <IntentLink
                           href={link.href}
                           className="inline-flex rounded-full border border-[var(--border)] bg-white px-3 py-1 text-sm text-[var(--text-secondary)] transition-colors hover:border-[var(--primary)] hover:text-[var(--primary)] focus-visible:border-[var(--primary)] focus-visible:text-[var(--primary)]"
                         >
                           {link.label}
-                        </Link>
+                        </IntentLink>
                       </li>
                     ))}
                   </ul>

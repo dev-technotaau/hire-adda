@@ -2,6 +2,7 @@
 
 import OtpInput from '@/components/auth/OtpInput';
 import Turnstile from '@/components/auth/Turnstile';
+import { TURNSTILE_WAIT_TEXT, useTurnstileToken } from '@/hooks/use-turnstile-token';
 import Logo from '@/components/common/Logo';
 import Button from '@/components/ui/Button';
 import Checkbox from '@/components/ui/Checkbox';
@@ -9,7 +10,7 @@ import Divider from '@/components/ui/Divider';
 import Input from '@/components/ui/Input';
 import Tooltip from '@/components/ui/Tooltip';
 import { showToast } from '@/components/ui/Toast';
-import { ROLE_DASHBOARDS } from '@/constants/routes';
+import { ROLE_DASHBOARDS, ROUTES } from '@/constants/routes';
 import { useAuth } from '@/hooks/use-auth';
 import { broadcastLogin, broadcastLogout } from '@/lib/auth-channel';
 import { signOutFirebase } from '@/lib/firebase';
@@ -26,6 +27,8 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { Eye, EyeOff, Fingerprint, Lock, Mail, Shield } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { safeRedirectPath } from '@/lib/safe-redirect';
+import { handOffAuthEmail } from '@/lib/auth-email-handoff';
+import { authPageHref } from '@/lib/login-path';
 import { useCallback, useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 
@@ -49,6 +52,9 @@ export default function AdminLoginPage() {
   const [isLoading, setIsLoading] = useState(false);
   const [mfaRequired, setMfaRequired] = useState(false);
   const [passkeyLoading, setPasskeyLoading] = useState(false);
+  // The password step's check, fresh for each try: a used token is refused (6 Dec 2026)
+  const captcha = useTurnstileToken();
+  // Account recovery's, made anew for each request (recoveryTurnstileKey)
   const [turnstileToken, setTurnstileToken] = useState('');
   const [mfaUserRole, setMfaUserRole] = useState<Role | null>(null);
   // Set while a passkey sign-in waits for the account's MFA code
@@ -96,13 +102,20 @@ export default function AdminLoginPage() {
   };
 
   const onSubmit = async (data: LoginFormData) => {
+    // The check hasn't given its token yet (a new one is made after every try).
+    // The MFA retry needs none
+    if (!mfaRequired && !captcha.ready) {
+      showToast.info(TURNSTILE_WAIT_TEXT);
+      return;
+    }
     setIsLoading(true);
     try {
       const loginData = {
         ...data,
         ...(mfaRequired && { mfaCode }),
       };
-      const res = await login(loginData, turnstileToken || undefined);
+      // Spent on this try, with a fresh check for the next (a wrong password)
+      const res = await login(loginData, mfaRequired ? undefined : captcha.spend());
 
       // Handle MFA requirement — backend returns requireMfa flag with user data (incl. role)
       if (res.data.requireMfa) {
@@ -129,6 +142,14 @@ export default function AdminLoginPage() {
       router.push(redirect || ROLE_DASHBOARDS[role]);
     } catch (err) {
       const error = err as ApiError;
+      if (error.code === 'EMAIL_NOT_VERIFIED') {
+        // A new staff account's email isn't confirmed yet: the API has just sent
+        // it a code (6 Dec 2026), typed on the verify-email page, which leads
+        // back here. The email goes by sessionStorage, never in the address
+        handOffAuthEmail(data.email);
+        router.push(authPageHref(ROUTES.AUTH.VERIFY_EMAIL, 'staff', redirect));
+        return;
+      }
       if (error.message?.includes('MFA') || error.message?.includes('mfa')) {
         setMfaRequired(true);
         setStep('mfa');
@@ -411,10 +432,7 @@ export default function AdminLoginPage() {
                       </p>
                     </div>
 
-                    <Turnstile
-                      onSuccess={setTurnstileToken}
-                      onExpire={() => setTurnstileToken('')}
-                    />
+                    {captcha.widget}
 
                     <Button
                       type="submit"

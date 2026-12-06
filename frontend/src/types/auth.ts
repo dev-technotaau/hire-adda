@@ -32,6 +32,15 @@ export interface LoginRequest {
   mobileNumber?: string;
   password: string;
   mfaCode?: string;
+  /**
+   * A sign-in waiting for a code brings it (6 Dec 2026): the one texted to the
+   * number it signs in with while that isn't verified, or the one emailed while
+   * the email isn't confirmed. With `signInStep` from the answer that asked for
+   * it, in place of a new CAPTCHA; with no code, a new one is sent
+   */
+  mobileCode?: string;
+  emailCode?: string;
+  signInStep?: string;
   rememberMe?: boolean;
   trustDevice?: boolean;
   trustDeviceToken?: string;

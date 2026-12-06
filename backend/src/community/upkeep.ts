@@ -13,10 +13,10 @@ import { closing, withPost } from './store';
 
 /**
  * What the feed does by itself (PLAN.md 7.6, 8): every hour, ended posts
- * close, closed ones move to Archive, Trending is updated, and any Bulk Post
- * batch that has stopped halfway carries on. Every night,
- * old posts in Trash are deleted, uploads are cleaned up, and personal
- * details that are no longer needed are cleared.
+ * close, closed ones move to Archive (unless Settings keep them), Trending is
+ * updated, and any Bulk Post batch that has stopped halfway carries on.
+ * Every night, old posts in Trash are deleted, uploads are cleaned up, and
+ * personal details that are no longer needed are cleared.
  *
  * Each step only looks for what's due, so a missed or repeated run does no
  * harm, and one that fails doesn't stop the others.
@@ -48,7 +48,7 @@ async function runAll(steps: Record<string, () => Promise<unknown>>) {
 export function hourlyUpkeep(now: Date = new Date()) {
   return runAll({
     closed: async () => closeEnded(await getSettings(), now),
-    archived: () => archiveClosed(now),
+    archived: async () => archiveClosed(await getSettings(), now),
     trending: () => updateTrending(now),
     batches: () => resumeBatches(now),
   });
@@ -87,8 +87,13 @@ export async function closeEnded(settings: CommunitySettings, now: Date): Promis
   return records.length;
 }
 
-/** Move posts that have been closed for long enough to Archive. */
-export async function archiveClosed(now: Date): Promise<number> {
+/**
+ * Move posts that have been closed for long enough to Archive. While Settings
+ * say Never, none moves, whatever date it was given. The dates are kept, so
+ * switching it back on moves the posts that are due by then.
+ */
+export async function archiveClosed(settings: CommunitySettings, now: Date): Promise<number> {
+  if (!settings.endDates.autoArchive) return 0;
   const due = await prisma.communityPost.findMany({
     where: { status: 'PUBLISHED', closedAt: { not: null }, archiveDueAt: { lte: now } },
     select: { id: true, number: true, type: true, slug: true },

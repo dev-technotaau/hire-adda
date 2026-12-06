@@ -5,6 +5,12 @@ import { Turnstile as TurnstileWidget } from '@marsidev/react-turnstile';
 
 const SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || '';
 
+/**
+ * Whether forms show the widget, and so must wait for its token before sending.
+ * A form that may send more than once takes its token from useTurnstileToken.
+ */
+export const TURNSTILE_ENABLED = Boolean(SITE_KEY);
+
 // Cloudflare's "normal" widget is a fixed 300px wide; "compact" is 150px
 // wide (and 140px tall). A form card on a small phone (a 280–375px screen
 // less the page and card padding) has less than 300px, so it gets compact.

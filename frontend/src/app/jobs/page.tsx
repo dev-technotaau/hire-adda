@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
+import IntentLink from '@/components/common/IntentLink';
 import { notFound } from 'next/navigation';
 import PublicLayout from '@/components/layout/PublicLayout';
 import { serverRenderHeaders } from '@/lib/server-api';
@@ -248,12 +248,12 @@ export default async function JobsListingPage({
                 .filter((j) => j.slug)
                 .map((j) => (
                   <li key={j.id} className="text-sm">
-                    <Link
+                    <IntentLink
                       href={`/jobs/${j.slug}`}
                       className="text-primary hover:underline focus-visible:underline"
                     >
                       {j.title}
-                    </Link>
+                    </IntentLink>
                     {j.company?.companyName ? (
                       <span className="text-[var(--text-muted)]"> — {j.company.companyName}</span>
                     ) : null}

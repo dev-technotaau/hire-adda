@@ -9,7 +9,7 @@ import Tooltip from '@/components/ui/Tooltip';
 import FooterMegaSection from '@/components/layout/FooterMegaSection';
 import { ROUTES } from '@/constants/routes';
 import { SOCIAL_LINKS } from '@/constants/seo';
-import Link from 'next/link';
+import IntentLink from '@/components/common/IntentLink';
 
 // Every link goes to a public page (5 Dec 2026): Resume Builder, Post a Job,
 // Search Candidates and Pricing went to sign-in pages or Contact, which search
@@ -90,12 +90,12 @@ export default function Footer({ hideMegaSection = false }: FooterProps) {
               {footerLinks.company.map((link) => (
                 <li key={link.label}>
                   <Tooltip content={`Go to ${link.label}`}>
-                    <Link
+                    <IntentLink
                       href={link.href}
                       className="hover:text-primary text-sm text-[var(--text-secondary)] transition-colors"
                     >
                       {link.label}
-                    </Link>
+                    </IntentLink>
                   </Tooltip>
                 </li>
               ))}
@@ -111,12 +111,12 @@ export default function Footer({ hideMegaSection = false }: FooterProps) {
               {footerLinks.jobSeekers.map((link) => (
                 <li key={link.label}>
                   <Tooltip content={`Go to ${link.label}`}>
-                    <Link
+                    <IntentLink
                       href={link.href}
                       className="hover:text-primary text-sm text-[var(--text-secondary)] transition-colors"
                     >
                       {link.label}
-                    </Link>
+                    </IntentLink>
                   </Tooltip>
                 </li>
               ))}
@@ -132,12 +132,12 @@ export default function Footer({ hideMegaSection = false }: FooterProps) {
               {footerLinks.employers.map((link) => (
                 <li key={link.label}>
                   <Tooltip content={`Go to ${link.label}`}>
-                    <Link
+                    <IntentLink
                       href={link.href}
                       className="hover:text-secondary text-sm text-[var(--text-secondary)] transition-colors"
                     >
                       {link.label}
-                    </Link>
+                    </IntentLink>
                   </Tooltip>
                 </li>
               ))}
@@ -153,12 +153,12 @@ export default function Footer({ hideMegaSection = false }: FooterProps) {
               {footerLinks.support.map((link) => (
                 <li key={link.label}>
                   <Tooltip content={`Go to ${link.label}`}>
-                    <Link
+                    <IntentLink
                       href={link.href}
                       className="hover:text-primary text-sm text-[var(--text-secondary)] transition-colors"
                     >
                       {link.label}
-                    </Link>
+                    </IntentLink>
                   </Tooltip>
                 </li>
               ))}
@@ -174,12 +174,12 @@ export default function Footer({ hideMegaSection = false }: FooterProps) {
               {footerLinks.legal.map((link) => (
                 <li key={link.label}>
                   <Tooltip content={`Go to ${link.label}`}>
-                    <Link
+                    <IntentLink
                       href={link.href}
                       className="hover:text-primary text-sm text-[var(--text-secondary)] transition-colors"
                     >
                       {link.label}
-                    </Link>
+                    </IntentLink>
                   </Tooltip>
                 </li>
               ))}

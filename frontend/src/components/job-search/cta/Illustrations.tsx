@@ -3,12 +3,16 @@
  * (12 Nov 2026): small inline SVGs, decorative only (`aria-hidden`), drawn
  * in the brand's colours.
  *
- * Their motion is gentle and on the compositor (transform/opacity keyframes
- * in globals.css: cta-float, cta-swing, cta-ping), and stops for people who
- * ask for less motion (`motion-reduce:animate-none`). A part that moves never
- * carries a `transform` attribute itself (the animation would replace it),
- * and takes `transform-fill` so it turns or grows about its own box.
+ * Their motion is gentle (transform/opacity keyframes in globals.css:
+ * cta-float, cta-swing, cta-ping), and stops for people who ask for less
+ * motion (`motion-reduce:animate-none`). Inside an SVG it's drawn by the
+ * page's main thread, not the compositor, so it keeps still while a drawing
+ * is off screen (MovingSvg). A part that moves never carries a `transform`
+ * attribute itself (the animation would replace it), and takes
+ * `transform-fill` so it turns or grows about its own box.
  */
+
+import MovingSvg from '@/components/common/MovingSvg';
 
 /** The brand palette (globals.css @theme), fixed here so each drawing stands alone */
 const C = {
@@ -89,7 +93,7 @@ function BellBadge({ cx, cy }: { cx: number; cy: number }) {
 /** Job alerts: a small job board that floats, with a bell ringing on it */
 export function JobAlertsArt({ className }: ArtProps) {
   return (
-    <svg viewBox="0 0 160 120" className={className} {...svgProps}>
+    <MovingSvg viewBox="0 0 160 120" className={className} {...svgProps}>
       <circle cx="78" cy="64" r="50" fill={C.primary100} opacity="0.75" />
       <circle cx="134" cy="98" r="11" fill={C.accent100} />
       <circle cx="24" cy="30" r="7" fill={C.secondary100} />
@@ -106,7 +110,7 @@ export function JobAlertsArt({ className }: ArtProps) {
         <JobRow y={82} logo={C.secondary} />
       </g>
       <BellBadge cx={120} cy={30} />
-    </svg>
+    </MovingSvg>
   );
 }
 
@@ -126,7 +130,7 @@ export function CompaniesArt({ className }: ArtProps) {
       />
     ));
   return (
-    <svg viewBox="0 0 160 120" className={className} {...svgProps}>
+    <MovingSvg viewBox="0 0 160 120" className={className} {...svgProps}>
       <circle cx="80" cy="64" r="50" fill={C.primary100} opacity="0.75" />
       <circle cx="132" cy="98" r="11" fill={C.secondary100} />
       <circle cx="26" cy="32" r="7" fill={C.accent100} />
@@ -149,14 +153,14 @@ export function CompaniesArt({ className }: ArtProps) {
           fill={C.white}
         />
       </g>
-    </svg>
+    </MovingSvg>
   );
 }
 
 /** More results waiting: fanned job cards and a padlock coming open (for a dark background) */
 export function UnlockArt({ className }: ArtProps) {
   return (
-    <svg viewBox="0 0 200 140" className={className} {...svgProps}>
+    <MovingSvg viewBox="0 0 200 140" className={className} {...svgProps}>
       <circle cx="100" cy="72" r="62" fill={C.white} opacity="0.08" />
       <circle cx="172" cy="24" r="4" fill={C.white} opacity="0.5" />
       <circle cx="24" cy="112" r="3" fill={C.white} opacity="0.45" />
@@ -205,14 +209,14 @@ export function UnlockArt({ className }: ArtProps) {
         <circle cx="145" cy="98" r="4.2" fill={C.white} />
         <rect x="143.4" y="99" width="3.2" height="9" rx="1.6" fill={C.white} />
       </g>
-    </svg>
+    </MovingSvg>
   );
 }
 
 /** Premium: a profile card with a verified badge, and a rising line (for a dark background) */
 export function PremiumArt({ className }: ArtProps) {
   return (
-    <svg viewBox="0 0 120 96" className={className} {...svgProps}>
+    <MovingSvg viewBox="0 0 120 96" className={className} {...svgProps}>
       <circle cx="60" cy="50" r="44" fill={C.white} opacity="0.07" />
       <rect
         x="12"
@@ -254,7 +258,7 @@ export function PremiumArt({ className }: ArtProps) {
         />
         <path d="M98 50 L108 49 L107 59 Z" fill={C.secondary} />
       </g>
-    </svg>
+    </MovingSvg>
   );
 }
 
@@ -268,7 +272,7 @@ export function SalaryArt({ className }: ArtProps) {
     </g>
   );
   return (
-    <svg viewBox="0 0 96 80" className={className} {...svgProps}>
+    <MovingSvg viewBox="0 0 96 80" className={className} {...svgProps}>
       <circle cx="48" cy="42" r="34" fill={C.success100} />
       {coin(60)}
       {coin(52)}
@@ -294,14 +298,14 @@ export function SalaryArt({ className }: ArtProps) {
           strokeLinejoin="round"
         />
       </g>
-    </svg>
+    </MovingSvg>
   );
 }
 
 /** How you work: a laptop with a home on its screen */
 export function WorkModeArt({ className }: ArtProps) {
   return (
-    <svg viewBox="0 0 96 80" className={className} {...svgProps}>
+    <MovingSvg viewBox="0 0 96 80" className={className} {...svgProps}>
       <circle cx="48" cy="40" r="34" fill={C.accent100} />
       <rect x="20" y="18" width="56" height="38" rx="5" fill={C.accentDark} />
       <rect x="24" y="22" width="48" height="30" rx="3" fill={C.white} />
@@ -328,14 +332,14 @@ export function WorkModeArt({ className }: ArtProps) {
         strokeLinecap="round"
         strokeLinejoin="round"
       />
-    </svg>
+    </MovingSvg>
   );
 }
 
 /** Alerts: a big bell ringing in soft rings (for a coloured background) */
 export function BellArt({ className }: ArtProps) {
   return (
-    <svg viewBox="0 0 120 90" className={className} {...svgProps}>
+    <MovingSvg viewBox="0 0 120 90" className={className} {...svgProps}>
       <circle cx="60" cy="46" r="40" fill={C.white} opacity="0.1" />
       <circle cx="60" cy="46" r="28" fill={C.white} opacity="0.14" className={PING} />
       <circle cx="60" cy="46" r="28" fill={C.white} opacity="0.16" />
@@ -348,6 +352,6 @@ export function BellArt({ className }: ArtProps) {
       <circle cx="22" cy="22" r="3" fill={C.white} opacity="0.55" />
       <circle cx="100" cy="72" r="3.5" fill={C.white} opacity="0.45" />
       <circle cx="98" cy="20" r="2" fill={C.white} opacity="0.5" />
-    </svg>
+    </MovingSvg>
   );
 }

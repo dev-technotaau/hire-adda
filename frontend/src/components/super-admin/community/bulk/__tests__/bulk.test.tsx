@@ -138,7 +138,7 @@ const bulkSetup: BulkSetup = {
 const editorSetup = {
   posting: { labels: ['Urgent'], sources: [] },
   scheduling: { from: '09:00', to: '20:00', gapMinutes: 20, lateHours: 6 },
-  endDates: { openDays: 30, archiveDays: 15 },
+  endDates: { openDays: 30, autoArchive: true, archiveDays: 15 },
   contactConsent: true,
   pageOn: true,
   publisher: { name: 'Hire Adda', line: null },

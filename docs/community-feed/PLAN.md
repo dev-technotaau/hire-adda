@@ -56,7 +56,7 @@ You chose the recommended option for all 19. They're final: the build follows th
 
 **D7. When a requirement ends.**
 
-- **Locked:** after 30 days, unless the post sets its own date. It's then marked **Closed**, its contact and apply buttons are removed, and it leaves the normal list (visitors can tick **Include closed**). 15 days later it moves to Archive. Both periods can be changed in Settings.
+- **Locked:** after 30 days, unless the post sets its own date. It's then marked **Closed**, its contact and apply buttons are removed, and it leaves the normal list (visitors can tick **Include closed**). 15 days later it moves to Archive. Both periods can be changed in Settings. **Added 6 Dec 2026 (owner):** an open requirement is marked **Open**, and Settings can switch moving to Archive off (Never). Closed posts then all stay, marked Closed, whatever date they were given. Switched back on, those closed long enough ago move within a few hours. A requirement also closes at the end of its **last date to apply**, if that comes before its last day; Reopen with a new last day moves an earlier last date to apply to it (owner, 6 Dec 2026).
 - **Not chosen:** moving it straight to Archive on its end date, or keeping it open until staff close it.
 
 **D8. Post pages in Google.** Once the page is switched on (D17), the feed page itself is always listed.
@@ -264,7 +264,7 @@ Redesigned on 1 Dec 2026, at your request: shorter, with a more professional loo
 
 If a requirement has several roles, each one opens separately, with its own openings, pay and place.
 
-**Closed posts** are marked Closed and have no contact or apply buttons.
+**Open requirements** are marked **Open** (green, before the other labels). **Closed posts** are marked **Closed** and have no contact or apply buttons. A social post is never marked Open, as there's nothing to apply to.
 
 ### 5.5 Photos, videos and other media
 
@@ -545,7 +545,7 @@ Past batches stay on the page. Files themselves are never kept, and what was rea
 - **Feed:** posts per page, default sort and view, cards on or off, and how often they appear between posts.
 - **Reactions:** Useful, Not useful, Share and polls on or off, and which counts are public (D6).
 - **Posting:** limits, which media are allowed, labels, the source list, and duplicate checking.
-- **End dates:** how long posts stay open, and how long before closed ones go to Archive (D7).
+- **End dates:** how long posts stay open, whether closed ones go to Archive by themselves (off: they all stay, marked Closed), and how many days after closing (D7).
 - **Scheduling:** posting hours, the gap when spreading posts out, and the limit for late posts.
 - **Safety:** one-tap contact (D2), contact permission (D10), the safety message, and optionally hiding a post after a set number of separate reports (off by default).
 - **Search engines:** which posts to list, and the 50-word minimum (D8).

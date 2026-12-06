@@ -274,10 +274,15 @@ class NotificationService {
       // Priority 1 = highest (security/essential), undefined = normal
       const priority = params.isEssential ? 1 : undefined;
       const categoryLabel = notificationCategoryLabel(category);
-      for (const channel of allowedChannels) {
-        notificationsDispatchedTotal.inc({ channel, category: categoryLabel });
-      }
       const dispatches: Promise<void>[] = [];
+      // A channel counts as handed the notification only when something goes
+      // out on it (6 Dec 2026). One with no email or WhatsApp message of its own
+      // sends nothing there, yet was counted all the same. WhatsApp counts itself
+      // in dispatchWhatsApp, once the inbox's opt-out and block list let it pass.
+      const handOver = (channel: string, dispatch: Promise<void>) => {
+        notificationsDispatchedTotal.inc({ channel, category: categoryLabel });
+        dispatches.push(dispatch);
+      };
 
       for (const channel of allowedChannels) {
         switch (channel) {
@@ -289,7 +294,8 @@ class NotificationService {
               // else stays transactional and is never suppressed. Deriving it
               // from the category means a new digest cannot forget to opt in.
               const isDigest = !!category && NotificationService.BULK_CATEGORIES.has(category);
-              dispatches.push(
+              handOver(
+                'email',
                 this.dispatchEmail(
                   isDigest
                     ? {
@@ -306,16 +312,24 @@ class NotificationService {
             break;
           case 'whatsapp':
             if (params.whatsappOptions) {
-              dispatches.push(this.dispatchWhatsApp(params.whatsappOptions, priority));
+              dispatches.push(
+                this.dispatchWhatsApp(
+                  { ...params.whatsappOptions, userId },
+                  priority,
+                  categoryLabel
+                )
+              );
             }
             break;
           case 'fcm':
-            dispatches.push(
+            handOver(
+              'fcm',
               this.dispatchFcm(userId, title, message, link, metadata, priority, notificationId)
             );
             break;
           case 'web_push':
-            dispatches.push(
+            handOver(
+              'web_push',
               this.dispatchWebPush(userId, title, message, link, {
                 priority,
                 tag: notificationId,
@@ -324,7 +338,7 @@ class NotificationService {
             );
             break;
           case 'in_app':
-            dispatches.push(this.dispatchInApp(userId, title, message, type, link));
+            handOver('in_app', this.dispatchInApp(userId, title, message, type, link));
             break;
         }
       }
@@ -1190,18 +1204,16 @@ class NotificationService {
         opts.category
       );
       if (!allowed.includes('whatsapp')) return false;
-      notificationsDispatchedTotal.inc({
-        channel: 'whatsapp',
-        category: notificationCategoryLabel(opts.category),
-      });
       await this.dispatchWhatsApp(
         {
           to,
           templateName: tmpl.templateName,
           languageCode: tmpl.languageCode,
           components: tmpl.components,
+          userId,
         },
-        opts.isEssential ? 1 : undefined
+        opts.isEssential ? 1 : undefined,
+        notificationCategoryLabel(opts.category)
       );
       return true;
     } catch (error) {
@@ -2710,8 +2722,12 @@ class NotificationService {
       templateName: string;
       languageCode?: string;
       components?: any[];
+      /** Whose notification it is: named by a delivery failure (utils/whatsapp-notice-tag) */
+      userId?: string;
     },
-    priority?: number
+    priority?: number,
+    /** For notifications_dispatched_total, counted once it's queued */
+    categoryLabel: string = notificationCategoryLabel(undefined)
   ): Promise<void> {
     try {
       // Audit P0 #2: legacy transactional WhatsApp path bypasses inbox opt-out/block checks.
@@ -2737,6 +2753,8 @@ class NotificationService {
       }
 
       await whatsappQueue.add('send-whatsapp', options, priority ? { priority } : {});
+      // Handed to WhatsApp: past the opt-out and block list, and queued
+      notificationsDispatchedTotal.inc({ channel: 'whatsapp', category: categoryLabel });
     } catch (error) {
       logger.error('Failed to enqueue WhatsApp notification:', error);
     }

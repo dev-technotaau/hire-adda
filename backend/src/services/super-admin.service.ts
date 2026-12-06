@@ -1333,6 +1333,7 @@ class SuperAdminService {
         to: targetNumber,
         templateName: tmpl.templateName,
         components: tmpl.components,
+        userId: targetUserId,
       });
     } catch (error) {
       logger.error('Failed to send admin WhatsApp OTP', error);
@@ -1415,6 +1416,7 @@ class SuperAdminService {
         to: targetNumber,
         templateName: tmpl.templateName,
         components: tmpl.components,
+        userId: targetUserId,
       });
     } catch (error) {
       logger.error('Failed to send admin WhatsApp change OTP', error);

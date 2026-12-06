@@ -56,7 +56,8 @@ Do steps 6 to 8 on a **phone and a computer**. On the phone, try it upright and 
 - [ ] After the tap, **Call**, **WhatsApp**, **Email** and **Copy** all work without signing in.
 - [ ] Tap **Useful**, then **Not useful**, and give a reason. Reload the page. Your choice is still there.
 - [ ] Vote in a poll and change your vote. When the poll ends or its post closes, voting stops and the results show.
-- [ ] Close a post. Its contact and apply buttons disappear.
+- [ ] A requirement says **Open**. Close it: it says **Closed** instead, and its contact and apply buttons disappear. A social post never says Open.
+- [ ] Give a requirement a last date to apply of today. After midnight (India time), it says **Closed**. Reopen it with a new last day: its last date to apply moves to that day.
 
 ## 8. Reports (phone and computer)
 
@@ -68,6 +69,7 @@ Do steps 6 to 8 on a **phone and a computer**. On the phone, try it upright and 
 - [ ] In **Bulk Post**, use the sample Excel file and one real file. Fix any problems, then save the posts as drafts. Undo the batch, and they all move to Trash.
 - [ ] Open **Insights** after a day of testing. The numbers match the posts, and the export opens in Excel.
 - [ ] In **Settings**, under **Posting**, switch polls off. New polls are refused, but a live post with a poll can still be updated. Then switch them back on.
+- [ ] In **Settings**, under **End dates**, switch off **Move closed posts to Archive** and save. A closed post stays on the site, its link still works, and the page's question "How long does a requirement stay open?" says closed posts stay.
 
 ## 10. Switch it on
 

@@ -350,7 +350,7 @@ describe('settings', () => {
   it('starts with the locked decisions, and the page off', () => {
     expect(settingsSchema.parse(DEFAULT_SETTINGS)).toEqual(DEFAULT_SETTINGS);
     expect(DEFAULT_SETTINGS.page.on).toBe(false);
-    expect(DEFAULT_SETTINGS.endDates).toEqual({ openDays: 30, archiveDays: 15 });
+    expect(DEFAULT_SETTINGS.endDates).toEqual({ openDays: 30, autoArchive: true, archiveDays: 15 });
     expect(DEFAULT_SETTINGS.reactions).toMatchObject({
       showUseful: true,
       showNotUseful: false,

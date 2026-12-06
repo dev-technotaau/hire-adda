@@ -246,6 +246,37 @@ Outbound sends are failing at over 0.5/s. Meta's error codes are in the
 WhatsApp audit log. Rate limits (130429) and template problems are the usual
 causes.
 
+### WhatsAppNoticesNotDelivered
+
+Three or more of the app's own WhatsApp codes or notices (verification codes,
+security notices, other notifications, sent by `jobs/whatsapp.worker`) were
+accepted by Meta and then reported failed in the last hour. They carry a notice
+tag that Meta echoes on each delivery callback (`utils/whatsapp-notice-tag.ts`),
+so `wa_notice_statuses_total{status="failed"}` shows which template and which
+error code. The backend log names each account ("WhatsApp notice not
+delivered", with Meta's reason, never the number). Usual causes:
+
+- 131026: the number isn't on WhatsApp or can't receive the message. If it
+  keeps happening for one account, that account's WhatsApp number is wrong.
+- 131049 or 131050: Meta held back a marketing-like message, or the person
+  stopped marketing messages.
+- 132015 or 132016: the template was paused or disabled. Check its status in
+  WhatsApp Manager and in the WhatsApp templates list. (A parameter Meta rejects,
+  132000 or 132012, is refused at the send instead: WhatsAppNoticesNotSent.)
+
+These messages have no row in the inbox, by design: one would show a person's
+code to staff. Codes sent by text are unaffected: Twilio Verify sends them.
+
+### WhatsAppNoticesNotSent
+
+Three or more tries at sending the app's own WhatsApp codes or notices failed in
+the last hour: Meta refused them (a paused template, a parameter Meta rejects,
+an expired or wrong token), or the request failed. `wa_notice_sends_total{result="failed"}`
+shows which template; the backend log has Meta's answer ("Failed to send
+WhatsApp"). A 4xx isn't retried; a 429 or a network failure is, so each try
+counts. Check the number's health (`WhatsAppQualityRed`, the channel's health
+in the WhatsApp settings) and the token.
+
 ### WhatsAppWebhookStale
 
 The webhook heartbeat (every 15 minutes) found sent messages with no delivery

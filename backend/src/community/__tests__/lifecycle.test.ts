@@ -806,6 +806,58 @@ describe('Archive, Trash and closing', () => {
   });
 });
 
+describe('closing at the last date to apply', () => {
+  const end = (id: string) => indiaDay(row(id).endsAt);
+
+  it('closes a requirement at the end of its last date to apply, or its last day if that’s first', async () => {
+    const applyBy = addDays(indiaDay(), 5);
+    expect(end(await live(requirement({}, { applyBy })))).toBe(applyBy);
+    expect(end(await live(requirement({ endsOn: addDays(indiaDay(), 9) }, { applyBy })))).toBe(
+      applyBy
+    );
+    const sooner = addDays(indiaDay(), 2);
+    expect(end(await live(requirement({ endsOn: sooner }, { applyBy })))).toBe(sooner);
+  });
+
+  it('moves the end with the last date to apply, and opens a post its old one closed', async () => {
+    const id = await live(requirement({}, { applyBy: addDays(indiaDay(), 5) }));
+    const later = addDays(indiaDay(), 20);
+    const withLater = requirement({}, { applyBy: later });
+    await updatePost(id, { content: withLater, version: row(id).version }, owner);
+    expect(end(id)).toBe(later);
+
+    await change(id, {
+      content: requirement({}, { applyBy: addDays(indiaDay(), -1) }),
+      endsAt: new Date(Date.now() - DAY),
+      closedAt: new Date(Date.now() - DAY),
+      closedReason: 'ENDED',
+    });
+    await updatePost(id, { content: withLater, version: row(id).version }, owner);
+    expect(row(id)).toMatchObject({ closedAt: null, closedReason: null });
+    expect(end(id)).toBe(later);
+
+    // Taking it off goes back to the usual time, from when it was published
+    await updatePost(id, { content: requirement(), version: row(id).version }, owner);
+    expect(Math.round((row(id).endsAt - row(id).publishedAt) / DAY)).toBe(30);
+  });
+
+  it('moves an earlier last date to apply to the new last day on Reopen', async () => {
+    const id = await live(requirement({}, { applyBy: addDays(indiaDay(), 1) }));
+    await change(id, {
+      content: requirement({}, { applyBy: addDays(indiaDay(), -1) }),
+      endsAt: new Date(Date.now() - DAY),
+    });
+    const endsOn = addDays(indiaDay(), 10);
+    await reopenPost(id, endsOn, owner);
+    expect(readContent(row(id).content)).toMatchObject({
+      endsOn,
+      requirement: expect.objectContaining({ applyBy: endsOn }),
+    });
+    expect(end(id)).toBe(endsOn);
+    expect(row(id).endsAt.getTime()).toBeGreaterThan(Date.now());
+  });
+});
+
 describe('the publisher and labels', () => {
   it('change the post and its unsaved edits together', async () => {
     const id = await live();
@@ -1061,14 +1113,37 @@ describe('upkeep', () => {
     expect(Math.round((row(ended).archiveDueAt - at.getTime()) / DAY)).toBe(15);
     expect(indexed.flat()).toEqual([`https://hireadda.in/community/${row(ended).slug}`]);
 
-    expect(await archiveClosed(new Date(now.getTime() + 14 * DAY))).toBe(0);
-    expect(await archiveClosed(new Date(now.getTime() + 16 * DAY))).toBe(1);
+    expect(await archiveClosed(DEFAULT_SETTINGS, new Date(now.getTime() + 14 * DAY))).toBe(0);
+    expect(await archiveClosed(DEFAULT_SETTINGS, new Date(now.getTime() + 16 * DAY))).toBe(1);
     expect(row(ended)).toMatchObject({ status: 'ARCHIVED', archivedFrom: 'PUBLISHED' });
     expect(row(open)).toMatchObject({ status: 'PUBLISHED', closedAt: null });
     expect(system.map((s) => s.action)).toEqual([
       'COMMUNITY_POST_CLOSED_AUTOMATICALLY',
       'COMMUNITY_POST_ARCHIVED_AUTOMATICALLY',
     ]);
+  });
+
+  it('keeps closed posts while Settings say Never, and moves the due ones once it’s on again', async () => {
+    const ended = await live(requirement());
+    const staffClosed = await live();
+    await change(ended, { endsAt: new Date(Date.now() - 60_000) });
+    const never = {
+      ...DEFAULT_SETTINGS,
+      endDates: { ...DEFAULT_SETTINGS.endDates, autoArchive: false },
+    };
+    const now = new Date();
+    expect(await closeEnded(never, now)).toBe(1);
+    await settings({ endDates: { autoArchive: false } });
+    await closePost(staffClosed, owner);
+    // Each still gets its date, for when archiving is switched back on
+    expect(row(ended).archiveDueAt).not.toBeNull();
+    expect(row(staffClosed).archiveDueAt).not.toBeNull();
+
+    const later = new Date(now.getTime() + 40 * DAY);
+    expect(await archiveClosed(never, later)).toBe(0);
+    expect([row(ended).status, row(staffClosed).status]).toEqual(['PUBLISHED', 'PUBLISHED']);
+    expect(await archiveClosed(DEFAULT_SETTINGS, later)).toBe(2);
+    expect([row(ended).status, row(staffClosed).status]).toEqual(['ARCHIVED', 'ARCHIVED']);
   });
 
   it('empties Trash after its time, and never a post deleted more recently', async () => {

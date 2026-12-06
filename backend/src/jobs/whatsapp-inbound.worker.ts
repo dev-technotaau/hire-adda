@@ -42,8 +42,10 @@ import {
   waAccountAlertsTotal,
   waInboundSideEffectFailuresTotal,
   waWebhookUnhandledTotal,
+  waNoticeStatusesTotal,
   captureWaException,
 } from '../utils/whatsapp-metrics';
+import { readNoticeTag } from '../utils/whatsapp-notice-tag';
 import { addWhatsappMediaJob } from './whatsapp-media.queue';
 import { isR2Configured } from '../services/storage.service';
 import { reconcileRecipientStatuses } from '../services/whatsapp-campaign.service';
@@ -1330,6 +1332,34 @@ function errorDetailsOf(err: any): string | null {
 }
 
 /**
+ * A delivery callback for a code or notice the app sent itself, by its notice
+ * tag (utils/whatsapp-notice-tag, 6 Dec 2026): counted per template and status,
+ * and a failure logged with Meta's reason and the account, never the number.
+ * Nothing is stored: there is no row for these, by design.
+ */
+function recordNoticeStatus(
+  notice: { template: string; userId: string | null },
+  parsed: ParsedStatus
+): void {
+  const failed = parsed.status === 'FAILED';
+  const errorCode = failed && parsed.err?.code != null ? String(parsed.err.code) : '';
+  waNoticeStatusesTotal.inc({
+    template: notice.template,
+    status: parsed.status.toLowerCase(),
+    error_code: errorCode,
+  });
+  if (failed) {
+    logger.warn('WhatsApp notice not delivered', {
+      template: notice.template,
+      userId: notice.userId,
+      errorCode: errorCode || null,
+      errorTitle: typeof parsed.err?.title === 'string' ? parsed.err.title : null,
+      errorDetails: errorDetailsOf(parsed.err),
+    });
+  }
+}
+
+/**
  * A voice note we sent was played for the first time. Stamped once (the first
  * play), and a read is implied, so a message still marked delivered moves on to
  * read as well. The inbox patches the bubble from the status event.
@@ -1406,6 +1436,16 @@ async function processStatuses(value: any): Promise<boolean> {
         logger.debug(`WhatsApp: receipt identity not recorded: ${(err as Error).message}`);
       });
     }
+  }
+  // The codes and notices the app sends itself carry a notice tag instead of a
+  // message row (utils/whatsapp-notice-tag, 6 Dec 2026). Their outcome is
+  // counted here and taken out of the batch: no row will ever turn up for them,
+  // so they must not hold the event back to be replayed.
+  for (let i = parsed.length - 1; i >= 0; i--) {
+    const notice = readNoticeTag(parsed[i].opaqueId);
+    if (!notice) continue;
+    recordNoticeStatus(notice, parsed[i]);
+    parsed.splice(i, 1);
   }
   if (parsed.length === 0) return false;
 

@@ -84,6 +84,7 @@ export async function sendWelcomeWhatsapp(userId: string): Promise<void> {
       to,
       templateName: tmpl.templateName,
       components: tmpl.components,
+      userId,
     });
   } catch (err) {
     logger.error('Failed to send WhatsApp welcome', err);

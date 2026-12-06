@@ -7,10 +7,23 @@ import type { CommunityPageSettings } from './types';
 
 const days = (n: number): string => `${n} ${n === 1 ? 'day' : 'days'}`;
 
+/** What happens to a post once it's closed: it stays, or it leaves the feed after a while */
+function afterClosing(autoArchive: boolean | undefined, archiveDays: number): string {
+  if (autoArchive === false) {
+    return 'Closed posts stay on the site. To see them in the feed, choose Closed posts in the filters.';
+  }
+  return archiveDays === 0
+    ? 'Closed posts leave the feed within a few hours.'
+    : `Closed posts leave the feed ${days(archiveDays)} later.`;
+}
+
 export function communityFaqs(
-  page: Pick<NonNullable<CommunityPageSettings['page']>, 'openDays' | 'archiveDays'>,
+  page: Pick<
+    NonNullable<CommunityPageSettings['page']>,
+    'openDays' | 'autoArchive' | 'archiveDays'
+  >,
 ): Array<{ question: string; answer: string }> {
-  const { openDays, archiveDays } = page;
+  const { openDays, autoArchive, archiveDays } = page;
   return [
     {
       question: 'What is the Community Feed?',
@@ -39,11 +52,7 @@ export function communityFaqs(
     },
     {
       question: 'How long does a requirement stay open?',
-      answer: `${days(openDays)}, unless it has its own last date. Then it’s marked Closed, and its contact and apply buttons are removed. ${
-        archiveDays === 0
-          ? 'Closed posts leave the feed within a few hours.'
-          : `Closed posts leave the feed ${days(archiveDays)} later.`
-      }`,
+      answer: `${days(openDays)}, unless it has its own last date. Then it’s marked Closed, and its contact and apply buttons are removed. ${afterClosing(autoArchive, archiveDays)}`,
     },
     {
       question: 'How do I find posts near me?',

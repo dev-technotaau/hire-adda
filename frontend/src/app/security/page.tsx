@@ -63,7 +63,7 @@ const PROTECTIONS: { icon: typeof ShieldCheck; title: string; points: string[] }
     points: [
       'Two-step verification with an authenticator app, with one-time backup codes',
       'Passkeys: sign in with your device’s fingerprint, face or PIN instead of a password',
-      'A mobile number can be used to sign in only once it’s verified with a code',
+      'A mobile number signs in only once it’s verified with a code texted to it, asked for at sign-in if it isn’t yet',
       'An email whenever your account is signed in from a new device',
       'See every signed-in session and sign any of them out, or all of them at once',
       'Sign-in is paused after repeated wrong passwords or codes',

@@ -668,7 +668,7 @@ here is planned or partial — every feature described is live.
 | **Password reset and change**        | A forgotten password is reset by code over email, SMS or WhatsApp; changing one needs the old password plus an emailed code. Both sign out every device.                                |
 | **Two-factor authentication**        | Any user can enable authenticator-app two-factor with ten single-use backup codes, plus an optional thirty-day trusted device so a personal machine skips the code.                     |
 | **Passkey sign-in**                  | Candidates, employers and staff sign in with Touch ID, Face ID, Windows Hello or a hardware key, managing named passkeys from their own security settings.                              |
-| **Mobile number sign-in**            | Candidates and employers sign in with a verified mobile number instead of an email, then the same password and two-factor steps; other numbers get the answer a wrong password gets.    |
+| **Mobile number sign-in**            | Candidates and employers sign in with their mobile number instead of an email, then the same password and two-factor steps; a number not verified yet is verified there by a texted code, and an email not confirmed yet by an emailed one. Other numbers get the answer a wrong password gets. |
 | **Social sign-in**                   | One-click registration and sign-in through Google, LinkedIn and Firebase, with the email treated as verified and matched to any existing account rather than duplicated.                |
 | **Two-factor account recovery**      | Candidates and employers who lose both authenticator and backup codes recover by code to email and WhatsApp. Two-factor switches off, a security email says so, and staff are excluded. |
 

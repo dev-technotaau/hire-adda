@@ -19,6 +19,7 @@ import {
   pendingOf,
   pinIfRoom,
   wasLive,
+  withLastDay,
   withPost,
   writeContent,
   type Tx,
@@ -238,7 +239,10 @@ export async function closePost(id: string, actor: Actor): Promise<CommunityPost
   return after;
 }
 
-/** Open a closed post again. One whose end date has passed needs a new one. */
+/**
+ * Open a closed post again. One whose end date has passed needs a new one,
+ * and a last date to apply before it moves to it (`withLastDay()`).
+ */
 export async function reopenPost(
   id: string,
   endsOn: string | null,
@@ -270,7 +274,7 @@ export async function reopenPost(
       return { before: post, after: saved };
     }
     // The end date is part of the post, so the new one is saved in it
-    const content = { ...readContent(post.content), endsOn };
+    const content = withLastDay(readContent(post.content), endsOn);
     const saved = await changeContent(
       tx,
       post,
@@ -278,10 +282,7 @@ export async function reopenPost(
       'REOPENED',
       actor,
       now,
-      (edits) => ({
-        ...edits,
-        endsOn,
-      }),
+      (edits) => withLastDay(edits, endsOn),
       { ...NOT_CLOSED, endsAt: endsAtFor(content, settings, now) }
     );
     return { before: post, after: saved };

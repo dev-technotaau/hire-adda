@@ -47,6 +47,17 @@ export const NUMBER_LIMITS = {
 } as const satisfies Record<string, readonly [least: number, most: number]>;
 export type NumberPath = keyof typeof NUMBER_LIMITS;
 
+/** Numbers that only matter while a switch is on. While it's off they're hidden, so not checked. */
+const ONLY_WHILE: Partial<Record<NumberPath, (form: SettingsForm) => boolean>> = {
+  'feed.cardEvery': (form) => form.feed.cards,
+  // Missing from an older API: closed posts do move
+  'endDates.archiveDays': (form) => form.endDates.autoArchive !== false,
+};
+
+/** Whether a number is on the page now */
+export const numberShown = (form: SettingsForm, path: NumberPath): boolean =>
+  ONLY_WHILE[path]?.(form) ?? true;
+
 export const LIST_LIMITS = {
   labels: { items: 30, length: 30 },
   sources: { items: 100, length: 80 },
@@ -68,8 +79,8 @@ export function settingsProblems(form: SettingsForm): Record<string, string> {
     } else if (length > max) problems[path] = `Use up to ${max} characters.`;
   }
   for (const [path, [least, most]] of Object.entries(NUMBER_LIMITS)) {
-    const value = valueAt(form, path) as number | null;
-    if (value === null || value < least || value > most) {
+    if (!numberShown(form, path as NumberPath)) continue;
+    if (!numberFits(form, path as NumberPath)) {
       problems[path] =
         `Choose a number from ${least.toLocaleString('en-IN')} to ${most.toLocaleString('en-IN')}.`;
     }
@@ -78,6 +89,28 @@ export function settingsProblems(form: SettingsForm): Record<string, string> {
     problems['scheduling.to'] = 'Posting hours must end after they start.';
   }
   return problems;
+}
+
+function numberFits(form: SettingsForm, path: NumberPath): boolean {
+  const [least, most] = NUMBER_LIMITS[path];
+  const value = valueAt(form, path) as number | null;
+  return value !== null && value >= least && value <= most;
+}
+
+/**
+ * The settings to save. A hidden number that isn't right keeps its saved
+ * value: nobody can see it to fix it, and it only matters once it's shown.
+ */
+export function settingsToSave(form: SettingsForm, saved: CommunitySettings): CommunitySettings {
+  const next = Object.fromEntries(
+    Object.entries(form).map(([section, values]) => [section, { ...values }]),
+  ) as Record<string, Record<string, unknown>>;
+  for (const path of Object.keys(NUMBER_LIMITS) as NumberPath[]) {
+    if (numberShown(form, path) || numberFits(form, path)) continue;
+    const [section, name] = path.split('.');
+    next[section][name] = valueAt(saved, path);
+  }
+  return next as unknown as CommunitySettings;
 }
 
 /** The same settings, as they'd be saved */

@@ -57,6 +57,7 @@ async function sendTwoFactorWhatsapp(userId: string, state: string, method: stri
       to: target,
       templateName: tmpl.templateName,
       components: tmpl.components,
+      userId,
     });
   } catch (err) {
     logger.error('Failed to enqueue WhatsApp two_factor_changed', err);
@@ -270,6 +271,7 @@ export const enableMfa = async (
         to: target,
         templateName: tmpl.templateName,
         components: tmpl.components,
+        userId,
       });
     }
   } catch (waErr) {
@@ -394,6 +396,7 @@ export const disableMfa = async (
         to: target,
         templateName: tmpl.templateName,
         components: tmpl.components,
+        userId,
       });
     }
   } catch (waErr) {
@@ -779,6 +782,7 @@ export const requestMfaRecovery = async (who: SignInIdentifier | string): Promis
         to: target,
         templateName: tmpl.templateName,
         components: tmpl.components,
+        userId: user.id,
       });
     }
   } catch (waErr) {

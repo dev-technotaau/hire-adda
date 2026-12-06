@@ -9,7 +9,7 @@
  * /auth/register page.
  */
 
-import OtpInput from '@/components/auth/OtpInput';
+import CodeVerifyStep from '@/components/auth/CodeVerifyStep';
 import PasswordStrength from '@/components/auth/PasswordStrength';
 import CompanyMatchList from '@/components/company-integrity/CompanyMatchList';
 import Textarea from '@/components/ui/Textarea';
@@ -21,7 +21,7 @@ import {
   type IdentityCheckResult,
   type PublicIdentityMatch,
 } from '@/types/company-integrity';
-import Turnstile from '@/components/auth/Turnstile';
+import { TURNSTILE_WAIT_TEXT, useTurnstileToken } from '@/hooks/use-turnstile-token';
 import AuthSupportFooter from '@/components/support/AuthSupportFooter';
 import AuthRoleTabs from '@/components/auth/AuthRoleTabs';
 import LegalModal from '@/components/common/LegalModal';
@@ -63,7 +63,6 @@ import { errorCodeOf, formFailed, formSucceeded, useFunnelStep } from '@/lib/ana
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { useQuery } from '@tanstack/react-query';
-import { PRIVATE } from '@/lib/analytics/privacy';
 
 /** `company`: the employer's company matches one already on Hire Adda (company integrity). */
 type Step = 'info' | 'company' | 'password' | 'verify' | 'success';
@@ -123,7 +122,8 @@ export default function RoleRegisterForm({
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  const [turnstileToken, setTurnstileToken] = useState('');
+  // A fresh check for each try at creating the account: a used token is refused
+  const captcha = useTurnstileToken();
   const [legalModal, setLegalModal] = useState<'terms' | 'privacy' | null>(null);
   const [otp, setOtp] = useState('');
   const [isVerifying, setIsVerifying] = useState(false);
@@ -383,6 +383,11 @@ export default function RoleRegisterForm({
   };
 
   const onSubmit = async (data: RegisterFormData) => {
+    // The check hasn't given its token yet (a new one is made after every try)
+    if (!captcha.ready) {
+      showToast.info(TURNSTILE_WAIT_TEXT);
+      return;
+    }
     setIsLoading(true);
     const joining = data.role === 'EMPLOYER' && intent === 'JOIN' && joinTarget;
     const byInvitation = data.role === 'EMPLOYER' && inviteOpen;
@@ -417,7 +422,9 @@ export default function RoleRegisterForm({
                   }
                 : {}),
         },
-        turnstileToken || undefined,
+        // Spent on this try, with a fresh check made for the next one (a taken
+        // email, or the company step after a match)
+        captcha.spend(),
       );
       // Conversion: the account is made (the API records it too, same key,
       // so the ad platforms count it once)
@@ -893,7 +900,7 @@ export default function RoleRegisterForm({
                   <p className="text-error text-sm">{errors.acceptTerms.message}</p>
                 )}
 
-                <Turnstile onSuccess={setTurnstileToken} onExpire={() => setTurnstileToken('')} />
+                {captcha.widget}
 
                 <Button
                   type="submit"
@@ -915,60 +922,19 @@ export default function RoleRegisterForm({
                 exit="exit"
                 transition={{ duration: 0.2 }}
               >
-                <div className="text-center">
-                  <div className="bg-primary-light mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full">
-                    <Mail className="text-primary h-7 w-7" />
-                  </div>
-                  <h3 className="text-lg font-semibold text-[var(--text)]">Verify Your Email</h3>
-                  <p className="mt-2 text-sm text-[var(--text-secondary)]">
-                    Enter the 6-digit code we sent to{' '}
-                    <span className="font-medium text-[var(--text)]" {...PRIVATE}>
-                      {email}
-                    </span>
-                  </p>
-                </div>
-
-                <div className="mt-6 space-y-6">
-                  <OtpInput
-                    value={otp}
-                    onChange={setOtp}
-                    onComplete={handleOtpVerify}
-                    length={otpConfig.LENGTH}
-                    autoFocus
-                  />
-
-                  <Button
-                    type="submit"
-                    fullWidth
-                    isLoading={isVerifying}
-                    disabled={otp.length !== otpConfig.LENGTH}
-                    tooltip="Verify your email and continue"
-                  >
-                    Verify & Continue
-                  </Button>
-
-                  <div className="text-center">
-                    <p className="text-sm text-[var(--text-muted)]">
-                      Didn&apos;t receive the code?{' '}
-                      {resendTimer > 0 ? (
-                        <span className="text-[var(--text-secondary)]">
-                          Resend in {resendTimer}s
-                        </span>
-                      ) : (
-                        <Tooltip content="Resend verification code to your email" inline>
-                          <button
-                            type="button"
-                            onClick={handleResendOtp}
-                            disabled={isResending}
-                            className="text-primary font-medium hover:underline disabled:opacity-50"
-                          >
-                            {isResending ? 'Sending...' : 'Resend Code'}
-                          </button>
-                        </Tooltip>
-                      )}
-                    </p>
-                  </div>
-                </div>
+                {/* The same step the sign-in shows for an email or a number (6 Dec 2026) */}
+                <CodeVerifyStep
+                  channel="email"
+                  sentTo={email}
+                  value={otp}
+                  onChange={setOtp}
+                  onComplete={handleOtpVerify}
+                  length={otpConfig.LENGTH}
+                  isVerifying={isVerifying}
+                  resendIn={resendTimer}
+                  isResending={isResending}
+                  onResend={handleResendOtp}
+                />
               </motion.div>
             )}
 

@@ -102,7 +102,12 @@ export const settingsSchema = z.object({
   endDates: z.object({
     /** How long a requirement stays open unless it says (D7) */
     openDays: z.number().int().min(1).max(365),
-    /** How long a closed post stays before it moves to Archive */
+    /**
+     * Whether closed posts move to Archive by themselves. Off (Never): every
+     * closed post stays on the site, marked Closed, whatever date it was given.
+     */
+    autoArchive: z.boolean(),
+    /** How long a closed post stays before it moves to Archive, while that's on */
     archiveDays: z.number().int().min(0).max(365),
   }),
   scheduling: z
@@ -190,7 +195,7 @@ export const DEFAULT_SETTINGS: CommunitySettings = {
     sources: ['WhatsApp group', 'WhatsApp channel', 'Email', 'Phone call', 'Social media'],
     duplicateDays: 30,
   },
-  endDates: { openDays: 30, archiveDays: 15 },
+  endDates: { openDays: 30, autoArchive: true, archiveDays: 15 },
   scheduling: { from: '09:00', to: '20:00', gapMinutes: 20, lateHours: 6 },
   safety: {
     oneTapContact: true,

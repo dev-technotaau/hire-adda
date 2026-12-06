@@ -14,6 +14,14 @@ import { Role, type Prisma } from '@prisma/client';
  *    portal, by email, and their password can't be reset by text.
  * Any other number is treated as no account at all, so no answer ever says
  * which numbers are on Hire Adda, or whose they are.
+ *
+ * One exception, at sign-in only (6 Dec 2026): a candidate's or an employer's
+ * number that isn't verified yet still names the account, to be verified
+ * there (`mayVerifyAtSignIn`). The password is checked as for any sign-in (a
+ * wrong one counts towards the lock and gets the same refusal as no account);
+ * only with the right one does a code go to the number, and the sign-in goes
+ * on once the code is right. A forgotten password and two-factor recovery
+ * still need a verified number.
  */
 
 /** Who may name their account by mobile number */
@@ -50,12 +58,23 @@ export function mayNameAccount(
 }
 
 /**
+ * Whether a sign-in may name this account by a number it hasn't verified yet,
+ * to verify it there with a code (the exception above). Sign-in only.
+ */
+export function mayVerifyAtSignIn(
+  id: SignInIdentifier,
+  user: { isMobileVerified: boolean; role: Role }
+): boolean {
+  return namesByMobile(id) && !user.isMobileVerified && MOBILE_SIGN_IN_ROLES.has(user.role);
+}
+
+/**
  * Every refused sign-in by mobile number gets this one answer, whatever the
- * reason: no account, a number that isn't verified, a staff account or the
- * wrong password.
+ * reason: no account, a staff account or the wrong password (and, outside
+ * sign-in, a number that isn't verified).
  */
 export const MOBILE_SIGN_IN_REFUSED =
-  'Invalid mobile number or password. A mobile number can be used to sign in once it’s verified.';
+  'Invalid mobile number or password. If this number isn’t on your account, sign in with your email.';
 
 /** The same, for an email */
 export const EMAIL_SIGN_IN_REFUSED = 'Invalid email or password';

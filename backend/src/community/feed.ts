@@ -582,6 +582,8 @@ export interface PageSettings {
     oneTapContact: boolean;
     safetyMessage: string;
     openDays: number;
+    /** Whether closed posts move to Archive by themselves (Never: they stay) */
+    autoArchive: boolean;
     archiveDays: number;
   } | null;
   preview: boolean;
@@ -612,6 +614,7 @@ export function pageSettings(settings: CommunitySettings, preview: boolean): Pag
             oneTapContact: safety.oneTapContact,
             safetyMessage: safety.message,
             openDays: endDates.openDays,
+            autoArchive: endDates.autoArchive,
             archiveDays: endDates.archiveDays,
           }
         : null,

@@ -25,6 +25,7 @@ import {
   NO_SCHEDULE,
   NOT_CLOSED,
   notFound,
+  ownLastDay,
   pendingOf,
   pinIfRoom,
   stale,
@@ -287,9 +288,10 @@ export async function updatePost(
 }
 
 /**
- * A live post's new end date. Taking the date off goes back to the usual
- * time open, counted from today if that has already passed. A date still to
- * come reopens a post its old one closed.
+ * A live post's new end date, when its last day or last date to apply
+ * changed (`ownLastDay()`). Taking them off goes back to the usual time open,
+ * counted from today if that has already passed. A date still to come
+ * reopens a post its old one closed.
  */
 function newEnd(
   post: CommunityPost,
@@ -298,9 +300,9 @@ function newEnd(
   settings: CommunitySettings,
   now: Date
 ): Prisma.CommunityPostUncheckedUpdateInput {
-  if (before.endsOn === after.endsOn) return {};
+  if (ownLastDay(before) === ownLastDay(after)) return {};
   const usual = endsAtFor(after, settings, post.publishedAt ?? now);
-  const passed = after.endsOn === null && usual !== null && usual <= now;
+  const passed = ownLastDay(after) === null && usual !== null && usual <= now;
   const endsAt = passed ? endsAtFor(after, settings, now) : usual;
   const open = endsAt === null || endsAt > now;
   return {

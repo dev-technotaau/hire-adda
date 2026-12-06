@@ -300,7 +300,7 @@ const HI_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'sign-in-mobile': {
     question: 'क्या मोबाइल नंबर से साइन इन किया जा सकता है?',
     answer:
-      'हाँ। साइन-इन पेज पर ईमेल की जगह अपना मोबाइल नंबर दर्ज करें, फिर अपना पासवर्ड। इसके लिए नंबर पहले verified होना चाहिए: Settings में हमारे SMS से भेजे गए कोड से उसे verify करें। यदि आपने Two-Factor Authentication (2FA) चालू किया है, तो वह भी पहले की तरह ही काम करता है। भूले हुए पासवर्ड को भी आप अपने verified मोबाइल नंबर से रीसेट कर सकते हैं।',
+      'हाँ। साइन-इन पेज पर ईमेल की जगह अपना मोबाइल नंबर दर्ज करें, फिर अपना पासवर्ड। यदि नंबर अभी verified नहीं है, तो साइन इन करते समय हम SMS से एक कोड भेजते हैं: उसे दर्ज करें और नंबर verified हो जाएगा। यदि आपने Two-Factor Authentication (2FA) चालू किया है, तो वह भी पहले की तरह ही काम करता है। भूले हुए पासवर्ड को भी आप अपने verified मोबाइल नंबर से रीसेट कर सकते हैं।',
   },
   'candidate-resume-templates': {
     question: 'Candidate Premium में कौन-से resume templates शामिल हैं?',

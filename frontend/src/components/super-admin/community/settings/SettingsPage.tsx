@@ -21,9 +21,11 @@ import { errorMessage } from '@/lib/api';
 import { dateTimeLabel } from '@/lib/community/india-time';
 import {
   LIST_LIMITS,
+  numberShown,
   sameSettings,
   serverProblems,
   settingsProblems,
+  settingsToSave,
   type SettingsForm,
 } from '@/lib/community/settings-form';
 import { COMMUNITY_SORTS } from '@/lib/community/types';
@@ -191,7 +193,7 @@ function FeedSections() {
             },
           ]}
         />
-        {form.feed.cards && (
+        {numberShown(form, 'feed.cardEvery') && (
           <Pair>
             <NumberSetting
               path="feed.cardEvery"
@@ -306,20 +308,34 @@ function LaterSections() {
       <Section
         id="dates"
         title="End dates"
-        about="Changing these affects posts published or closed from now on. Posts that already have dates keep them."
+        about="Changing the days affects posts published or closed from now on. Posts that already have dates keep them."
       >
         <Pair>
           <NumberSetting
             path="endDates.openDays"
             label="Days a requirement stays open"
-            help="Unless it has its own last day. Social posts without one stay open."
-          />
-          <NumberSetting
-            path="endDates.archiveDays"
-            label="Days before a closed post moves to Archive"
-            help="Until then, people with its link can still read it."
+            help="Unless it has its own last day or last date to apply. Social posts without a last day stay open."
           />
         </Pair>
+        <SwitchList
+          items={[
+            {
+              path: 'endDates.autoArchive',
+              label: 'Move closed posts to Archive',
+              about:
+                'Archived posts leave the site, and their links stop working. While it’s off, every closed post stays, marked Closed. Switch it back on, and those closed long enough ago move within a few hours.',
+            },
+          ]}
+        />
+        {numberShown(form, 'endDates.archiveDays') && (
+          <Pair>
+            <NumberSetting
+              path="endDates.archiveDays"
+              label="Days before a closed post moves to Archive"
+              help="Counted from when it closed. Until then, people with its link can still read it."
+            />
+          </Pair>
+        )}
       </Section>
 
       <Section id="scheduling" title="Scheduling" about="All in India time.">
@@ -484,7 +500,7 @@ function Form({ saved, onReload }: { saved: Saved; onReload: () => Promise<void>
       show(wrong);
       return;
     }
-    const settings = form as CommunitySettings;
+    const settings = settingsToSave(form, saved.settings);
     const before = saved.settings.page.on;
     if (settings.page.on !== before) {
       const sure = await confirmDialog(

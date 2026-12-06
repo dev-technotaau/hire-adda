@@ -252,7 +252,7 @@ export const FAQS_EN: FaqEntry[] = [
     keywords: ['mobile login', 'phone login', 'sign in with phone', 'login with mobile number'],
     question: 'Can I sign in with my mobile number?',
     answer:
-      'Yes. On the sign-in page, enter your mobile number instead of your email, then your password. The number must be verified first: verify it in your account settings with the code we text you. Two-factor sign-in, if you have it on, works the same way. You can also reset a forgotten password with your verified mobile number.',
+      'Yes. On the sign-in page, enter your mobile number instead of your email, then your password. If the number isn’t verified yet, we send you a code by SMS as you sign in: enter it and the number is verified. Two-factor sign-in, if you have it on, works the same way. You can also reset a forgotten password with your verified mobile number.',
   },
 
   // ===========================================================

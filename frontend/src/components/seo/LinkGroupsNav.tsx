@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import IntentLink from '@/components/common/IntentLink';
 import type { LinkGroup } from '@/lib/site-lists';
 
 /**
@@ -6,7 +6,8 @@ import type { LinkGroup } from '@/lib/site-lists';
  * page's related searches, a company landing's neighbours, the "Browse"
  * blocks on /jobs, /companies and the homepage. A server component, outside
  * any <Suspense>, so the links are in the page's HTML for every crawler.
- * Nothing at all without a link.
+ * Nothing at all without a link. Each loads its page ahead only once someone
+ * is about to use it (IntentLink), not as the list scrolls into view.
  */
 export default function LinkGroupsNav({
   label,
@@ -27,12 +28,12 @@ export default function LinkGroupsNav({
             <ul className="mt-3 flex flex-wrap gap-2">
               {group.links.map((link) => (
                 <li key={link.href}>
-                  <Link
+                  <IntentLink
                     href={link.href}
                     className="inline-flex rounded-full border border-[var(--border)] px-3 py-1 text-sm text-[var(--text-secondary)] transition-colors hover:border-[var(--primary)] hover:text-[var(--primary)] focus-visible:border-[var(--primary)] focus-visible:text-[var(--primary)]"
                   >
                     {link.label}
-                  </Link>
+                  </IntentLink>
                 </li>
               ))}
             </ul>
