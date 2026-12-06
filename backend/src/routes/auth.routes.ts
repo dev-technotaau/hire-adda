@@ -112,16 +112,23 @@ router.post(
  * /api/v1/auth/login:
  *   post:
  *     tags: [Auth]
- *     summary: Login with email and password
+ *     summary: Login with an email or a verified mobile number, and the password
+ *     description: >
+ *       Send `email` or `mobileNumber` (E.164), never both. A mobile number
+ *       names an account only when it's verified and the account is a
+ *       candidate's or an employer's; any other number gets the same 401 as a
+ *       wrong password. An account signing in by number still needs its email
+ *       confirmed: that 403 (EMAIL_NOT_VERIFIED) carries `details.email`.
  *     requestBody:
  *       required: true
  *       content:
  *         application/json:
  *           schema:
  *             type: object
- *             required: [email, password]
+ *             required: [password]
  *             properties:
  *               email: { type: string, format: email }
+ *               mobileNumber: { type: string, description: 'E.164, e.g. +919876543210' }
  *               password: { type: string }
  *               mfaCode: { type: string, description: Required if MFA is enabled }
  *     responses:
@@ -165,7 +172,11 @@ router.post(
  * /api/v1/auth/forgot-password:
  *   post:
  *     tags: [Auth]
- *     summary: Request password reset email
+ *     summary: Ask for a password reset code
+ *     description: >
+ *       Send `email` (the code goes by email) or `mobileNumber` (by text, only
+ *       to a verified number on a candidate's or an employer's account), never
+ *       both. The answer is the same whether or not an account matches.
  */
 router.post(
   '/forgot-password',
@@ -298,7 +309,8 @@ router.post(
 );
 router.get('/mfa/backup-codes/count', protect, authController.mfaBackupCodeCount);
 
-// MFA Recovery (no auth required — user is locked out of MFA)
+// MFA Recovery (no auth required — user is locked out of MFA). The account is named by
+// `email` or by the verified `mobileNumber` the sign-in used; the code goes by email
 router.post(
   '/mfa/recovery/request',
   authLimiter,

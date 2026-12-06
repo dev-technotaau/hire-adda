@@ -230,7 +230,13 @@ const envSchema = z
 
     // SMS & WhatsApp
     TWILIO_ACCOUNT_SID: z.string().optional(),
+    /** Also checks the signature on Twilio's delivery reports (sms-status.controller) */
     TWILIO_AUTH_TOKEN: z.string().optional(),
+    /**
+     * A bare `from` number: used only without a Messaging Service. Twilio sells
+     * no Indian numbers, so it goes once the DLT sender ID is in the Messaging
+     * Service (owner, 5 Dec 2026).
+     */
     TWILIO_PHONE_NUMBER: z.string().optional(),
 
     /**
@@ -243,18 +249,18 @@ const envSchema = z
     TWILIO_API_KEY_SECRET: z.string().optional(),
 
     /**
-     * Messaging Service SID. Preferred over a bare `from` number: it owns the
-     * sender pool, sticky sender and — for India — the DLT sender-ID and
-     * content-template registration that unregistered A2P traffic is filtered
-     * for. When set, `from` is omitted and Twilio picks the sender.
+     * Messaging Service SID: sends plain texts (today, the backup for phone
+     * codes). Preferred over a bare `from` number: it owns the sender pool, and
+     * for India the DLT-registered sender ID goes in it once registered. When
+     * set, `from` is omitted and Twilio picks the sender.
      */
     TWILIO_MESSAGING_SERVICE_SID: z.string().optional(),
 
     /**
-     * Verify Service SID. When set, OTP delivery moves to Twilio Verify,
-     * which owns code generation, expiry, attempt limiting and — critically
-     * for India — ships pre-registered DLT templates so codes are not carrier
-     * filtered. Unset = the app's own OTP + plain SMS path.
+     * Verify Service SID. When set, Twilio Verify makes, sends and checks the
+     * codes texted to phones (services/phone-code.service.ts), and the app's
+     * own code by plain SMS is the backup. Firebase's `enableTwilioVerify`
+     * turns it off without a deploy. Unset = plain SMS only.
      */
     TWILIO_VERIFY_SERVICE_SID: z.string().optional(),
 
@@ -346,10 +352,6 @@ const envSchema = z
     CHATWOOT_BASE_URL: z.string().optional(), // self-hosted Chatwoot base URL
     CHATWOOT_BRIDGE_SECRET: z.string().optional(), // gates the outbound send-proxy
     CHATWOOT_INBOUND_PHONE: z.string().optional(), // phone segment for Chatwoot's /webhooks/whatsapp/{phone}
-
-    // SMS Cost Control — Essential SMS (OTP, security) always enabled
-    // Transactional SMS (job matches, reminders) can be toggled
-    ENABLE_TRANSACTIONAL_SMS: z.string().default('true'),
 
     // Apache Kafka
     KAFKA_BROKERS: z.string().default('localhost:9092'),

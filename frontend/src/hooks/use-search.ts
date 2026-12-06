@@ -1,9 +1,10 @@
 'use client';
 
+import { useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { searchService } from '@/services/search.service';
 import { useAuthStore } from '@/store/auth.store';
-import type { PlaceScope } from '@/types/search';
+import type { PlaceLevel, PlaceScope } from '@/types/search';
 
 const KEYS = {
   AUTOCOMPLETE: (q: string, type: string) => ['search', 'autocomplete', q, type],
@@ -66,6 +67,43 @@ export function usePlaceSuggestions(query: string, scope: PlaceScope) {
     staleTime: 60 * 1000,
     placeholderData: (prev) => (q.length >= 1 ? prev : undefined),
   });
+}
+
+/** The places a form's location field offers: real places, not Remote, Hybrid or a pincode */
+const FORM_PLACE_LEVELS = new Set<PlaceLevel>([
+  'state',
+  'region',
+  'district',
+  'subdistrict',
+  'city',
+  'locality',
+  'village',
+  'area',
+  'country',
+]);
+
+/**
+ * Every place the place search knows that matches what's typed in a form's
+ * location field, written as the form keeps it ("Pune, Maharashtra",
+ * "Bagha Kusmar, Madhubani District, Bihar"): the "More places" the field
+ * offers under the Places list staff approve, which it leaves as it is.
+ * Villages and tehsils come once their whole name is typed. Nothing for
+ * fewer than two letters, nor for India itself.
+ */
+export function useFormPlaces(query: string) {
+  const q = query.trim();
+  const asked = q.length >= 2 ? q : '';
+  const { data, isFetching } = usePlaceSuggestions(asked, 'any');
+  const places = useMemo(
+    () =>
+      asked
+        ? (data?.data?.suggestions ?? [])
+            .filter((s) => FORM_PLACE_LEVELS.has(s.level) && s.id !== 'in' && s.text)
+            .map((s) => s.text)
+        : [],
+    [asked, data],
+  );
+  return { places, isLoading: Boolean(asked) && isFetching };
 }
 
 /** Picked places' names, for a location box opened from a link that names them by id */

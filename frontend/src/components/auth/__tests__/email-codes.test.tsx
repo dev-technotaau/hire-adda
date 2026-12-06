@@ -125,6 +125,14 @@ describe('the email’s button', () => {
     expect(mockRouter.push).toHaveBeenCalledWith('/auth/login');
   });
 
+  it('goes on to the sign-in its link names (5 Dec 2026)', async () => {
+    mockParams = new URLSearchParams({ token: CODE, account: ACCOUNT, role: 'employer' });
+    render(<VerifyEmailPage />);
+    expect(await screen.findByText('Email Verified!')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to Login' }));
+    expect(mockRouter.push).toHaveBeenCalledWith('/auth/login/employer');
+  });
+
   it('from an older email fills the code in and asks whose it is', async () => {
     mockParams = new URLSearchParams({ token: CODE });
     render(<VerifyEmailPage />);
@@ -255,7 +263,8 @@ describe('the sign-up form', () => {
   it('sends them to sign in when the account wasn’t a new one', async () => {
     await toTheCode();
     typeCode(CODE);
-    await waitFor(() => expect(mockRouter.push).toHaveBeenCalledWith('/auth/login'));
+    // This role's sign-in, not the chooser (5 Dec 2026)
+    await waitFor(() => expect(mockRouter.push).toHaveBeenCalledWith('/auth/login/candidate'));
     expect(showToast.success).toHaveBeenCalledWith('Email verified! Please sign in.');
     expect(broadcastLogin).not.toHaveBeenCalled();
   });

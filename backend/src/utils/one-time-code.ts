@@ -32,6 +32,11 @@ import { decryptField, encryptField, isEncrypted } from './encryption';
  * Look the account up first, then check its code: never find an account by a
  * short code. A link's token is long and random, so its plain hash is safe to
  * look up (`isLinkToken`).
+ *
+ * A code that proves a phone number usually comes from Twilio Verify, which
+ * makes, sends and checks it (services/phone-code.service.ts, 5 Dec 2026).
+ * Then what's stored is a mark that Verify holds it, and checking it asks
+ * Verify, about the number saved on the account (`sentTo`).
  */
 
 export type CodePurpose =
@@ -114,19 +119,51 @@ export function codeMatches(
 const triesKey = (purpose: CodePurpose, subject: string) =>
   `code:tries:${purpose}:${hashToken(subject)}`;
 
-/** A new code for this purpose and subject, and what to store. It starts with all its tries. */
-export async function issueCode(
-  purpose: CodePurpose,
-  subject: string
-): Promise<{ code: string; hash: string }> {
-  const code = generateOtp(getOtpLength());
+/** A new code starts with all its tries */
+async function forgetTries(purpose: CodePurpose, subject: string): Promise<void> {
   await redis.del(triesKey(purpose, subject)).catch((err: unknown) => {
     logger.error('One-time code: the tries of the last one were not cleared', {
       purpose,
       err: err instanceof Error ? err.message : err,
     });
   });
+}
+
+/** A new code for this purpose and subject, and what to store. It starts with all its tries. */
+export async function issueCode(
+  purpose: CodePurpose,
+  subject: string
+): Promise<{ code: string; hash: string }> {
+  const code = generateOtp(getOtpLength());
+  await forgetTries(purpose, subject);
   return { code, hash: hashCode(purpose, subject, code) };
+}
+
+// ── Codes Twilio Verify holds (5 Dec 2026) ────────────────────────────
+
+/**
+ * A code Twilio Verify made and sent (services/phone-code.service.ts). The app
+ * never sees it, so only Verify can check it: what's stored is this mark,
+ * bound to the purpose and the subject as a code's hash is, so it stands for
+ * nothing else.
+ */
+const HELD_PREFIX = 'tv1:';
+
+const heldMark = (purpose: CodePurpose, subject: string): string =>
+  HELD_PREFIX +
+  crypto
+    .createHmac('sha256', codeKey())
+    .update(JSON.stringify([purpose, subject, 'twilio-verify']))
+    .digest('hex');
+
+/** Whether what's stored stands for a code Twilio Verify holds */
+export const isHeldCode = (stored: string | null | undefined): boolean =>
+  !!stored?.startsWith(HELD_PREFIX);
+
+/** What to store for a code Twilio Verify has just sent. Like a new code, it starts with all its tries. */
+export async function issueHeldCode(purpose: CodePurpose, subject: string): Promise<string> {
+  await forgetTries(purpose, subject);
+  return heldMark(purpose, subject);
 }
 
 /** Count a try. False once they're used up. Like the send limits, it doesn't hold without Redis. */
@@ -145,13 +182,24 @@ async function takeTry(purpose: CodePurpose, subject: string): Promise<boolean> 
   }
 }
 
+/** Give a try back: the code couldn't be checked, so it wasn't a guess */
+async function giveTryBack(purpose: CodePurpose, subject: string): Promise<void> {
+  await redis.decr(triesKey(purpose, subject)).catch(() => undefined);
+}
+
 export interface CodeCheck {
   purpose: CodePurpose;
   subject: string;
   code: string;
-  /** The stored hash, and when it runs out */
+  /** The stored hash (or the mark of a code Twilio Verify holds), and when it runs out */
   stored: string | null | undefined;
   expiresAt: Date | null | undefined;
+  /**
+   * For a code Twilio Verify holds: the number it went to, which Verify checks
+   * it against. Always the one saved on the account (or its pending change),
+   * never one typed in the request.
+   */
+  sentTo?: string | null;
 }
 
 export type CodeResult =
@@ -160,25 +208,48 @@ export type CodeResult =
   | 'wrong'
   | 'expired'
   /** Too many wrong tries: only a new code will do, even if this one is right */
-  | 'spent';
+  | 'spent'
+  /** Twilio Verify couldn't be asked about the code it holds. The try isn't counted */
+  | 'unavailable';
 
 /**
  * Check a code, counting the try. Where anyone can ask (no sign-in), answer
  * every failure the same way, so nobody learns which accounts exist or have a
  * code waiting. For someone signed in, `requireCode` says which it was.
  */
-export async function checkCode({
+export async function checkCode(check: CodeCheck): Promise<CodeResult> {
+  const { purpose, subject, code, stored, expiresAt } = check;
+  if (!stored || !expiresAt) return 'wrong';
+  if (expiresAt.getTime() <= Date.now()) return 'expired';
+  if (isHeldCode(stored)) return checkHeldCode(check);
+  if (!(await takeTry(purpose, subject))) return 'spent';
+  if (!codeMatches(purpose, subject, code, stored)) return 'wrong';
+  // Right: the count goes with the code
+  await redis.del(triesKey(purpose, subject)).catch(() => undefined);
+  return 'ok';
+}
+
+/**
+ * A code Twilio Verify holds. Its tries are counted here, as any code's are
+ * (Verify counts its own too), and Verify says whether it's right.
+ */
+async function checkHeldCode({
   purpose,
   subject,
   code,
   stored,
-  expiresAt,
+  sentTo,
 }: CodeCheck): Promise<CodeResult> {
-  if (!stored || !expiresAt) return 'wrong';
-  if (expiresAt.getTime() <= Date.now()) return 'expired';
+  // Held for another purpose or subject, or no number to ask about: it isn't this code
+  if (!stored || !sentTo || !same(heldMark(purpose, subject), stored)) return 'wrong';
   if (!(await takeTry(purpose, subject))) return 'spent';
-  if (!codeMatches(purpose, subject, code, stored)) return 'wrong';
-  // Right: the count goes with the code
+  const { checkVerification } = await import('../services/twilio-verify.service');
+  const result = await checkVerification(sentTo, code);
+  if (result === 'unavailable') {
+    await giveTryBack(purpose, subject);
+    return 'unavailable';
+  }
+  if (result !== 'approved') return result;
   await redis.del(triesKey(purpose, subject)).catch(() => undefined);
   return 'ok';
 }
@@ -187,6 +258,14 @@ export async function checkCode({
 export async function requireCode(check: CodeCheck): Promise<void> {
   const result = await checkCode(check);
   if (result === 'ok') return;
+  if (result === 'unavailable') {
+    // 400, not 503: the website reads a 503 as the site being down for maintenance
+    throw new AppError(
+      'We couldn’t check the code just now. Try again in a minute.',
+      400,
+      'CODE_CHECK_UNAVAILABLE'
+    );
+  }
   if (result === 'spent') {
     throw new AppError(
       'Too many wrong codes, so this one no longer works. Send a new one.',

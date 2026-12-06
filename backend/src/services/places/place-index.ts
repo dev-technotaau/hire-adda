@@ -13,36 +13,49 @@ import {
   placeById,
   placeModel,
   placeModelVersion,
+  placeText,
+  villagePlaceForIndex,
   type Place,
 } from './model';
 import { placeListDecisions, placeListKey } from './list-decisions';
 import { placeKey } from './normalize';
 import { allPincodes, asPincode } from './pincodes';
 import { resolvePlaceText } from './resolve';
+import { allVillages } from './villages';
 
 /**
  * The places index: what the location boxes suggest as people type
  * ═══════════════════════════════════════════════════════════════════════
  *
- * One document per place of the model (states, districts, cities, towns,
- * neighbourhoods, regions, India, Remote, the world's cities), per pincode
- * and per post-office area: every name it goes by (a state's codes too:
- * "MH"), as typed (edge n-grams), as words (typos) and whole, and the names
- * of the places it is in, for what's typed after its name ("Pune,
- * Maharashtra", "Noida UP"). Rebuilt from the code's data when that data
- * changes (its version is in the layout), never from the database: the
- * Places suggestion list admins keep stays where it is (services/suggestions).
+ * One document per place of the model (states, districts, sub-districts,
+ * cities, towns, neighbourhoods, regions, India, Remote, the world's
+ * cities), per village, per pincode and per post-office area: every name it
+ * goes by (a state's codes too: "MH"; names in the state's script:
+ * "पुणे"), as typed (edge n-grams), as words (typos) and whole, and the
+ * names of the places it is in, for what's typed after its name ("Pune,
+ * Maharashtra", "Noida UP", "Kakori Lucknow"). Rebuilt from the code's data
+ * when that data changes (its version is in the layout), never from the
+ * database: the Places suggestion list admins keep stays where it is
+ * (services/suggestions).
  */
 
 /** The index: alias "places" (search-index-lifecycle builds it behind the alias) */
 export const PLACES_INDEX = ELASTIC_INDICES.PLACES;
 
 export function placesIndexBody(): IndexBody {
+  // No query here reads positions (no phrases): leaving them out keeps the
+  // index small, with about 7 lakh villages in it
   const nameField = {
     type: 'text',
     analyzer: 'place_words',
+    index_options: 'freqs',
     fields: {
-      typed: { type: 'text', analyzer: 'place_typed', search_analyzer: 'place_words' },
+      typed: {
+        type: 'text',
+        analyzer: 'place_typed',
+        search_analyzer: 'place_words',
+        index_options: 'freqs',
+      },
       whole: { type: 'keyword', normalizer: 'place_whole' },
     },
   };
@@ -64,8 +77,23 @@ export function placesIndexBody(): IndexBody {
         filter: {
           place_prefixes: { type: 'edge_ngram', min_gram: 1, max_gram: 20 },
         },
+        // A whole name as placeKey() writes it: "&" is "and", anything but
+        // letters (their marks: "पुणे") and digits one space, none at the ends
+        char_filter: {
+          place_and: { type: 'pattern_replace', pattern: '&', replacement: ' and ' },
+          place_spaces: {
+            type: 'pattern_replace',
+            pattern: '[^\\p{L}\\p{M}\\p{N}]+',
+            replacement: ' ',
+          },
+          place_trim: { type: 'pattern_replace', pattern: '^ +| +$', replacement: '' },
+        },
         normalizer: {
-          place_whole: { type: 'custom', filter: ['lowercase', 'asciifolding'] },
+          place_whole: {
+            type: 'custom',
+            char_filter: ['place_and', 'place_spaces', 'place_trim'],
+            filter: ['lowercase', 'asciifolding'],
+          },
         },
       },
       number_of_shards: 1,
@@ -76,15 +104,21 @@ export function placesIndexBody(): IndexBody {
     mappings: {
       // The place data's version: new data rebuilds the index
       _meta: { places: placeModelVersion(), pincodes: pincodeDataVersion() },
+      // Searches read back only each place's id (its place comes from the
+      // model), so the documents themselves aren't kept
+      _source: { enabled: false },
       properties: {
         id: { type: 'keyword' },
         level: { type: 'keyword' },
-        name: nameField,
+        // Every name it goes by, its own first
         names: nameField,
-        label: { type: 'keyword', index: false },
         // The places it is in, as typed after its name ("Pune, Maharashtra", "Noida UP")
-        context: { type: 'text', analyzer: 'place_typed', search_analyzer: 'place_words' },
-        kind: { type: 'keyword', index: false },
+        context: {
+          type: 'text',
+          analyzer: 'place_typed',
+          search_analyzer: 'place_words',
+          index_options: 'freqs',
+        },
         country: { type: 'keyword' },
         state: { type: 'keyword' },
         district: { type: 'keyword' },
@@ -128,12 +162,9 @@ function placeDocument(place: Place): Record<string, unknown> {
   return {
     id: place.id,
     level: place.level,
-    name: place.name,
     // A state is also its codes, as people type them ("mh", "UP")
     names: place.level === 'state' ? [...place.names, ...stateCodesOf(place.name)] : place.names,
     context: contextOf(place),
-    label: place.label,
-    kind: place.kind,
     country: place.country || null,
     state: place.state ?? null,
     district: place.district ?? null,
@@ -146,7 +177,7 @@ function placeDocument(place: Place): Record<string, unknown> {
   };
 }
 
-/** Every place's document: the model's, each pincode's and each post-office area's */
+/** Every place's document: the model's, each pincode's, each post-office area's and each village's */
 export function* placeDocuments(): Generator<Record<string, unknown>> {
   for (const place of placeModel().byId.values()) yield placeDocument(place);
   for (const info of allPincodes()) {
@@ -154,12 +185,17 @@ export function* placeDocuments(): Generator<Record<string, unknown>> {
     if (!pincode) continue;
     yield placeDocument(pincode);
     const seen = new Set<string>();
-    for (const area of info.areas) {
+    for (const area of [...info.areas, ...info.branches]) {
       const doc = placeDocument(areaPlace(pincode, area));
       if (seen.has(String(doc.id))) continue;
       seen.add(String(doc.id));
       yield doc;
     }
+  }
+  // Villages a town or neighbourhood of the same name already answers for are left out
+  for (const row of allVillages()) {
+    const village = villagePlaceForIndex(row);
+    if (village) yield placeDocument(village);
   }
 }
 
@@ -191,12 +227,52 @@ export interface PlaceSuggestion {
   label: string;
   kind: string;
   level: string;
+  /** The place as a form keeps it ("Bagha Kusmar, Madhubani District, Bihar"): placeText */
+  text: string;
   /** Records filed there (jobs, candidates or companies), when counted */
   count?: number;
 }
 
 /** Levels that only make a suggestion with something to show, or when asked for exactly */
-const MINOR_LEVELS = new Set(['area', 'pincode', 'locality']);
+const MINOR_LEVELS = new Set(['area', 'pincode', 'locality', 'village', 'subdistrict']);
+
+/**
+ * Levels so many and so alike (about 7 lakh villages, a few thousand
+ * "Rampur"s) that they're suggested only once their whole name is typed,
+ * alone or with the places they are in ("Kakori", "Kakori Lucknow"). What
+ * they hold is their district's, so it can't say whether to show them.
+ */
+const WHOLE_NAME_LEVELS = new Set(['village', 'subdistrict']);
+
+/** Places that come after the towns, districts and states their name shares */
+const LESSER_LEVELS = new Set(['area', 'pincode', 'village', 'subdistrict']);
+
+/**
+ * A village's or sub-district's whole name typed, alone or followed by the
+ * places it is in: "kakori" (its name), "kakori lucknow" (its name, then its
+ * district's), "bagha kusmar madhubani". Each way of cutting the words.
+ */
+function wholeNameClauses(whole: string): Array<Record<string, unknown>> {
+  const words = whole.split(' ').filter(Boolean).slice(0, 8);
+  const clauses: Array<Record<string, unknown>> = [];
+  for (let i = words.length; i >= 1; i--) {
+    const name = words.slice(0, i).join(' ');
+    const rest = words.slice(i).join(' ');
+    clauses.push(
+      rest
+        ? {
+            bool: {
+              must: [
+                { term: { 'names.whole': name } },
+                { match: { context: { query: rest, operator: 'and' } } },
+              ],
+            },
+          }
+        : { term: { 'names.whole': { value: name, boost: 2 } } }
+    );
+  }
+  return clauses;
+}
 
 /** The in-memory fallback: places whose names start with what's typed (the index unreachable) */
 function suggestFromModel(q: string, limit: number): Place[] {
@@ -210,7 +286,11 @@ function suggestFromModel(q: string, limit: number): Place[] {
   const found = new Map<string, Place>();
   for (const [name, hits] of placeModel().byKey) {
     if (!name.startsWith(key)) continue;
-    for (const { place } of hits) found.set(place.id, place);
+    for (const { place } of hits) {
+      // A sub-district only by its whole name, as the index suggests it
+      if (WHOLE_NAME_LEVELS.has(place.level) && name !== key) continue;
+      found.set(place.id, place);
+    }
   }
   // A whole form no name starts with ("Pune, Maharashtra", "Noida UP", "Poona")
   if (found.size === 0) {
@@ -261,44 +341,75 @@ export async function suggestPlaces(
           },
         ]
       : [];
+  // The typed words as the names' whole field holds them (place_whole); a
+  // name in a state's script has no key, so it goes as typed, in lower case
+  const whole = key || q.toLowerCase().replace(/\s+/g, ' ');
   let places: Place[] = [];
   let scores = new Map<string, number>();
   try {
-    const res = await searchAs('Place suggestions (places)').search({
-      index: PLACES_INDEX,
-      size: limit * 4,
-      _source: ['id'],
-      query: {
-        function_score: {
-          query: {
-            bool: {
-              should: digits
-                ? [{ prefix: { pincode: { value: q.replace(/\s+/g, ''), boost: 10 } } }]
-                : [
-                    { term: { 'names.whole': { value: key, boost: 25 } } },
-                    { match: { 'names.typed': { query: q, operator: 'and', boost: 6 } } },
-                    {
-                      match: {
-                        names: {
-                          query: q,
-                          operator: 'and',
-                          fuzziness: 'AUTO:4,7',
-                          prefix_length: 1,
-                          boost: 1,
+    const [main, local] = await Promise.all([
+      searchAs('Place suggestions (places)').search({
+        index: PLACES_INDEX,
+        size: limit * 4,
+        _source: false,
+        query: {
+          function_score: {
+            query: {
+              bool: {
+                should: digits
+                  ? [{ prefix: { pincode: { value: q.replace(/\s+/g, ''), boost: 10 } } }]
+                  : [
+                      { term: { 'names.whole': { value: whole, boost: 25 } } },
+                      { match: { 'names.typed': { query: q, operator: 'and', boost: 6 } } },
+                      {
+                        match: {
+                          names: {
+                            query: q,
+                            operator: 'and',
+                            fuzziness: 'AUTO:4,7',
+                            prefix_length: 1,
+                            boost: 1,
+                          },
                         },
                       },
-                    },
-                    ...withContext,
-                  ],
-              minimum_should_match: 1,
+                      ...withContext,
+                    ],
+                minimum_should_match: 1,
+                // Villages and sub-districts come from the whole-name search
+                // beside this one: thousands of them start like any town
+                must_not: [{ terms: { level: [...WHOLE_NAME_LEVELS] } }],
+              },
             },
+            field_value_factor: { field: 'rank', modifier: 'log1p', missing: 1 },
+            boost_mode: 'multiply',
           },
-          field_value_factor: { field: 'rank', modifier: 'log1p', missing: 1 },
-          boost_mode: 'multiply',
         },
-      },
-    });
-    const hits = (res.hits?.hits ?? []) as Array<{ _id: string; _score: number }>;
+      }),
+      digits
+        ? null
+        : searchAs('Place suggestions (villages)').search({
+            index: PLACES_INDEX,
+            size: 12,
+            _source: false,
+            query: {
+              function_score: {
+                query: {
+                  bool: {
+                    filter: [{ terms: { level: [...WHOLE_NAME_LEVELS] } }],
+                    should: wholeNameClauses(whole),
+                    minimum_should_match: 1,
+                  },
+                },
+                field_value_factor: { field: 'rank', modifier: 'log1p', missing: 1 },
+                boost_mode: 'multiply',
+              },
+            },
+          }),
+    ]);
+    const hits = [...(main.hits?.hits ?? []), ...(local?.hits?.hits ?? [])] as Array<{
+      _id: string;
+      _score: number;
+    }>;
     places = hits.map((h) => placeById(h._id)).filter((p): p is Place => Boolean(p));
     scores = new Map(hits.map((h) => [h._id, h._score]));
   } catch (err) {
@@ -307,33 +418,45 @@ export async function suggestPlaces(
     });
     places = suggestFromModel(q, limit);
   }
-  // Not a place staff rejected in the Places list, and Hybrid only when typed
+  // Not a place staff rejected in the Places list, and Hybrid only when typed.
+  // An entry is a place's label or name, or the text a form keeps for it: a
+  // village or tehsil picked in a form ("Bagha Kusmar, Madhubani District,
+  // Bihar") is listed under that text, which its label leaves the state out of
   const { rejected } = await placeListDecisions();
   places = places.filter(
     (p) =>
       (p.id !== HYBRID_ID || key.startsWith('hy')) &&
       !rejected.has(placeListKey(p.label)) &&
-      !rejected.has(placeListKey(p.name))
+      !rejected.has(placeListKey(p.name)) &&
+      !rejected.has(placeListKey(placeText(p)))
   );
   if (places.length === 0) return [];
 
   const counts = opts.count ? await opts.count(places).catch(() => null) : null;
-  const exact = (p: Place) => p.names.some((n) => placeKey(n) === key);
+  // Names in a state's script ("पुणे") have no key: they're compared as written
+  const typedRaw = q.toLowerCase().replace(/\s+/g, ' ');
+  const sameName = (name: string) =>
+    key ? placeKey(name) === key : name.toLowerCase().replace(/\s+/g, ' ') === typedRaw;
   const ranked = places
     .map((place, i) => ({
       place,
       i,
       count: counts?.get(place.id),
-      exact: exact(place),
+      exact: place.names.some(sameName),
       score: scores.get(place.id) ?? 0,
     }))
-    // A neighbourhood, pincode or area with nothing in it only when typed exactly
-    .filter(
-      ({ place, count, exact: named }) =>
-        !MINOR_LEVELS.has(place.level) || named || digits || count === undefined || count > 0
-    )
+    .filter(({ place, count, exact: named }) => {
+      // A village or sub-district comes only from the whole-name search: its name is typed
+      if (WHOLE_NAME_LEVELS.has(place.level)) return true;
+      // A neighbourhood, pincode or area with nothing in it only when typed exactly
+      return !MINOR_LEVELS.has(place.level) || named || digits || count === undefined || count > 0;
+    })
     .sort((a, b) => {
       if (a.exact !== b.exact) return a.exact ? -1 : 1;
+      // A town, district or state before a village, area or pincode of its name
+      const la = LESSER_LEVELS.has(a.place.level);
+      const lb = LESSER_LEVELS.has(b.place.level);
+      if (la !== lb) return la ? 1 : -1;
       // Something to show beats nothing to show
       if (counts) {
         const ha = (a.count ?? 0) > 0;
@@ -347,11 +470,14 @@ export async function suggestPlaces(
   const out: PlaceSuggestion[] = [];
   const seen = new Set<string>();
   let minor = 0;
+  let local = 0;
   for (const { place, count } of ranked) {
     if (out.length >= limit) break;
     if (seen.has(place.id)) continue;
-    // A few areas and pincodes at most: they're many and alike
-    if (MINOR_LEVELS.has(place.level) && place.level !== 'locality' && ++minor > 3) continue;
+    // A few villages and sub-districts at most, and a few areas and pincodes: they're many and alike
+    if (WHOLE_NAME_LEVELS.has(place.level)) {
+      if (++local > 3) continue;
+    } else if (MINOR_LEVELS.has(place.level) && place.level !== 'locality' && ++minor > 3) continue;
     seen.add(place.id);
     out.push({
       id: place.id,
@@ -359,6 +485,7 @@ export async function suggestPlaces(
       label: place.label,
       kind: place.kind,
       level: place.level,
+      text: placeText(place),
       ...(count !== undefined ? { count } : {}),
     });
   }

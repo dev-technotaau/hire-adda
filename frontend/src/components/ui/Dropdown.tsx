@@ -52,13 +52,19 @@ function Dropdown({ trigger, items, align = 'left', className }: DropdownProps) 
     const rect = el.getBoundingClientRect();
     const height = menuRef.current?.offsetHeight ?? estimatedHeight;
     const GAP = 4; // matches the previous mt-1 / mb-1 spacing
+    const EDGE = 8;
+    // Never past either side of the screen: a menu wider than the room on its
+    // side moves in (its width is real by now: it renders off-screen first)
+    const screen = document.documentElement.clientWidth || window.innerWidth;
+    const width = menuRef.current?.offsetWidth ?? 180;
+    const furthest = Math.max(EDGE, screen - width - EDGE);
     setPos({
       top: dropdownPlacement === 'top' ? rect.top - height - GAP : rect.bottom + GAP,
       // Anchor by the edge the menu is aligned to, so it cannot drift when the
       // menu is wider than its trigger (a 28px icon button, typically).
       ...(align === 'right'
-        ? { right: Math.max(8, window.innerWidth - rect.right) }
-        : { left: Math.max(8, rect.left) }),
+        ? { right: Math.min(Math.max(EDGE, screen - rect.right), furthest) }
+        : { left: Math.min(Math.max(EDGE, rect.left), furthest) }),
     });
   }, [align, dropdownPlacement, estimatedHeight]);
 
@@ -134,7 +140,7 @@ function Dropdown({ trigger, items, align = 'left', className }: DropdownProps) 
                   // be measured before it is placed.
                   { position: 'fixed', top: -9999, left: -9999 }
             }
-            className="animate-slide-down z-[60] min-w-[180px] rounded-lg border border-[var(--border)] bg-white py-1 shadow-[var(--shadow-lg)]"
+            className="animate-slide-down z-[60] max-w-[calc(100vw-1rem)] min-w-[180px] rounded-lg border border-[var(--border)] bg-white py-1 shadow-[var(--shadow-lg)]"
           >
             {items.map((item, index) => {
               if (item.separator) {

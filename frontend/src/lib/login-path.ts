@@ -1,5 +1,6 @@
 import { ROUTES } from '@/constants/routes';
 import { PLAN_CODE_CATEGORY } from '@/constants/billing';
+import { safeRedirectPath, withRedirect } from '@/lib/safe-redirect';
 
 type PublicRole = 'CANDIDATE' | 'EMPLOYER';
 
@@ -66,4 +67,54 @@ export function loginPathFor(pathname: string, onlyRole?: string): string {
   if (role === 'EMPLOYER') return ROUTES.AUTH.LOGIN_EMPLOYER;
   if (role === 'CANDIDATE') return ROUTES.AUTH.LOGIN_CANDIDATE;
   return ROUTES.AUTH.LOGIN;
+}
+
+// ── Back to the sign-in someone came from (5 Dec 2026) ────────────────
+
+/**
+ * The sign-in page for a role a link names (`?role=`) or an account has: a
+ * candidate's or an employer's own sign-in, the staff portal, else the
+ * chooser. The forgotten-password, verify-email and reset-password pages are
+ * reached from one role's sign-in (or by a link that names the role), and
+ * their way back to sign in returns there. Before, it always went to the
+ * chooser, which asked "candidate or employer?" again.
+ */
+export function loginPathForRole(role: string | null | undefined): string {
+  switch (role?.trim().toLowerCase()) {
+    case 'candidate':
+      return ROUTES.AUTH.LOGIN_CANDIDATE;
+    case 'employer':
+    case 'vendor':
+      return ROUTES.AUTH.LOGIN_EMPLOYER;
+    case 'staff':
+    case 'admin':
+    case 'super_admin':
+      return ROUTES.PORTAL.LOGIN;
+    default:
+      return ROUTES.AUTH.LOGIN;
+  }
+}
+
+/**
+ * An auth page's address, naming the sign-in it was reached from and the page
+ * to open once signed in (`?role=candidate&redirect=/candidate/jobs`). Neither
+ * is personal: an email or a number never goes in an address (auth-email-handoff).
+ */
+export function authPageHref(
+  path: string,
+  role: string | null | undefined,
+  redirect?: string | null,
+): string {
+  const query = new URLSearchParams();
+  const named = role?.trim().toLowerCase();
+  if (named) query.set('role', named);
+  const page = safeRedirectPath(redirect);
+  if (page) query.set('redirect', page);
+  const text = query.toString();
+  return text ? `${path}?${text}` : path;
+}
+
+/** The way back to sign in from an auth page: the sign-in it named, then the page it was opening */
+export function loginHrefFrom(params: { get(name: string): string | null }): string {
+  return withRedirect(loginPathForRole(params.get('role')), params.get('redirect'));
 }

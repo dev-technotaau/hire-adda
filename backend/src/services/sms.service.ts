@@ -10,6 +10,9 @@ import { prisma } from '../config/prisma';
  * ═══════════════════════════════════════════════════════════════════════
  *
  * SMS is reserved for OTP / mobile verification — see NotificationChannel.
+ * Since 5 Dec 2026 Twilio Verify sends those codes when it's set up
+ * (phone-code.service.ts); this module sends the app's own code when Verify
+ * can't be reached: the backup.
  * That makes delivery a login-blocking concern rather than a nice-to-have,
  * which is why this module does more than call `messages.create`:
  *

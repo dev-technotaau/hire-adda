@@ -8,9 +8,10 @@ import logger from '../../config/logger';
  *
  * Built by scripts/build-place-data.ts from India Post's directory: every
  * pincode with its district and state, the names of its head and sub post
- * offices (areas such as "Kothrud" or "Gachibowli"), and the district of
- * towns the district lists don't place. Read on first use and kept: about
- * 0.7 MB on disk.
+ * offices (areas such as "Kothrud" or "Gachibowli"), of its branch offices
+ * that are no village of the same name (hamlets, estates, colonies), and
+ * the district of towns the district lists don't place. Read on first use
+ * and kept: about 2 MB on disk.
  */
 
 const FILE = path.join(__dirname, '../../data/india-pincodes.json');
@@ -20,7 +21,7 @@ interface PincodeFile {
   states: string[];
   /** "State|District" */
   districts: string[];
-  /** "pincode|district index|state index|area;area" */
+  /** "pincode|district index|state index|area;area|branch;branch" */
   pincodes: string[];
   /** "State|Town|District" */
   towns: string[];
@@ -32,6 +33,13 @@ export interface PincodeInfo {
   district: string | null;
   /** Its head and sub post offices' areas */
   areas: readonly string[];
+  /**
+   * Its branch offices' places that no village of the name answers for:
+   * suggested, and read with the place they are in ("Kothimir Asifabad"),
+   * but a name typed alone is never taken for one (they're many, and some
+   * are spelt as big towns are misspelt)
+   */
+  branches: readonly string[];
 }
 
 let data: {
@@ -53,7 +61,7 @@ function load(): NonNullable<typeof data> {
   }
   const byCode = new Map<string, PincodeInfo>();
   for (const row of file.pincodes) {
-    const [pincode, districtIndex, stateIndex, areas] = row.split('|');
+    const [pincode, districtIndex, stateIndex, areas, branches] = row.split('|');
     if (!pincode) continue;
     const districtKey = districtIndex ? file.districts[Number(districtIndex)] : undefined;
     const [districtState, district] = districtKey ? districtKey.split('|') : [];
@@ -62,6 +70,7 @@ function load(): NonNullable<typeof data> {
       state: districtState ?? (stateIndex ? (file.states[Number(stateIndex)] ?? null) : null),
       district: district ?? null,
       areas: areas ? areas.split(';').filter(Boolean) : [],
+      branches: branches ? branches.split(';').filter(Boolean) : [],
     });
   }
   const towns = file.towns

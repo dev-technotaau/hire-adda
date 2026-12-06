@@ -685,7 +685,7 @@ export default function CompanyProfilePage() {
                     </span>
                   </label>
                   {company?.logo && (
-                    <Tooltip content="Remove your company logo">
+                    <Tooltip content="Remove your company logo" className="w-full">
                       <button
                         onClick={() => setShowRemoveLogoConfirm(true)}
                         disabled={isLogoUploading}
@@ -781,7 +781,7 @@ export default function CompanyProfilePage() {
                     </span>
                   </label>
                   {company?.coverImage && (
-                    <Tooltip content="Remove your cover image">
+                    <Tooltip content="Remove your cover image" className="w-full">
                       <button
                         onClick={() => setShowRemoveCoverConfirm(true)}
                         disabled={isCoverUploading}

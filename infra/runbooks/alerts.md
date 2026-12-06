@@ -146,6 +146,28 @@ find the leak. A heap snapshot needs about 7x the heap in extra memory, so check
 pod's limit and the node's free memory first. The ingest worker keeps a lighter
 profile by itself; see [the engine's runbook](../EXTERNAL-JOBS-RUNBOOK.md#heap-profile).
 
+### NodeTimersPilingUp
+
+A Node.js pod has had over 1,000 timers pending for 15 minutes. Normal is the
+backend up to about 140, the ingest worker about 40 and the frontend a few dozen
+(`nodejs_active_resources{type="Timeout"}` in Prometheus). A pending timer keeps
+its callback, and on Node 24 the async context it was started in, so a long
+timer started for each request keeps each request in memory until it fires.
+NodeHeapNearLimit and "JavaScript heap out of memory" follow.
+
+On 6 Dec 2026 the frontend's TanStack Query gc timers (each hook's `gcTime`, 5 to
+60 minutes, started by every server render) held 5,000 to 15,900 page renders,
+and both pods ran out of memory together every 40 to 50 minutes. The server's
+query client now never starts one (`frontend/src/lib/query-client.ts`).
+
+To see which code starts them, list the live pod's timers by delay and callback.
+Open the inspector with `kill -USR1 1` in the pod, then from a second
+`kubectl exec … -- node -` connect to `127.0.0.1:9229`. Use `Runtime.queryObjects`
+on the prototype of a `setTimeout` result and read each object's `_idleTimeout`
+(its delay) and `_onTimeout` (its callback). Close the inspector afterwards
+(`require('inspector').close()`). `queryObjects` costs one full garbage
+collection, not the extra memory a heap snapshot needs.
+
 ### HighMemoryUsage
 
 A container is above 90% of its memory limit. Decide whether it is growth (a

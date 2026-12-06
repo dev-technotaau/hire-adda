@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { accountLinkTarget, isAccountLink } from '@/lib/account-links';
+import { loginPathFor } from '@/lib/login-path';
 
 /**
  * Create a NextResponse.next() with CSP nonce headers attached.
@@ -86,7 +87,8 @@ function nextWithCsp(framable = false): NextResponse {
   //                                facebook.com (tr beacon image)
   //   Microsoft Clarity ………………… clarity.ms, c.clarity.ms, c.bing.com
   //   LinkedIn Insight Tag …………… snap.licdn.com (loader),
-  //                                px.ads.linkedin.com (beacon)
+  //                                *.ads.linkedin.com (beacons: px.,
+  //                                and px4. for IPv6 matching)
   //   Contentsquare (ex-Hotjar) … t.contentsquare.net (loader),
   //                                *.contentsquare.net (telemetry +
   //                                heatmap iframe). Contentsquare
@@ -195,8 +197,9 @@ function nextWithCsp(framable = false): NextResponse {
       // Microsoft Clarity beacons (wildcard covers all clarity.ms
       // hosts: www, c, scripts, plus telemetry to c.bing.com).
       'https://*.clarity.ms https://c.bing.com',
-      // LinkedIn pixel beacon
-      'https://px.ads.linkedin.com',
+      // LinkedIn pixel beacons: px. and px4. (its IPv6 matching ping,
+      // blocked until 6 Dec 2026); the wildcard keeps up with new hosts
+      'https://*.ads.linkedin.com',
       // Contentsquare static assets / avatars
       'https://*.contentsquare.net',
       // Pinterest noscript pixel
@@ -251,8 +254,8 @@ function nextWithCsp(framable = false): NextResponse {
       // Microsoft Clarity telemetry (all *.clarity.ms hosts +
       // c.bing.com for the Bing-side fingerprint relay).
       'https://*.clarity.ms https://c.bing.com',
-      // LinkedIn Insight (XHR)
-      'https://px.ads.linkedin.com',
+      // LinkedIn Insight (XHR): px. and px4.
+      'https://*.ads.linkedin.com',
       // Contentsquare telemetry (XHR + WebSocket for live replays).
       // The verify-installation auto-check pings
       // tcvsapi.contentsquare.com which is on the .com TLD, NOT
@@ -502,7 +505,9 @@ export function proxy(request: NextRequest) {
     if (pathname === prefix || pathname.startsWith(`${prefix}/`)) {
       // If no token, redirect to login
       if (!token) {
-        const loginUrl = new URL('/auth/login', request.url);
+        // The section's own sign-in (a candidate's, an employer's, the staff
+        // portal), as DashboardLayout's check does; it was the chooser (5 Dec 2026)
+        const loginUrl = new URL(loginPathFor(pathname), request.url);
         loginUrl.searchParams.set('redirect', pathname);
         return NextResponse.redirect(loginUrl);
       }

@@ -1,7 +1,7 @@
 'use client';
 
 import { fresherLine } from '@/lib/career-stage';
-import { useState, useCallback, useMemo } from 'react';
+import { useState, useCallback, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -67,7 +67,8 @@ import { jobService } from '@/services/job.service';
 import { QUERY_KEYS, PAGINATION } from '@/constants/config';
 import { ROUTES } from '@/constants/routes';
 import { WORK_STATUS_LABELS, NOTICE_PERIOD_LABELS, WORK_MODE_LABELS } from '@/constants/enums';
-import { formatRelativeDate } from '@/lib/utils';
+import { cn, formatRelativeDate } from '@/lib/utils';
+import { usePopoverPlacement, widthStyle } from '@/hooks/use-popover-placement';
 import { formatSalaryAsLPA } from '@/utils/format';
 import type { CandidateProfile } from '@/types/candidate';
 import type { ApiError } from '@/types/api';
@@ -745,6 +746,13 @@ function SavedCandidateCard({
   onUnlocked?: (result: UnlockResult) => void;
 }) {
   const [contactOpen, setContactOpen] = useState(false);
+  // The Contact menu hangs from the button's right edge, or its left where
+  // only that keeps it on a phone's screen (the button can wrap to the left)
+  const contactRef = useRef<HTMLDivElement>(null);
+  const contactMenu = usePopoverPlacement(contactRef, contactOpen, 140, {
+    align: 'right',
+    width: 192,
+  });
   // Prefer the freshly-unlocked contacts over the (stripped) list payload.
   const contactEmail = unlockedContact?.email || candidate.user?.email;
   const contactPhone = unlockedContact?.phone || candidate.user?.mobileNumber || candidate.phone;
@@ -961,7 +969,7 @@ function SavedCandidateCard({
                 <GitCompareArrows className="h-4 w-4" />
               </button>
             </Tooltip>
-            <div className="relative">
+            <div ref={contactRef} className="relative">
               <Tooltip content="Contact candidate">
                 <button
                   type="button"
@@ -978,7 +986,14 @@ function SavedCandidateCard({
                     onClick={() => setContactOpen(false)}
                     aria-hidden="true"
                   />
-                  <div className="absolute top-full right-0 z-50 mt-1 w-48 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-1 shadow-lg">
+                  <div
+                    className={cn(
+                      'absolute z-50 w-48 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-1 shadow-lg',
+                      contactMenu.align === 'right' ? 'right-0' : 'left-0',
+                      contactMenu.side === 'top' ? 'bottom-full mb-1' : 'top-full mt-1',
+                    )}
+                    style={widthStyle(contactMenu.width)}
+                  >
                     {contactEmail && (
                       <a
                         href={`mailto:${contactEmail}`}

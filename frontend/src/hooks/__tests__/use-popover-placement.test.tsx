@@ -10,7 +10,15 @@
 import { act, fireEvent, render, renderHook, screen } from '@/test/utils';
 import SuggestionInput from '@/components/onboarding/SuggestionInput';
 import CompanySelector from '@/components/super-admin/CompanySelector';
-import { placeIn, roomStyle, usePopoverPlacement, visibleSpan } from '../use-popover-placement';
+import {
+  alignIn,
+  placeIn,
+  roomStyle,
+  usePopoverPlacement,
+  visibleSpan,
+  visibleSpanX,
+  widthStyle,
+} from '../use-popover-placement';
 
 /** Puts a box on the screen at `top`, `height` tall, with a `border` */
 function place(el: Element, top: number, height: number, border = 0) {
@@ -144,16 +152,105 @@ describe('the hook', () => {
     const { result, rerender } = renderHook(({ open }) => usePopoverPlacement(ref, open, 220), {
       initialProps: { open: false },
     });
-    expect(result.current).toEqual({ side: 'bottom' });
+    expect(result.current).toEqual({ side: 'bottom', align: 'left' });
     rerender({ open: true });
     // 222px above it in the pane, 22 below: the window's 390 below don't count
-    expect(result.current).toEqual({ side: 'top' });
+    expect(result.current).toEqual({ side: 'top', align: 'left' });
   });
 
   it('measures against the window only for a list drawn in a portal', () => {
     const ref = fieldInPane(330);
     const { result } = renderHook(() => usePopoverPlacement(ref, true, 220, { fixed: true }));
-    expect(result.current).toEqual({ side: 'bottom' });
+    expect(result.current).toEqual({ side: 'bottom', align: 'left' });
+  });
+});
+
+/** Puts a box on the screen from `left`, `width` wide, with a `border` */
+function placeX(el: Element, left: number, width: number, border = 0) {
+  const rect = el.getBoundingClientRect();
+  el.getBoundingClientRect = () =>
+    ({
+      ...rect,
+      left,
+      right: left + width,
+      width,
+      x: left,
+      toJSON: () => ({}),
+    }) as DOMRect;
+  Object.defineProperty(el, 'clientLeft', { configurable: true, value: border });
+  Object.defineProperty(el, 'clientWidth', { configurable: true, value: width - 2 * border });
+}
+
+/** A 375px phone's screen */
+const PHONE = { left: 0, right: 375 };
+
+describe('choosing the edge it hangs from (a phone’s screen, 6 Dec 2026)', () => {
+  it('hangs from the edge asked for when it fits from there', () => {
+    expect(alignIn({ left: 20, right: 340 }, PHONE, 300, 'left')).toEqual({ align: 'left' });
+    expect(alignIn({ left: 300, right: 360 }, PHONE, 192, 'right')).toEqual({ align: 'right' });
+  });
+
+  it('hangs from the other edge when only from there does it fit', () => {
+    // A Contact button that wrapped to the left of a card: its menu grows rightwards
+    expect(alignIn({ left: 16, right: 100 }, PHONE, 192, 'right')).toEqual({ align: 'left' });
+    // A field on the right of the screen: its list grows leftwards
+    expect(alignIn({ left: 250, right: 360 }, PHONE, 224, 'left')).toEqual({ align: 'right' });
+  });
+
+  it('is as wide as the room on the roomier edge when it fits from neither', () => {
+    // The home page's location box: 352px of places from a field 31px in
+    expect(alignIn({ left: 31, right: 346 }, PHONE, 352, 'left')).toEqual({
+      align: 'right',
+      width: 338,
+    });
+    expect(alignIn({ left: 20, right: 300 }, PHONE, 352, 'left')).toEqual({
+      align: 'left',
+      width: 347,
+    });
+  });
+
+  it('gives that room to the list as a max-width, never more than its own', () => {
+    expect(widthStyle(undefined)).toBeUndefined();
+    expect(widthStyle(338)).toEqual({ maxWidth: '338px' });
+    expect(widthStyle(338, '22rem')).toEqual({ maxWidth: 'min(22rem, 338px)' });
+  });
+});
+
+describe('what can be seen across', () => {
+  const innerWidth = window.innerWidth;
+  beforeEach(() => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 375 });
+  });
+  afterEach(() => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: innerWidth });
+  });
+
+  it('is the window when nothing around the field cuts anything off', () => {
+    const field = box('position: relative');
+    expect(visibleSpanX(field)).toEqual(PHONE);
+  });
+
+  it('ends where a box that hides what overflows it sideways ends', () => {
+    const card = box('overflow-x: hidden; position: relative');
+    placeX(card, 16, 300, 1);
+    const field = box('position: relative', card);
+    expect(visibleSpanX(field)).toEqual({ left: 17, right: 315 });
+    // A portal's list: the window only
+    expect(visibleSpanX(field, true)).toEqual(PHONE);
+  });
+
+  it('keeps the home page’s location list on a phone’s screen', () => {
+    const field = box('position: relative');
+    place(field, 300, 40);
+    placeX(field, 31, 315);
+    const ref = { current: field };
+    const { result } = renderHook(() => usePopoverPlacement(ref, true, 220, { width: 352 }));
+    expect(result.current).toEqual({ side: 'bottom', align: 'right', width: 338 });
+    // Without the width it wants, only the edge asked for
+    const { result: plain } = renderHook(() =>
+      usePopoverPlacement(ref, true, 220, { align: 'right' }),
+    );
+    expect(plain.current).toEqual({ side: 'bottom', align: 'right' });
   });
 });
 

@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import SuggestionInput from '@/components/onboarding/SuggestionInput';
+import { useFormPlaces } from '@/hooks/use-search';
 import { useSuggest } from '@/hooks/use-suggestions';
 import { listEntryFor, type ListSeparators } from '@/lib/list-entry';
 
@@ -62,6 +63,8 @@ export default function ServerSuggestionInput({
 }: ServerSuggestionInputProps) {
   const fit = listEntryFor(category);
   const [query, setQuery] = useState(value || '');
+  // Typed in, not only filled from a saved profile: only then are places fetched
+  const [typed, setTyped] = useState(false);
 
   const { suggestions } = useSuggest({
     category,
@@ -70,6 +73,9 @@ export default function ServerSuggestionInput({
     region,
     minChars,
   });
+  // A location field also offers every place the place search knows (towns,
+  // tehsils, villages, post offices), under the Places list staff approve
+  const { places } = useFormPlaces(category === 'location' && typed ? query : '');
 
   // The fitting ones first, then the rest without repeats
   const merged =
@@ -82,6 +88,7 @@ export default function ServerSuggestionInput({
 
   const handleChange = (v: string) => {
     setQuery(v);
+    setTyped(true);
     onChange(v);
   };
 
@@ -91,6 +98,7 @@ export default function ServerSuggestionInput({
       value={value}
       onChange={handleChange}
       suggestions={merged}
+      sections={places.length > 0 ? [{ label: 'More places', items: places }] : undefined}
       emptySuggestions={contextual}
       listSeparators={listSeparators ?? fit.separators}
       maxItemLength={maxItemLength ?? fit.maxItemLength}

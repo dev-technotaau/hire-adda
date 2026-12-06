@@ -1047,7 +1047,7 @@ External managed services the backend integrates with: Cloudflare R2 (S3-compati
 1. `initTelemetry()` — starts the OpenTelemetry `NodeSDK` when `OTEL_ENABLED=true`, exporting OTLP/HTTP to `OTEL_EXPORTER_OTLP_ENDPOINT` (default `http://localhost:4318/v1/traces`) as service `OTEL_SERVICE_NAME` (default `hire-adda-api`), with `@opentelemetry/instrumentation-fs` disabled to cut noise.
 2. `initializeServices()` — probes and registers every dependency, then prints a startup status dashboard.
 3. `initializeWorkers()` — registers the declared recurring jobs on `scheduler-queue` (deleting retired ones), then runs leader election.
-4. `app.listen(PORT)` — `PORT` defaults to `5000`.
+4. `app.listen(PORT)` — `PORT` defaults to `5000`. Its `keepAliveTimeout` is 65 s (`headersTimeout` 66 s), longer than ingress-nginx reuses idle upstream connections (60 s). With Node's default of 5 s, a POST could reach a connection the server was closing and get a 502 (the frontend's `KEEP_ALIVE_TIMEOUT`, §33.11.2, 6 Dec 2026).
 5. `initSocket(server)` — dynamic import of `./socket`, attaching Socket.IO to the same HTTP server.
 6. Registers `SIGTERM`/`SIGINT` graceful shutdown: `server.close()` → `closeAllWorkers()` → `closeAllImap()` → `closeAllWatchers()` → `shutdownServices()` → `process.exit(0)`, with a hard 10 000 ms force-exit timer.
 
@@ -1075,7 +1075,7 @@ A page request hits Cloudflare, then `frontend-ingress`, then a frontend pod on 
 3. Emits `Reporting-Endpoints` with all three groups (`default`, `csp-endpoint`, `nel-endpoint`) so the NEL header configured in `next.config.ts` still resolves.
 4. Short-circuits for `/_next`, `/api`, `/favicon` and any path containing a dot.
 5. Reads the `ha_access_token` cookie and base64-decodes the JWT payload (no verification — Edge-compatible, routing only; an expired `exp` is treated as unauthenticated).
-6. Applies routing rules: `/` redirects a logged-in user to their dashboard unless `?stayhome=1`; `publicPaths` (`/about`, `/contact`, `/help`, `/privacy`, `/terms`, `/cookie-policy`, `/refund-policy`, `/accessibility`, `/disclaimer`, `/security`, `/legal`, `/billing/quote`) pass through; `guestOnlyPaths` (`/auth/login`, `/auth/register`, `/auth/forgot-password`, `/portal/login`) bounce authenticated users to `roleDashboards[role]`; any path under `/candidate`, `/employer`, `/admin`, `/super-admin` or `/notifications` without a token redirects to `/auth/login?redirect=<path>`.
+6. Applies routing rules: `/` redirects a logged-in user to their dashboard unless `?stayhome=1`; `publicPaths` (`/about`, `/contact`, `/help`, `/privacy`, `/terms`, `/cookie-policy`, `/refund-policy`, `/accessibility`, `/disclaimer`, `/security`, `/legal`, `/billing/quote`) pass through; `guestOnlyPaths` (`/auth/login`, `/auth/register`, `/auth/forgot-password`, `/portal/login`) bounce authenticated users to `roleDashboards[role]`; any path under `/candidate`, `/employer`, `/admin` or `/super-admin` without a token redirects to that section's own sign-in (`loginPathFor`: `/auth/login/candidate`, `/auth/login/employer`, or `/portal/login` for the admin consoles), and `/notifications` to the `/auth/login` chooser, each with `?redirect=<path>`.
 
 The matcher deliberately excludes `_next/static`, `_next/image`, `favicon.ico`, `monitoring` (the Sentry tunnel route — matching it breaks client error reporting), `.well-known`, and static asset extensions.
 
@@ -1952,7 +1952,7 @@ Automated backups do not go through these targets: the `db-backup` cron job on `
 | Kafka          | `KAFKA_BROKERS`, `KAFKA_CLIENT_ID` (`hire-adda-<env>`), `KAFKA_USERNAME`, `KAFKA_PASSWORD`, `KAFKA_SASL_MECHANISM`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | Storage        | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME`, `R2_PUBLIC_URL`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDINARY_CLOUD_NAME`/`API_KEY`/`API_SECRET`, `UPLOAD_MAX_SIZE` (`5242880`), `UPLOAD_DIR` (`uploads`)                                                                                                                                                                                                                                                                                                                                                                                          |
 | Email          | `SMTP_*`, `EMAIL_FROM`, `EMAIL_REPLY_TO`, `EMAIL_MAX_SEND_PER_HOUR` (`100`), `EMAIL_MAX_SEND_PER_DAY` (`300`), `EMAIL_CAMPAIGN_RATE_PER_SEC` (`20`), `EMAIL_TRACKING_BASE_URL`, `EMAIL_UNSUBSCRIBE_SECRET`, `EMAIL_BOUNCE_DOMAIN`, `IMAP_*`, `EMAIL_BOUNCE_MAILBOX`/`EMAIL_REPLIES_MAILBOX` (`INBOX`), `IMAP_POLL_INTERVAL_MS` (`60000`)                                                                                                                                                                                                                                                                 |
-| Messaging      | `TWILIO_*` (13 keys incl. `TWILIO_MESSAGING_SERVICE_SID`, `TWILIO_VERIFY_SERVICE_SID`, `TWILIO_STATUS_CALLBACK_URL`, `TWILIO_REGION`, `TWILIO_EDGE`), `META_WHATSAPP_*` (7 keys), `WHATSAPP_CAMPAIGN_*`, `WHATSAPP_PRICE_*_PAISE`, `WHATSAPP_OPT_OUT_KEYWORDS`, `CHATWOOT_*`, `VAPID_PUBLIC_KEY`/`VAPID_PRIVATE_KEY`/`VAPID_SUBJECT`, `ENABLE_TRANSACTIONAL_SMS`                                                                                                                                                                                                                                         |
+| Messaging      | `TWILIO_*` (12 keys incl. `TWILIO_MESSAGING_SERVICE_SID`, `TWILIO_VERIFY_SERVICE_SID`, `TWILIO_STATUS_CALLBACK_URL`, `TWILIO_REGION`, `TWILIO_EDGE`), `META_WHATSAPP_*` (7 keys), `WHATSAPP_CAMPAIGN_*`, `WHATSAPP_PRICE_*_PAISE`, `WHATSAPP_OPT_OUT_KEYWORDS`, `CHATWOOT_*`, `VAPID_PUBLIC_KEY`/`VAPID_PRIVATE_KEY`/`VAPID_SUBJECT`                                                                                                                                                                                                                                                                     |
 | Billing        | `RAZORPAY_*` (8 keys), `BILLING_*` (13 keys — refund window, grace period, order expiry, EMI floor, fraud thresholds, BigQuery target), `HA_*` (26 keys — GSTIN, PAN, CIN, Udyam, legal/trade name, billing address, HSN/SAC, GST rate, invoice prefix, FY start month, e-invoice credentials, support contacts)                                                                                                                                                                                                                                                                                         |
 | Google Cloud   | `GOOGLE_CLOUD_PROJECT_ID`, `GOOGLE_CLOUD_LOCATION_ID`, `CLOUD_TALENT_TENANT_ID`, `DOCUMENT_AI_PROCESSOR_ID`, `VERTEX_AI_LOCATION`, `VERTEX_AI_MODEL`, `GOOGLE_GEOCODING_API_KEY`, `GEOCODING_PROVIDER` (`nominatim`), `NOMINATIM_BASE_URL`, `NOMINATIM_USER_AGENT`                                                                                                                                                                                                                                                                                                                                       |
 | Firebase       | `FIREBASE_SERVICE_ACCOUNT`, `FIREBASE_DATABASE_URL`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
@@ -2275,14 +2275,13 @@ Legend: **Req** = required (boot fails if absent). Where a default exists the va
 | `TWILIO_API_KEY_SID`                 | string, optional                          | –   | Scoped API key, preferred over the master auth token when both are present                                                      |
 | `TWILIO_API_KEY_SECRET`              | string, optional                          | –   | Scoped API key secret                                                                                                           |
 | `TWILIO_MESSAGING_SERVICE_SID`       | string, optional                          | –   | Messaging Service owning the sender pool, sticky sender and Indian DLT registration; when set the bare `from` number is omitted |
-| `TWILIO_VERIFY_SERVICE_SID`          | string, optional                          | –   | Moves OTP generation/expiry/attempt-limiting to Twilio Verify with pre-registered DLT templates                                 |
+| `TWILIO_VERIFY_SERVICE_SID`          | string, optional                          | –   | Twilio Verify makes, sends and checks phone codes; plain SMS is the backup                                                      |
 | `TWILIO_STATUS_CALLBACK_URL`         | string, optional                          | –   | Public URL receiving delivery receipts                                                                                          |
 | `TWILIO_SMS_VALIDITY_PERIOD`         | string, default `600`                     | –   | Seconds Twilio may keep retrying — matched to the OTP window                                                                    |
 | `TWILIO_HTTP_TIMEOUT_MS`             | string, default `10000`                   | –   | Twilio client HTTP timeout                                                                                                      |
 | `TWILIO_REGION`                      | string, optional                          | –   | Twilio region pinning (e.g. `ie1`)                                                                                              |
 | `TWILIO_EDGE`                        | string, optional                          | –   | Twilio edge pinning (e.g. `sydney`)                                                                                             |
 | `DEFAULT_COUNTRY_CODE`               | string, default `91`                      | –   | Calling code applied to numbers supplied without one                                                                            |
-| `ENABLE_TRANSACTIONAL_SMS`           | string, default `true`                    | –   | Cost switch: OTP/security SMS always sends, job-match and reminder SMS can be turned off                                        |
 | `META_WHATSAPP_PHONE_ID`             | string, optional                          | –   | WhatsApp Cloud API sender                                                                                                       |
 | `META_WHATSAPP_TOKEN`                | string, min 20, optional                  | –   | Graph API token; the length floor turns a truncated token into a boot failure instead of silent send failures                   |
 | `META_WHATSAPP_WABA_ID`              | string, optional                          | –   | WhatsApp Business Account for template management                                                                               |
@@ -3174,7 +3173,8 @@ The authentication surface is split across these files. Everything below is impl
 | Passkeys              | `backend/src/services/webauthn.service.ts`                                                                                                                                                       | WebAuthn registration + assertion via `@simplewebauthn/server`                                                                               |
 | Push devices          | `backend/src/services/device.service.ts`                                                                                                                                                         | FCM tokens and Web Push subscriptions                                                                                                        |
 | Device risk           | `backend/src/services/device-security.service.ts`                                                                                                                                                | Device fingerprint matching, new-device alerts, IP geolocation, distance anomaly                                                             |
-| Managed OTP           | `backend/src/services/twilio-verify.service.ts`                                                                                                                                                  | Optional Twilio Verify delivery/check                                                                                                        |
+| Managed OTP           | `backend/src/services/twilio-verify.service.ts`                                                                                                                                                  | Twilio Verify: sends and checks phone codes                                                                                                  |
+| Phone codes           | `backend/src/services/phone-code.service.ts`                                                                                                                                                     | Codes texted to phones: Verify first, the app's own code by plain SMS as the backup                                                          |
 | Consent               | `backend/src/services/consent.service.ts`                                                                                                                                                        | `UserConsent` grant / revoke / history                                                                                                       |
 | Document verification | `backend/src/services/verification.service.ts` (596 lines)                                                                                                                                       | GST / IDENTITY / EMPLOYMENT verification requests, review, SLA, approval chains                                                              |
 | Passport strategies   | `backend/src/config/passport.ts`                                                                                                                                                                 | JWT, Local, Google OAuth 2.0, LinkedIn OAuth 2.0                                                                                             |
@@ -3428,6 +3428,13 @@ The frontend keeps its countdown in sync by fetching `GET /api/config/otp`
 use `/portal/login` (`frontend/src/app/portal/login/page.tsx`). Both forms are a step machine:
 `email → password → mfa → mfa-recovery`.
 
+The candidate and employer form's first step names the account by its **email or its mobile
+number** (5 Dec 2026): the email field, "or", then the sitewide `PhoneInput`. Filling one disables
+the other, and `roleLoginSchema` (`validators/auth.ts`, `accountNamingIssue`) refuses both and
+neither. The password step shows whichever was used, and the MFA, MFA-recovery and forgot-password
+steps carry it on (the forgot-password page gets it through `handOffAuthPhone`, in sessionStorage,
+never in the address). `/portal/login` stays email-only (`loginSchema`).
+
 **Endpoint:** `POST /api/v1/auth/login`. Turnstile is applied conditionally —
 
 ```ts
@@ -3440,13 +3447,20 @@ router.post(
 );
 ```
 
-Accepted body: `email`, `password`, optional `mfaCode` (6–9 chars, allowing 8-char backup codes),
+Accepted body: `email` **or** `mobileNumber` (E.164, normalised by `e164Phone`; exactly one),
+`password`, optional `mfaCode` (6–9 chars, allowing 8-char backup codes),
 `rememberMe`, `trustDevice`, `trustDeviceToken`.
 
 **The `login()` sequence in `auth.service.ts`:**
 
-1. Load the user by lower-cased email, including `companyProfile { logo, coverImage, companyName }`
-   so the header can paint immediately. Unknown email → `401 Invalid email or password`.
+1. Load the user by lower-cased email, or by mobile number, including
+   `companyProfile { logo, coverImage, companyName }` so the header can paint immediately. A number
+   names an account only when it is verified and the account is a `CANDIDATE`'s or an `EMPLOYER`'s
+   (`services/sign-in-account.ts`); any other number is treated as no account and never counts a
+   try against anyone. No account → a bcrypt compare against a throwaway hash, so the time taken
+   doesn't say whether the account exists, then `401 Invalid email or password`, or for a number
+   _"Invalid mobile number or password. A mobile number can be used to sign in once it’s
+   verified."_: one answer whatever the reason.
 2. `isActive === false` → `403 Your account has been deactivated.`
 3. `isSuspended === true` → `403 Your account has been suspended.`
 4. `lockUntil > now` → `423` with the remaining minutes.
@@ -3457,7 +3471,8 @@ Accepted body: `email`, `password`, optional `mfaCode` (6–9 chars, allowing 8-
    WhatsApp, in-app; essential), at most once a day so a stream of guesses can't flood the inbox.
 6. **Only after** the password check is `isEmailVerified` tested — an unverified account returns
    `403` with code `EMAIL_NOT_VERIFIED`, so an attacker cannot use the verification state to probe
-   which emails exist.
+   which emails exist. Signed in by number, that `403` also carries `details.email` (the password
+   was right), so the form can hand the address to `/auth/verify-email`.
 7. **MFA branch** (only when `user.mfaEnabled`):
    - If the request carried a `trustDeviceToken`, `verifyTrustedDevice()` checks it against
      `MfaTrustedDevice.tokenHash` with `expiresAt > now`. A hit skips MFA entirely.
@@ -3482,7 +3497,7 @@ Accepted body: `email`, `password`, optional `mfaCode` (6–9 chars, allowing 8-
     access token is signed with that `sessionId` in its payload and `createRefreshToken()` mints the
     paired refresh token.
 11. Kafka: `USER_LOGIN` `{ userId, email }` and `SESSION_CREATED` `{ userId, sessionId }`.
-    GA4: `login` with `{ method: 'email' }`.
+    GA4: `login` with `{ method: 'email' }`, or `'mobile'` for a number.
 12. `postLoginChecks(userId, ip, userAgent, deviceFingerprint)` is fired detached (§3.17).
 
 Presence is deliberately **not** written server-side on login: the browser owns it through Firebase
@@ -3652,7 +3667,8 @@ base64url-decodes the JWT payload **without verifying it** — purely for routin
 expired `exp` as unauthenticated to avoid redirect loops. It sends signed-in visitors away from
 `/auth/login`, `/auth/register`, `/auth/forgot-password` and `/portal/login` to their role dashboard
 (`/candidate`, `/employer`, `/admin`, `/super-admin`), redirects anonymous visitors hitting a
-role-prefixed path or `/notifications` to `/auth/login?redirect=<path>`, and leaves the public list
+role-prefixed path to that section's own sign-in (`loginPathFor`, 5 Dec 2026; it was the chooser)
+and `/notifications` to `/auth/login`, each with `?redirect=<path>`, and leaves the public list
 (`/`, `/about`, `/contact`, `/help`, `/privacy`, `/terms`, `/cookie-policy`, `/refund-policy`,
 `/accessibility`, `/disclaimer`, `/security`, `/legal`, `/billing/quote`) alone. The homepage redirects signed-in users to
 their dashboard unless `?stayhome=1` is present. Real authorisation is never delegated to this layer —
@@ -3998,12 +4014,14 @@ codes. Explicitly not available to `ADMIN`.
 step: enter the password and pass Turnstile, receive a code by email (and WhatsApp when verified),
 enter it, and land signed in with MFA switched off — with an explicit security email saying so.
 
-`authService.assertPassword(email, password)` runs first (`POST /auth/mfa/recovery/request`, through
+`authService.assertPassword({ email | mobileNumber }, password)` runs first: the account named
+the way the sign-in named it, by email or by verified mobile number (§3.5), and the code still goes
+by email (`POST /auth/mfa/recovery/request`, through
 the BFF route `/api/auth/mfa-recovery/request`, behind `verifyTurnstile`). It is the same check as
 login: `401` for an unknown address or wrong password, `403` for a suspended or deactivated account,
 `423` when locked, and a wrong password counts towards the lock.
 
-`requestMfaRecovery(email)`:
+`requestMfaRecovery({ email | mobileNumber })`, and `verifyMfaRecovery` the same way:
 
 - Returns **silently** when the account has MFA off.
 - `role === 'ADMIN'` → `403 ADMIN_MFA_MANAGED` ("Admin MFA recovery is not available. Contact a Super
@@ -4094,29 +4112,51 @@ The platform can deliver one-time codes over three channels: email (via `emailQu
 template, `password_reset`, `email_changed`, `sessions_revoked`, `two_factor_changed` and
 `mfa_recovery_otp`).
 
-`backend/src/services/twilio-verify.service.ts` layers **Twilio Verify** on top of the SMS path as an
-opt-in alternative. It activates only when `TWILIO_VERIFY_SERVICE_SID` is set, and authenticates with
-an API key pair (`TWILIO_API_KEY_SID` + `TWILIO_API_KEY_SECRET` + `TWILIO_ACCOUNT_SID`) when
-available, falling back to `TWILIO_ACCOUNT_SID` + `TWILIO_AUTH_TOKEN`. The HTTP timeout comes from
-`TWILIO_HTTP_TIMEOUT_MS` (default `10000`).
+Every code texted to a phone goes out through `backend/src/services/phone-code.service.ts`
+(`sendPhoneCode`, 5 Dec 2026): confirming a number, changing it (by its owner, or by a super admin
+for an admin) and a password reset by text. **Twilio Verify** sends it when
+`TWILIO_VERIFY_SERVICE_SID` is set and Firebase's `enableTwilioVerify` isn't turned off (it defaults
+to on). Verify makes, sends and checks the code. The app stores only a mark that Verify holds it
+(`tv1:` plus an HMAC bound to the purpose and subject, `utils/one-time-code.ts`), and checks it by
+asking Verify about the number saved on the account (`sentTo`), never one typed in the request.
+
+- **Verify can't be reached** (a timeout or a Twilio fault): the app makes its own code and sends it
+  by plain SMS through the Messaging Service, the path above. This is the backup.
+- **Verify refuses the number** (invalid or a landline, blocked by Fraud Guard or geo permissions,
+  too many codes): nothing is sent. Signed-in steps answer `PHONE_CODE_REFUSED` (400); the steps
+  anyone can use (`resend-mobile-otp`, `forgot-password`) say nothing, as for a number with no
+  account.
+- **Checking:** tries are counted as for any code, and Verify's answer becomes `wrong`, `expired`
+  (nothing waiting for the number) or `spent` (its own guess limit). When Verify can't be asked, the
+  try is given back, and signed-in steps answer `CODE_CHECK_UNAVAILABLE` (400: the website reads a
+  503 as maintenance).
+- A Verify code lasts Verify's 10 minutes (`VERIFY_CODE_MINUTES`). So does a password reset sent
+  through it, not the hour an emailed one gets, and no WhatsApp copy can carry it.
+- Each Verify send is an `SmsMessage` row (status `SENT`, Verify's `VE…` id, body length 0); asking
+  again within the 10 minutes resends the same verification and updates that row. No delivery
+  report comes back for these.
+
+Verify signs in with the API key pair (`TWILIO_API_KEY_SID` + `TWILIO_API_KEY_SECRET` +
+`TWILIO_ACCOUNT_SID`) when available, else `TWILIO_ACCOUNT_SID` + `TWILIO_AUTH_TOKEN`, with the SMS
+client's timeout, region and edge.
 
 ```ts
 export function isVerifyEnabled(): boolean;
 export async function startVerification(
   to: string,
-  channel: 'sms' | 'call' | 'whatsapp' = 'sms',
-): Promise<boolean>;
-export async function checkVerification(to: string, code: string): Promise<boolean | null>;
+  options?: VerifySendOptions,
+): Promise<VerifySend>;
+// { status: 'sent' } | { status: 'refused'; reason: 'number' | 'blocked' | 'too-many' } | { status: 'unavailable' }
+export async function checkVerification(to: string, code: string): Promise<VerifyCheck>;
+// 'approved' | 'wrong' | 'expired' | 'spent' | 'unavailable'
 ```
 
-Destinations are normalised through `toE164()` before every call. The tri-state return of
-`checkVerification` is the important design point: `true` = approved, `false` = definitively wrong
-(including Twilio's 404 "no pending verification", i.e. expired or already used), and `null` = Verify
-could not answer, so the caller must fall back to the app's own comparison rather than lock someone
-out during an outage. `startVerification` returns `false` on any failure for the same reason.
-
-Both paths coexist unchanged, so Verify can be switched on for its India DLT-registered sender IDs
-and its per-number/per-IP SMS-pumping protection, and switched off again without a rewrite.
+**India (owner, 5 Dec 2026).** Twilio sells no Indian numbers, and India's operators deliver a text
+on their domestic route only from a DLT-registered sender ID. Until Hire Adda's is registered,
+Verify's codes and the plain-SMS backup go by the international route, which needs no DLT, and
+arrive from a random short code. Once it is registered, it goes in the Messaging Service and on the
+Verify service for India, with no code change. The backup's wording (`smsCodeText`) then has to be
+registered as DLT templates, and the Twilio number (`TWILIO_PHONE_NUMBER`) can go.
 
 ---
 
@@ -4258,11 +4298,14 @@ with capitals in its email kept them, and its owner couldn't sign in.
 
 #### 3.16.1 Forgot password
 
-**Journey:** `/auth/forgot-password` → enter email or mobile → receive a numeric OTP →
-`/auth/reset-password` → enter OTP + new password + confirmation → sign in again.
+**Journey:** `/auth/forgot-password` → enter the email or the mobile number (one disables the
+other, as on the sign-in form) → receive a numeric code → enter it with the new password and its
+confirmation on the same page → sign in again. (`/auth/reset-password` is for staff's links.)
 
 `POST /api/v1/auth/forgot-password` is behind `verifyTurnstile`. `forgotPassword()` accepts either
-`{ email }` or `{ mobileNumber }` (the Zod schema requires at least one) and **always returns
+`{ email }` or `{ mobileNumber }` (exactly one: the Zod schema refuses both and neither; a number
+names an account only when it is verified and the account is a candidate's or an employer's, §3.5)
+and **always returns
 success**, even for an unknown account — the controller's message is _"If an account exists, we have
 sent a password reset OTP."_
 
@@ -4270,8 +4313,10 @@ For a real account: `checkOtpAttempts(user.id)`, then a code's hash (purpose `re
 §3.16.4) into `passwordResetToken` with `passwordResetExpires = now + PASSWORD_RESET_EXPIRY_HOURS`
 (default 1). Delivery follows the identifier that was supplied: SMS when the request came in by
 mobile, email otherwise. The SMS goes only to a confirmed number (30 Nov 2026), because an
-unconfirmed one could be someone else's. A WhatsApp `password_reset` template is additionally
-enqueued whenever WhatsApp is verified.
+unconfirmed one could be someone else's, through `sendPhoneCode` (§3.14): Twilio Verify, or the
+app's own code by plain SMS when Verify can't be reached. A WhatsApp `password_reset` template is
+additionally enqueued whenever WhatsApp is verified, except for a code Verify sent (Verify holds it,
+and it lasts Verify's 10 minutes).
 
 Each code message says how long that code lasts (`minutesText()` in `utils/minutes-text.ts`,
 1 Dec 2026). The `passwordResetOtp` email needs the minutes because four flows send it: this one
@@ -4320,13 +4365,13 @@ hash could work the code out at once. A code also worked for any account, and fo
 shared its column. Wrong guesses weren't counted against an account: the only limit was 30 requests
 in five minutes from one connection.
 
-| Rule                          | How it works                                                                                                                                                                                                                                                                                                                                  |
-| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Stored**                    | `c1:` and an HMAC-SHA256 of the purpose, subject and code, under a key derived from `JWT_SECRET`. A stored value is no use without the server's secret                                                                                                                                                                                        |
+| Rule                          | How it works                                                                                                                                                                                                                                                                                                                                                             |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Stored**                    | `c1:` and an HMAC-SHA256 of the purpose, subject and code, under a key derived from `JWT_SECRET`. A stored value is no use without the server's secret                                                                                                                                                                                                                   |
 | **One purpose, one subject**  | Both are in the HMAC. The subject is the account, with the address or number when the code proves that one. Purposes: `verify-email`, `change-email`, `verify-mobile`, `change-mobile`, `verify-whatsapp`, `reset-password`, `change-password`, `staff-reset-password`, `admin-password`, `mfa-recovery`, `confirm-identity`, `confirm-identity-mobile`, `company-claim` |
-| **Five tries** (`CODE_TRIES`) | A try is counted in Redis (`code:tries:<purpose>:<hash of the subject>`) before the code is compared, so guesses sent all at once count too. After five wrong ones, even the right code is refused until a new one is sent, which clears the count. Without Redis, the code is still checked but tries aren't counted                         |
-| **Account first**             | Find the account, then check its code. Never look an account up by a short code. A link's token is long and random, so it can be looked up by its SHA-256                                                                                                                                                                                     |
-| **Answers**                   | Where anyone can ask, every failure gets the same answer (`400 CODE_REFUSED`), so nobody learns which accounts exist or have a code waiting. Signed-in and staff steps use `requireCode`, which says which it was: `CODE_WRONG`, `CODE_EXPIRED` or `CODE_TRIES_USED`. All are 400, because the site retries a 429 by itself                   |
+| **Five tries** (`CODE_TRIES`) | A try is counted in Redis (`code:tries:<purpose>:<hash of the subject>`) before the code is compared, so guesses sent all at once count too. After five wrong ones, even the right code is refused until a new one is sent, which clears the count. Without Redis, the code is still checked but tries aren't counted                                                    |
+| **Account first**             | Find the account, then check its code. Never look an account up by a short code. A link's token is long and random, so it can be looked up by its SHA-256                                                                                                                                                                                                                |
+| **Answers**                   | Where anyone can ask, every failure gets the same answer (`400 CODE_REFUSED`), so nobody learns which accounts exist or have a code waiting. Signed-in and staff steps use `requireCode`, which says which it was: `CODE_WRONG`, `CODE_EXPIRED` or `CODE_TRIES_USED`. All are 400, because the site retries a 429 by itself                                              |
 
 Ending other sessions (`reauth.service.ts`) and claiming a company (`company-claim.service.ts`)
 check the same kind of code (`codeMatches`) but count the tries themselves.
@@ -4728,7 +4773,7 @@ backoff from a 5-second delay, and each wrapped in a 60-second `Promise.race` ti
 | `PATCH`  | `/auth/me/profile`                | `protect`, `validate`, `audit('PROFILE_UPDATE')`         | Update `firstName` / `lastName`                                             |
 | `GET`    | `/auth/firebase-token`            | `protect`                                                | Firebase custom token for RTDB presence                                     |
 | `POST`   | `/auth/register`                  | `authLimiter`, `verifyTurnstile`, `validate`             | Create account, send email OTP                                              |
-| `POST`   | `/auth/login`                     | `authLimiter`, conditional `verifyTurnstile`, `validate` | Password sign-in; may return `requireMfa`                                   |
+| `POST`   | `/auth/login`                     | `authLimiter`, conditional `verifyTurnstile`, `validate` | Sign-in by email or verified mobile; may return `requireMfa`                |
 | `POST`   | `/auth/verify-email`              | `authLimiter`, `validate`                                | Confirm an email with its code and whose it is; signs in a new account only |
 | `POST`   | `/auth/forgot-password`           | `authLimiter`, `verifyTurnstile`, `validate`             | Send reset OTP (always 200)                                                 |
 | `POST`   | `/auth/reset-password`            | `authLimiter`, `validate`                                | Reset with a code and whose it is, or a link’s token; revokes all tokens    |
@@ -10019,15 +10064,37 @@ It is built once per process, from data in the code, and needs no request or dat
   addresses. `aliases` hold old names and spellings. `city:` marks the districts of Mumbai,
   Delhi and Chandigarh: a search for one of those is a search for the city.
 - **Cities and towns:** the 90 hub cities (spellings, coordinates), the gazetteer
-  (`data/indian-cities.ts`), each district's headquarters, `TOWN_RENAMES` (a town the lists
-  hold under an old name: "Gulbarga" → Kalaburagi) and `TOWN_OLD_NAMES` (old names of towns
-  held under today's: "Poona", "Benares", "Gauhati", "Panjim"; never another town's own
-  name, so not "Burdwan" or "Cambay").
+  (`data/indian-cities.ts`), each district's headquarters, every town with a municipal body
+  (5,040 from the Local Government Directory, `data/india-admin.json`, since 6 Dec 2026;
+  6,406 Indian cities and towns in all), `TOWN_RENAMES` (a town the lists hold under an old
+  name: "Gulbarga" → Kalaburagi) and `TOWN_OLD_NAMES` (old names of towns held under today's:
+  "Poona", "Benares", "Gauhati", "Panjim"; never another town's own name, so not "Burdwan" or
+  "Cambay").
+- **Sub-districts (6 Dec 2026):** all 7,312 tehsils, talukas, taluks, mandals, blocks and
+  circles (`data/india-admin.json`), each in its district (Mumbai's and Delhi's in the city).
+  Each is named with its state's word ("Phulpur Tehsil", "Haveli Taluka", "Gajwel Mandal";
+  `SUBDISTRICT_WORDS`) and by its name alone, except a town's "X City" ("Pune City" taluka
+  is Pune). A tehsil is the last thing a name means: a town, district or state known by it,
+  even by an old name, comes first ("Gurgaon" is Gurugram, not the tehsil LGD still calls
+  Gurgaon).
+- **Villages (6 Dec 2026):** 659,444 (`data/india-villages.json`), each in its
+  sub-district, 561,558 with a pincode. They are too many to make places of up front, so
+  `villages.ts` keeps them as typed arrays and one string of names. That costs about 25 MB a
+  process, read on first use in about half a second. It finds a village by LGD code at once,
+  and by name by halving, because the file lists villages by `compactKey`.
+  `villagePlace()` makes a village's place when asked. A village that a town or
+  neighbourhood of its name already stands for (a census town, Mumbai's "villages") is left
+  out (`shadowed`).
+- **Names in local scripts:** states', districts', tehsils', towns' and villages' names in
+  their state's script ("महाराष्ट्र", "पुणे") are other names. They have no `placeKey`, so only
+  the places index uses them.
 - **States' other names:** `STATE_OTHER_NAMES` ("J&K", "A&N", "Andaman", "Bengal",
   "Uttaranchal"). Names written together of two letters or fewer are never indexed whole,
   so "A&N" is no "an".
 - **A town's district:** `data/indian-districts.ts` first, then the headquarters, then the
-  towns India Post places, then a district of the town's own name.
+  towns India Post places, then the LGD's district for a town with a municipal body, then a
+  tehsil of the town's name (its headquarters, most often: "Haveli" is in Pune District),
+  then a district of the town's own name.
 - **Neighbourhoods:** the gazetteer's "Andheri, Mumbai" entries.
 - **Regions:** Delhi NCR (Delhi and the districts of Gurugram, Faridabad, Gautam Buddh Nagar
   and Ghaziabad), the Mumbai Metropolitan Region and the Chandigarh Tricity. A region's
@@ -10041,22 +10108,25 @@ indices rebuild with every record filed again.
 
 Ids name their parents:
 
-| Kind                   | Id                                  |
-| ---------------------- | ----------------------------------- |
-| Country                | `in`                                |
-| State                  | `in.maharashtra`                    |
-| District               | `in.maharashtra.pune-district`      |
-| City or town           | `in.maharashtra.pune`               |
-| Neighbourhood          | `in.maharashtra.pune.hinjewadi`     |
-| Region                 | `in.region.delhi-ncr`               |
-| Pincode                | `pin.411057`                        |
-| Post-office area       | `pin.411057.<area>`                 |
-| Remote, abroad, hybrid | `remote`, `abroad`, `hybrid`        |
-| A country abroad       | `ae`                                |
-| A city abroad          | `ae.dubai`                          |
+| Kind                   | Id                              |
+| ---------------------- | ------------------------------- |
+| Country                | `in`                            |
+| State                  | `in.maharashtra`                |
+| District               | `in.maharashtra.pune-district`  |
+| City or town           | `in.maharashtra.pune`           |
+| Neighbourhood          | `in.maharashtra.pune.hinjewadi` |
+| Region                 | `in.region.delhi-ncr`           |
+| Sub-district           | `sub.3011` (its LGD code)       |
+| Village                | `vil.405275` (its LGD code)     |
+| Pincode                | `pin.411057`                    |
+| Post-office area       | `pin.411057.<area>`             |
+| Remote, abroad, hybrid | `remote`, `abroad`, `hybrid`    |
+| A country abroad       | `ae`                            |
+| A city abroad          | `ae.dubai`                      |
 
-A pincode or area searches its district (`filterId`). A Delhi neighbourhood searches Delhi,
-because the resolver files those under Delhi itself.
+A pincode, a post-office area, a tehsil or a village searches its district (`filterId`;
+in Mumbai and Delhi, the city). A Delhi neighbourhood searches Delhi, because the resolver
+files those under Delhi itself.
 
 **The neighbourhood fix.** `ingest/geo/india-places.ts` used to take the city in
 "Andheri, Mumbai" as the state. A job at "Andheri" was then in a state called "Mumbai", so it
@@ -10070,26 +10140,83 @@ and `within: 'Mumbai'`:
 #### Pincodes (`pincodes.ts`, `data/india-pincodes.json`)
 
 `src/scripts/build-place-data.ts` builds the file from India Post's All India Pincode
-Directory on data.gov.in (`Pincode_30052019.csv`, 16.4 MB, Government Open Data Licence):
+Directory on data.gov.in (the October 2025 edition, 165,627 offices, read 6 Dec 2026;
+Government Open Data Licence):
 
-- 19,252 pincodes, 19,117 of them in a district;
-- 25,364 head and sub post-office areas;
-- 1,255 gazetteer towns given a district.
+- 19,586 pincodes, 19,486 of them in a district;
+- the head and sub post offices' areas (`areas`);
+- 64,527 branch offices that are no village of the same name in the pincode or the district
+  (`branches`: hamlets, estates, colonies; 75,743 more are villages);
+- 439 gazetteer towns given a district.
 
-It maps the directory's 2019 district names onto `india-districts-all.ts` by name and alias,
-then by `DISTRICT_FIX`, which corrects misspellings, sub-districts, the wrong state, and
-renames or splits since 2019. A pincode takes the district of its head or sub office's town
-when that town is known, else the district most of its offices name. The 0.66 MB JSON is read
-on first use and `copyfiles` ships it in `dist/data`.
+It maps the directory's district names onto `india-districts-all.ts` by name and alias, then
+by `POST_DISTRICT_FIX`, which corrects misspellings, sub-districts, the wrong state, and
+renames or splits. A pincode takes the district of its head or sub office's town when that
+town is known, else the district most of its offices name. Branch offices are suggested and
+read with the place they are in ("Kothimir Asifabad"), but a name typed alone is never taken
+for one: they are many, and some are spelt the way big towns are misspelt (a branch office
+in Uttar Pradesh is called "Hydrabad"). The 1.4 MB JSON is read on first use and `copyfiles`
+ships it in `dist/data`.
+
+#### Tehsils, towns and villages (`admin.ts`, `villages.ts`)
+
+The same script builds two files from the Local Government Directory (LGD: Ministry of
+Panchayati Raj, on data.gov.in, refreshed monthly; read 6 Dec 2026):
+
+- `data/india-admin.json` (0.6 MB) holds:
+  - 7,312 sub-districts, 161 of them known only from their villages (newer than LGD's list
+    of sub-districts);
+  - 5,040 towns with a municipal body (municipal corporations, municipalities, town
+    panchayats, notified area councils), each in the district that most of the area it
+    covers is in;
+  - states' and districts' names in their own scripts.
+- `data/india-villages.json` (24.8 MB, one row a line) holds 659,444 villages. LGD lists
+  720,758 rows:
+  - 43,205 repeat a village; one that straddles two sub-districts keeps the first;
+  - 18,071 share a name with another village of their sub-district, which is one place to a
+    search.
+
+  561,558 have a pincode, from LGD's villages with PIN codes (2022).
+
+Names are tidied (`namesOf`):
+
+- brackets go: "Bibipur (183)", "Dungamal (Ct)", "Rampur (Part)", "Nawabganj (Bara
+  Banki)";
+- "X Urf Y", "X @ Y" and "X/Y" give a second name;
+- a local body's name loses the words for what it is: "Pune Municipal Corporation" is Pune,
+  and "Greater Hyderabad" and "Jodhpur North" are the city;
+- a name that is a file reference is no town.
+
+LGD files a few districts its own way:
+
+- `LGD_DISTRICT_FIX` maps other spellings, and the nine Rajasthan districts abolished in
+  December 2024 (their tehsils went back where they came from);
+- `SUBDISTRICT_FIX` places the tehsils that went back to a different district from the rest
+  of theirs, and puts Ladakh's tehsils in the districts made since 2024.
+
+The script lists every district it couldn't place. On 6 Dec 2026 none was left, apart from
+715 post offices with no state at all.
 
 #### How data reaches production
 
-There is no migration and no admin step. Edit `india-districts-all.ts`, `indian-districts.ts`,
-the gazetteer or the hubs, or re-run the script with a newer CSV, then commit. The jobs,
-candidates, employers and places indices carry
-`_meta: { places: placeModelVersion(), pincodes: pincodeDataVersion() }` in their layout. A
-change of data is therefore a change of fingerprint, so `search-index-lifecycle` rebuilds them
-on the next deploy, with no downtime and every record filed afresh.
+There is no migration and no admin step. Edit `india-districts-all.ts`,
+`indian-districts.ts`, the gazetteer or the hubs and commit, or refresh the government data
+(from `backend/`):
+
+1. `OGD_API_KEY=… npx ts-node --transpile-only src/scripts/fetch-place-sources.ts <folder>`
+   fetches the five datasets as NDJSON. It needs a data.gov.in API key from a data.gov.in
+   account, because the portal refuses its file links to scripts. The key is never written
+   down. The fetch is about 700 MB and takes 20 to 40 minutes. Keep the folder outside the
+   repo.
+2. `node --max-old-space-size=6144 -r ts-node/register/transpile-only src/scripts/build-place-data.ts <folder>`
+   writes the three files and lists what it couldn't place. Add fixes and run it again.
+3. Commit the three files.
+
+The jobs, candidates, employers and places indices carry
+`_meta: { places: placeModelVersion(), pincodes: pincodeDataVersion() }` in their layout
+(`placeModelVersion` covers the tehsil, town and village files too). A change of data is
+therefore a change of fingerprint, so `search-index-lifecycle` rebuilds them on the next
+deploy, with no downtime and every record filed afresh.
 
 The **Places suggestion list** (`SuggestionEntry`, its harvest, live rule and super-admin
 approval) is unchanged and not fed by this: pincodes and districts are search places, not
@@ -10103,7 +10230,10 @@ status `REJECTED` or `MERGED` (at most 20,000), held per process for ten minutes
 - A spelling merged into another entry is another name for that entry's place:
   `resolvePlaceText` follows the merge (once, by `suggestionKeyOf`) when nothing else answers
   the text. A merge into an entry since rejected is ignored.
-- A place whose label or name is a rejected entry is not suggested (`suggestPlaces`).
+- A place whose label, name or form text (`placeText`) is a rejected entry is not suggested
+  (`suggestPlaces`). The form text matters for villages and tehsils: once picked in a form,
+  they are listed as "Bagha Kusmar, Madhubani District, Bihar", which their label leaves the
+  state out of.
 
 The search paths await `placeListDecisions()` (it refreshes the held copy); the resolver
 reads `heldPlaceListDecisions()`. A failed read keeps the last copy and never stops a search.
@@ -10119,11 +10249,11 @@ resolver doesn't read ("Raigad", a headquarters) count only when they are unique
 of four letters or more, and not in `AMBIGUOUS_TOWNS`. `saysAllOfIndia` tells "Pan India"
 from an Indian address that can't be placed, for which `placesInText` also gives India.
 
-| Index      | Fields                                                                                                                                       |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| jobs       | `placeIds` (every place and ancestor, regions, `remote`, `abroad`), `placeScope`, `placeCountries`, `placeCityIds`, `placeStateIds`        |
+| Index      | Fields                                                                                                                                                 |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| jobs       | `placeIds` (every place and ancestor, regions, `remote`, `abroad`), `placeScope`, `placeCountries`, `placeCityIds`, `placeStateIds`                    |
 | candidates | `livePlaceIds` (current location, city/state, pincode), `preferredPlaceIds`, `preferredAnywhereInIndia`, `placeScope`, `placeCityIds`, `placeStateIds` |
-| employers  | `placeIds`, `placeScope`, `placeCountries`, `placeCityIds`, `placeStateIds` (address, pincode, head office, offices)                        |
+| employers  | `placeIds`, `placeScope`, `placeCountries`, `placeCityIds`, `placeStateIds` (address, pincode, head office, offices)                                   |
 
 `saysAllOfIndia(text)` tells text that says all of India ("Pan India", "Remote - India")
 from an Indian address `placesInText` can't place, for which it also gives India.
@@ -10132,9 +10262,25 @@ from an Indian address `placesInText` can't place, for which it also gives India
 India-only jobs ("India", "Pan India") get `placeIds: ['in']` and scope `country`. A failure to
 place a record never stops it being written (`placeFieldsSafely`).
 
+**Tehsils and villages in records (6 Dec 2026).** A part of an address that no town answers
+is read as a sub-district or a village (`localPlaceOfPart`), but only where the address says
+where to look:
+
+- inside a place named alongside: a district, or a town's or pincode's district ("Bagha
+  Kusmar, Madhubani");
+- else in the state named, as with a candidate whose city is "Bagha Kusmar" and state Bihar.
+
+A bare village name says too little ("Rampur" is thousands of villages) and files nothing. A
+village's record is filed under the village, its sub-district, district, state and India,
+with scope `locality`; a sub-district's with scope `district`. The places named alongside
+stay filed too, so a city's search still finds the records that named it.
+`knownIndianPlace` takes the one hub or headquarters among the small towns of a name
+("Raigarh").
+
 #### Reading a search (`resolve.ts`, `clauses.ts`)
 
 **The URL contract.**
+
 - `location` holds the entries, `|`-separated, as shown.
 - `place` holds the picked entries' ids, aligned with `location` (`""` for typed text).
 - Mismatched counts mean `place` is ignored.
@@ -10147,10 +10293,11 @@ order:
 1. a pincode;
 2. a state's code: in capitals, or small unless it is a word (`as`, `an`, `or`). "UK" is
    also the United Kingdom;
-3. the exact name: own names before aliases, then city, locality, state, region, district;
-   all towns of one name ("Aurangabad"); a district beats a small town of its name
+3. the exact name: own names before aliases, then city, locality, state, region, district,
+   sub-district; all towns of one name ("Aurangabad"), but a hub city's name is the hub,
+   not the small towns elsewhere that share it; a district beats a small town of its name
    ("Raigad"); a big town's old name that is another town's own name names both
-   ("Bijapur");
+   ("Bijapur"); a tehsil's name only when nothing else has it ("Gurgaon" is Gurugram);
 4. "Anywhere", "Any location" (`ANYWHERE`): `anywhere`, no place;
 5. hybrid words with a place ("Hybrid - Pune"): `hybrid` and the rest's places;
 6. a pincode written with words ("Pune 411057"): the words' place, else the pincode's;
@@ -10160,16 +10307,23 @@ order:
 9. words around a name taken off (`withoutPlaceWords`): "near", "in", "around" before it;
    "city", "area", "metro", "East", "West", "Phase 1 & 2" after it;
 10. remote words with a place ("Remote Bangalore"): remote and the place;
-11. unique post-office areas;
-12. a staff merge in the Places list;
-13. words without commas (`placesInWords`): a place and one it is in ("Pune Maharashtra",
-    "Hinjewadi Pune", "Noida UP", "Kothrud Pune"), one written back to front ("Sector 62
-    Noida"), or two places side by side ("Pune Mumbai");
-14. typos, only with `correct` (search pages, never alerts or counts), never for text with
+11. unique head and sub post-office areas (never a branch office alone);
+12. a sub-district written with a word for it, whatever its state calls it ("Phulpur
+    Taluka", "Tehsil Phulpur");
+13. a staff merge in the Places list;
+14. words without commas (`placesInWords`): a place and one it is in ("Pune Maharashtra",
+    "Hinjewadi Pune", "Noida UP", "Kothrud Pune"), a village or a branch post office and the
+    place it is in or the district of that place ("Bagha Kusmar Madhubani", "Kothimir
+    Asifabad"), one written back to front ("Sector 62 Noida"), or two places side by side
+    ("Pune Mumbai");
+15. a village, when one district holds every village of the name ("Bagha Kusmar"). With
+    `correct`, a hub or headquarters town misspelt the way some village is spelt is the
+    town;
+16. typos, only with `correct` (search pages, never alerts or counts), never for text with
     digits. The distance counts a swap of two neighbouring letters as one slip ("Pnue").
     The nearest names win, then India's over the world's, then the highest rank ("Puen" is
     Pune, not Pen). A place abroad needs a slip of one letter at most ("Benares" is never
-    Belarus).
+    Belarus). Villages are never typo targets: only the model's places are.
 
 "Hybrid" is the work mode. `resolvePlaceRequest` splits an entry joined by "or", "and", "&"
 or "+" (`joinedParts`, not a name of its own, every part a word) into entries found or
@@ -10187,6 +10341,7 @@ Until the rebuilt index has `placeIds` (`searchService.placeIdsIndexed`), picks 
 their names. The CV search and the company search follow the same pattern.
 
 **Chips (`summary.ts`).** Responses carry `places`:
+
 - `resolved` and `unresolved`, and `hybrid`;
 - `panIndia: { count, included }`: India-wide jobs a narrower search leaves out by the
   3 Nov 2026 rule (`PAN_INDIA_JOBS`), or for the CV search candidates with
@@ -10227,17 +10382,36 @@ pills by place:
 
 #### The places index (`place-index.ts`)
 
-The alias is `places`. It holds one document per place, pincode and area, about 50,000:
+The alias is `places`. It holds one document per place, pincode, post-office area and
+village. On 6 Dec 2026 that was 780,854 documents, among them 656,155 villages, 89,749
+areas, 19,486 pincodes and 7,312 tehsils. Each holds:
 
-- names analysed as typed (`place_typed`: edge n-grams), as words (fuzzy) and whole;
-- `rank` (country 100 … area 20);
+- names analysed as typed (`place_typed`: edge n-grams), as words (fuzzy) and whole
+  (`place_whole`, which reads a name as `placeKey` does: "&" is "and", other marks are
+  spaces, so "Rampur (Part)" and "St. Thomas Mount" match when typed whole), names in
+  local scripts included;
+- `rank` (country 100 … area 20, village 15);
 - `filterId`.
+
+Searches read back only ids (each place is made from the model), so the documents aren't
+kept (`_source` off), and the text fields keep no positions (`index_options: freqs`).
+
+**Villages and tehsils.** They come from a second search beside the first
+(`wholeNameClauses`): their whole name typed, alone or followed by the places they are in
+("Bagha Kusmar", "Kakori Lucknow"). The first search leaves them out, because thousands of
+them start like any town. A list holds at most three of them, after the towns, districts
+and states of their name (`LESSER_LEVELS`). Their count is their district's, which is what
+a search for them finds.
 
 There is no row sync: it is rebuilt from code. Each scope counts in its own index through a
 `filters` aggregation:
+
 - `GET /api/v1/search/suggest/places?q=&scope=jobs|candidates|companies|any` returns
-  `{ id, name, label, kind, level, count? }`, ranked by exact name, then by having something,
-  then by score × log(count). Candidates' counts go to employers and staff only.
+  `{ id, name, label, kind, level, text, count? }`, ranked by exact name, then by having
+  something, then by score × log(count). Candidates' counts go to employers and staff only.
+  `text` is the place written out for a form (`placeText`): its name, then where it is, down
+  to the state ("Bagha Kusmar, Madhubani District, Bihar", "Pune, Maharashtra"), which the
+  place search reads back as the same place.
 - `GET /api/v1/search/places?ids=` returns picked places' labels.
 
 When the index can't answer, suggestions come from memory, and a whole form no name starts
@@ -10265,8 +10439,21 @@ and "Noida UP" keep suggesting their place, and "pun" isn't flooded with Punjab'
 - **`lib/places.ts`:** the URL contract, and `placesText` for a search shown back (the
   results line, recent searches' chips, alerts' tags, Search insights): "Pune, Maharashtra ·
   Mumbai, Maharashtra", never the `|`.
+- **Form location fields (6 Dec 2026).** Every `category="location"` field that keeps text
+  offers the place search's places too. These are `ServerSuggestionInput` and
+  `ServerAutoSuggest`: profile, onboarding, job posting, company address, Assisted Hiring
+  and the Community editor. The places come in a "More places" section under the Places
+  list staff approve, which stays as it is and is never written to.
+  - `useFormPlaces` (`hooks/use-search.ts`) asks `suggest/places` with scope `any`, so
+    nothing is counted. It asks only after two letters are typed into the field, not for a
+    value filled from a saved profile. It keeps real places, never India itself, Remote,
+    Hybrid or a pincode, and offers each as its `text`.
+  - `SuggestionInput` takes `sections`: lists under its own with their heading. They aren't
+    filtered by the typed text again ("Kakori Lucknow", a typo, a name in Hindi), and the
+    arrow keys move through them.
 
 It is used on:
+
 - `/jobs` and every job landing page;
 - the home hero and the dashboard header;
 - `/candidate/jobs` (its Location facet: `topPlaceStates` opening to `topPlaces`);
@@ -10295,14 +10482,17 @@ place its district. `placeCloseness` scores 0.8 for two towns of one district.
 
 **Insights.** Search insights → **Places** (`GET /super-admin/search-insights/places`,
 `services/place-insights.service.ts`) shows:
+
 - records by `placeScope`;
 - the commonest unplaced addresses (jobs, candidates, companies);
 - the location box entries of the period, read and unread;
-- the place data's versions.
+- the place data: places by kind (villages from `villageCount()`) and the data's versions.
 
 Tests: `services/places/__tests__/` (resolve, locate, summary, location-pills,
-list-decisions), `community/__tests__/places.test.ts`, `ingest/warehouse/__tests__/filters.test.ts`
-and `public-jobs-filters.test.ts`.
+list-decisions, villages), `community/__tests__/places.test.ts`,
+`ingest/warehouse/__tests__/filters.test.ts` and `public-jobs-filters.test.ts`. The villages
+test reads the real files: the village file's order (`villageOrderHolds`), a village by code
+and name, tehsils by their word, a filed record, and every places index document.
 
 ### 7.17 The public jobs API
 
@@ -25549,25 +25739,25 @@ different verb, it could not have clashed.
 `validators/search.validators.ts`. The public suggestion endpoints are Elasticsearch-backed and
 aggressively cached.
 
-| Method | Path                                    | Auth      | Validation                                                 | Cache                                                                                    | Controller              |
-| ------ | --------------------------------------- | --------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ----------------------- |
-| GET    | `/api/v1/search/autocomplete`           | none      | `{ query: autocompleteQuery }`                             | `etagCache({ ttl: 300 })` + `cache({ ttl: 300 })`                                        | `autocomplete`          |
-| GET    | `/api/v1/search/opensearch-suggestions` | none      | `{ query: autocompleteQuery }`                             | type `application/x-suggestions+json`, `etagCache({ ttl: 300 })` + `cache({ ttl: 300 })` | `openSearchSuggestions` |
-| GET    | `/api/v1/search/suggest`                | none      | `{ query: unifiedSuggestQuery }`                           | `cache({ ttl: 600 })`                                                                    | `suggest`               |
-| GET    | `/api/v1/search/suggest/skills`         | none      | `{ query: suggestQuery }`                                  | `cache({ ttl: 600 })`                                                                    | `suggestSkills`         |
-| GET    | `/api/v1/search/suggest/locations`      | none      | `{ query: suggestQuery }`                                  | `cache({ ttl: 600 })`                                                                    | `suggestLocations`      |
-| GET    | `/api/v1/search/suggest/places`         | none (`optionalAuth` for `scope=candidates`) | `{ query: placeSuggestQuery }`              | `cache({ ttl: 300 })`, keyed by audience for candidates                                  | `suggestPlaces`         |
-| GET    | `/api/v1/search/places`                 | none      | `{ query: placeLabelsQuery }`                              | `cache({ ttl: 3600 })`                                                                   | `placeLabels`           |
-| GET    | `/api/v1/search/suggest/companies`      | none      | `{ query: suggestQuery }`                                  | `cache({ ttl: 600 })`                                                                    | `suggestCompanies`      |
-| GET    | `/api/v1/search/suggest/titles`         | none      | `{ query: suggestQuery }`                                  | `cache({ ttl: 600 })`                                                                    | `suggestJobTitles`      |
-| GET    | `/api/v1/search/did-you-mean`           | none      | `{ query: didYouMeanQuery }`                               | `cache({ ttl: 300 })`                                                                    | `didYouMean`            |
-| GET    | `/api/v1/search/popular`                | none      | `{ query: popularQuery }`                                  | `etagCache({ ttl: 600 })` + `cache({ ttl: 600 })`                                        | `getPopularSearches`    |
-| GET    | `/api/v1/search/history`                | `protect` | —                                                          | —                                                                                        | `getSearchHistory`      |
-| POST   | `/api/v1/search/history`                | `protect` | —                                                          | —                                                                                        | `addToSearchHistory`    |
-| DELETE | `/api/v1/search/history`                | `protect` | —                                                          | —                                                                                        | `clearSearchHistory`    |
-| GET    | `/api/v1/search/field-history/:field`   | `protect` | `{ params: fieldHistoryParams, query: fieldHistoryQuery }` | —                                                                                        | `getFieldHistory`       |
-| POST   | `/api/v1/search/field-history/:field`   | `protect` | `{ params: fieldHistoryParams, body: fieldHistoryBody }`   | —                                                                                        | `addToFieldHistory`     |
-| DELETE | `/api/v1/search/field-history/:field`   | `protect` | `{ params: fieldHistoryParams }`                           | —                                                                                        | `clearFieldHistory`     |
+| Method | Path                                    | Auth                                         | Validation                                                 | Cache                                                                                    | Controller              |
+| ------ | --------------------------------------- | -------------------------------------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ----------------------- |
+| GET    | `/api/v1/search/autocomplete`           | none                                         | `{ query: autocompleteQuery }`                             | `etagCache({ ttl: 300 })` + `cache({ ttl: 300 })`                                        | `autocomplete`          |
+| GET    | `/api/v1/search/opensearch-suggestions` | none                                         | `{ query: autocompleteQuery }`                             | type `application/x-suggestions+json`, `etagCache({ ttl: 300 })` + `cache({ ttl: 300 })` | `openSearchSuggestions` |
+| GET    | `/api/v1/search/suggest`                | none                                         | `{ query: unifiedSuggestQuery }`                           | `cache({ ttl: 600 })`                                                                    | `suggest`               |
+| GET    | `/api/v1/search/suggest/skills`         | none                                         | `{ query: suggestQuery }`                                  | `cache({ ttl: 600 })`                                                                    | `suggestSkills`         |
+| GET    | `/api/v1/search/suggest/locations`      | none                                         | `{ query: suggestQuery }`                                  | `cache({ ttl: 600 })`                                                                    | `suggestLocations`      |
+| GET    | `/api/v1/search/suggest/places`         | none (`optionalAuth` for `scope=candidates`) | `{ query: placeSuggestQuery }`                             | `cache({ ttl: 300 })`, keyed by audience for candidates                                  | `suggestPlaces`         |
+| GET    | `/api/v1/search/places`                 | none                                         | `{ query: placeLabelsQuery }`                              | `cache({ ttl: 3600 })`                                                                   | `placeLabels`           |
+| GET    | `/api/v1/search/suggest/companies`      | none                                         | `{ query: suggestQuery }`                                  | `cache({ ttl: 600 })`                                                                    | `suggestCompanies`      |
+| GET    | `/api/v1/search/suggest/titles`         | none                                         | `{ query: suggestQuery }`                                  | `cache({ ttl: 600 })`                                                                    | `suggestJobTitles`      |
+| GET    | `/api/v1/search/did-you-mean`           | none                                         | `{ query: didYouMeanQuery }`                               | `cache({ ttl: 300 })`                                                                    | `didYouMean`            |
+| GET    | `/api/v1/search/popular`                | none                                         | `{ query: popularQuery }`                                  | `etagCache({ ttl: 600 })` + `cache({ ttl: 600 })`                                        | `getPopularSearches`    |
+| GET    | `/api/v1/search/history`                | `protect`                                    | —                                                          | —                                                                                        | `getSearchHistory`      |
+| POST   | `/api/v1/search/history`                | `protect`                                    | —                                                          | —                                                                                        | `addToSearchHistory`    |
+| DELETE | `/api/v1/search/history`                | `protect`                                    | —                                                          | —                                                                                        | `clearSearchHistory`    |
+| GET    | `/api/v1/search/field-history/:field`   | `protect`                                    | `{ params: fieldHistoryParams, query: fieldHistoryQuery }` | —                                                                                        | `getFieldHistory`       |
+| POST   | `/api/v1/search/field-history/:field`   | `protect`                                    | `{ params: fieldHistoryParams, body: fieldHistoryBody }`   | —                                                                                        | `addToFieldHistory`     |
+| DELETE | `/api/v1/search/field-history/:field`   | `protect`                                    | `{ params: fieldHistoryParams }`                           | —                                                                                        | `clearFieldHistory`     |
 
 The `:field` parameter is a closed set (`location`, `skill`, `company`) enforced by
 `fieldHistoryParams`, which is what lets one generic trio of routes back three separate
@@ -35129,25 +35319,25 @@ Actions: `setSnapshot`, `beginCheckout`, `finishCheckout`, `setHasFailingRenewal
 
 ### 22.8 TanStack Query configuration
 
-`src/lib/query-client.ts` is 33 lines and defines the global defaults:
+`src/lib/query-client.ts` defines the global defaults:
 
 ```ts
-function makeQueryClient() {
-  return new QueryClient({
-    defaultOptions: {
-      queries: {
-        staleTime: 5 * 60 * 1000, // 5 minutes
-        retry: 1,
-        refetchOnWindowFocus: true,
-        refetchOnReconnect: true,
-      },
-      mutations: { retry: 0 },
+const config: QueryClientConfig = {
+  defaultOptions: {
+    queries: {
+      staleTime: 5 * 60 * 1000, // 5 minutes
+      retry: (failureCount, error) => /* never a 4xx; one retry otherwise */,
+      refetchOnWindowFocus: true,
+      refetchOnReconnect: true,
     },
-  });
-}
+    mutations: { retry: 0 },
+  },
+};
 ```
 
-`getQueryClient()` returns a **new** client on the server (so no request bleeds state into another) and a lazily-created **singleton** in the browser. Both `Providers` and the imperative call sites (`AuthSyncListener`, `MaintenanceGate`) call `getQueryClient()` rather than `useQueryClient()`, so all of them share one cache.
+`getQueryClient()` returns a **new** client on the server (so no request bleeds state into another) and a lazily-created **singleton** in the browser. Both `Providers` and the imperative call sites (`AuthSyncListener`, `MaintenanceGate`) call `getQueryClient()` rather than `useQueryClient()`, so in the browser all of them share one cache. On the server each call makes its own client, and only `Providers`' client renders anything.
+
+**The server's client never starts a timer (6 Dec 2026).** TanStack Query forgets an unused query `gcTime` after its last use, with a timer. Its own server default is `Infinity` (no timer), but a query that names its own `gcTime` overrides it. Several hooks do, for the browser: an hour in `use-suggestions`, `use-otp-config` and `use-security-config`, 30 minutes in `use-permissions`, 5 in `useSuggest` and `use-feature-flags`. Every server render then started one timer per such query, including queries switched off with `enabled: false`. Each timer held the render's client, with every query's data in it (the listing shells, nav mega menu and footer put their page data there as `initialData`). On Node 24 a timer also holds the async context it was started in, so React's render state, the page's fetches and the response stayed in memory too, until the timer fired. Under crawler traffic each pod held 6,700 to 15,900 of these timers. The heap climbed from about 250 MB to 1.85 GB in 35 to 50 minutes, and both frontend pods ran out of memory together. So on the server `getQueryClient()` returns a `ServerQueryClient`. It overrides `defaultQueryOptions` and `defaultMutationOptions`, which every query and mutation gets its options from, so `gcTime` is always `Infinity`, whatever a hook sets. The client and everything in it go with the render. In the browser each hook's `gcTime` still applies. Tests: `src/lib/__tests__/query-client.server.test.tsx` (a Node-environment render leaves no timer; a plain client leaves one per query) and `query-client.test.ts`. The alert `NodeTimersPilingUp` (over 1,000 pending timers in a pod for 15 minutes) watches for any code that does this again.
 
 Query keys are centralised in `src/constants/config.ts` under `QUERY_KEYS`, with namespaces including `AUTH.ME`, `JOBS` (`LIST`, `DETAIL(id)`, `SEARCH(filters)`, `APPLIED`, `SAVED`, `MY_JOBS`, `APPLICATIONS(jobId)`, `APPLICATION_DETAIL(id)`), `CANDIDATES` (`PROFILE`, `DASHBOARD`, `COMPLETENESS`, `PROFILE_VIEWS`, `SEARCH(filters)`, `DETAIL(id)`, `ANALYTICS(filters)`, `JOB_ALERTS`), `NOTIFICATIONS`, `FEATURE_FLAGS`, `RECOMMENDATIONS`, and `CONFIG` (`OTP`, `SECURITY`). Feature-scoped keys that never leave one hook are declared locally (`['billing','me','entitlements']`, `['admin','me','permissions']`, `['ui-prefs']`, `['plans']`, `['my-orders']`, `['my-invoices']`, `['my-subscriptions']`, `['search-history', type, limit]`, `['field-history', field]`).
 
@@ -35278,7 +35468,11 @@ Each tab owns one `push()`-generated child and removes only that child on discon
 
 **`use-click-outside.ts` — `useClickOutside(ref, handler, enabled = true)`.** A document `mousedown` listener rather than a full-screen click-catcher overlay. The reason is documented in the file: a `fixed inset-0` overlay swallows wheel events and does not scroll-chain to the modal beneath it, so while a popover is open the page can only be scrolled when the cursor is over the menu itself. The handler is kept in a ref so inline arrows don't re-subscribe the listener on every render, and the listener is only attached while `enabled`.
 
-**`use-popover-placement.ts` — `usePopoverPlacement(triggerRef, isOpen, estimatedHeight = 300)`.** Measures `getBoundingClientRect()` when the popover opens and returns `'top'` when `spaceBelow < estimatedHeight && spaceAbove > spaceBelow`, otherwise `'bottom'`. This stops an `absolute top-full` dropdown near the viewport bottom from growing the scrollable area and producing a visible blank strip below the page.
+**`use-popover-placement.ts` — `usePopoverPlacement(triggerRef, isOpen, estimatedHeight = 300, { fixed, align, width })`.** Measures `getBoundingClientRect()` when the popover opens and returns `'top'` when `spaceBelow < estimatedHeight && spaceAbove > spaceBelow`, otherwise `'bottom'`. This stops an `absolute top-full` dropdown near the viewport bottom from growing the scrollable area and producing a visible blank strip below the page. The space is what can be seen: the window and every pane around the trigger that clips (`visibleSpan`).
+
+Given the `width` a popover wants (6 Dec 2026), it also returns which edge of the trigger it hangs from (`align`: the one asked for, else the other where only that fits) and, when it fits from neither, the room there as `width` for `widthStyle` (a max-width). The room across is the window (as a phone shows it) and every pane that clips sideways (`visibleSpanX`, `alignIn`). On a 375px phone, the home page's location list (352px wide, from a field 31px in) ran off the right edge.
+
+Popovers wider than their trigger use it: `AutoSuggest` (every search box, and the job forms' location fields), `ExperienceSelect`, `PhoneInput`, `CurrencyAmountInput`, `CurrencySelect` (its 16rem minimum gives way), and the employer CV search's and saved candidates' Contact menus and the applications page's More menu. `ui/Dropdown` (a portal) keeps its measured width inside the screen when placing itself. Lists as wide as their field (`SuggestionInput`, `SearchBar`, `CompanyAutocomplete`) can't overflow, and `Select`, `DatePicker` and `TimePicker` already clamp themselves.
 
 **`use-snap-slider.ts` — `useSnapSlider()`.** A geometry-driven controller for horizontal scroll-snap carousels. `sync()` derives `atStart`, `atEnd`, `pageCount` (`Math.round(scrollWidth / clientWidth)`) and `activePage` from real scroll geometry, so the state stays correct on manual swipe and trackpad scroll at any viewport width. It also wires **mouse-only** drag-to-scroll through the same ref (touch and pen are deliberately excluded — the native `overflow-x` scroller already gives them momentum, rubber-banding and snap that no JS reimplementation matches). During a drag it sets `scroll-snap-type: none` (snap points fight a cursor-following drag), captures the pointer only after 4 px of movement so a plain click on a card is never stolen, and swallows the trailing `click` in the **capture** phase when travel exceeds 6 px — without which a drag across a track full of job/company links navigates away. Returns `trackRef`, `atStart`, `atEnd`, `pageCount`, `activePage`, `sync`, `scrollByPage(±1)`, `scrollToPage(n)`.
 
@@ -35297,7 +35491,7 @@ Thirty-one modules plus the `analytics/` sub-directory.
 | Module                       | Lines | Role                                                         |
 | ---------------------------- | ----- | ------------------------------------------------------------ |
 | `api.ts`                     | 214   | Axios instance + CSRF/refresh/429/503 interceptors (§22.6.3) |
-| `query-client.ts`            | 33    | TanStack Query singleton (§22.8)                             |
+| `query-client.ts`            | 98    | TanStack Query singleton; server client without timers (§22.8) |
 | `auth-channel.ts`            | 39    | Cross-tab auth sync                                          |
 | `firebase.ts`                | 158   | Firebase app/messaging/RTDB/Firestore/auth accessors         |
 | `otel-browser.ts`            | 111   | Browser OpenTelemetry tracing                                |
@@ -53962,7 +54156,7 @@ operator's control panel for the API. Grouped by concern:
 | OAuth callbacks                     | `GOOGLE_CALLBACK_URL`, `LINKEDIN_CALLBACK_URL` (both under `https://api.hireadda.in/api/v1/auth/...`)                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | SMTP / IMAP                         | `SMTP_HOST=mailserver-external`, `SMTP_PORT=465`, `SMTP_SECURE=true`, `SMTP_FROM_NAME=Hire Adda`, `EMAIL_FROM=noreply@hireadda.in`, `EMAIL_REPLY_TO=support@hireadda.in`, `IMAP_HOST=mailserver-external`, `IMAP_PORT=993`, `IMAP_SECURE=true`, `IMAP_POLL_INTERVAL_MS=60000`, `EMAIL_BOUNCE_MAILBOX=INBOX`, `EMAIL_REPLIES_MAILBOX=INBOX`                                                                                                                                                                                                |
 | Email campaigns                     | `EMAIL_CAMPAIGN_RATE_PER_SEC=20`, `BULLMQ_EMAIL_CAMPAIGN_CONCURRENCY=1`, `EMAIL_MAX_SEND_PER_HOUR=25000`, `EMAIL_MAX_SEND_PER_DAY=1000000`, `EMAIL_TRACKING_BASE_URL=https://api.hireadda.in`, `EMAIL_BOUNCE_DOMAIN=bounce.hireadda.in`                                                                                                                                                                                                                                                                                                   |
-| SMS / WhatsApp                      | `ENABLE_TRANSACTIONAL_SMS=true`, `TWILIO_STATUS_CALLBACK_URL=https://api.hireadda.in/api/v1/webhooks/sms/status`, `TWILIO_SMS_VALIDITY_PERIOD=600`, `TWILIO_HTTP_TIMEOUT_MS=10000`, `DEFAULT_COUNTRY_CODE=91`, `META_WHATSAPP_API_VERSION=v21.0`, `WHATSAPP_CAMPAIGN_BATCH_SIZE=100`, `WHATSAPP_CAMPAIGN_THROTTLE_PER_SEC=15`, `WHATSAPP_OPT_OUT_KEYWORDS=STOP,UNSUBSCRIBE,CANCEL`, `WHATSAPP_CHATWOOT_BRIDGE_ENABLED=false`                                                                                                              |
+| SMS / WhatsApp                      | `TWILIO_STATUS_CALLBACK_URL=https://api.hireadda.in/api/v1/webhooks/sms/status`, `TWILIO_SMS_VALIDITY_PERIOD=600`, `TWILIO_HTTP_TIMEOUT_MS=10000`, `DEFAULT_COUNTRY_CODE=91`, `META_WHATSAPP_API_VERSION=v21.0`, `WHATSAPP_CAMPAIGN_BATCH_SIZE=100`, `WHATSAPP_CAMPAIGN_THROTTLE_PER_SEC=15`, `WHATSAPP_OPT_OUT_KEYWORDS=STOP,UNSUBSCRIBE,CANCEL`, `WHATSAPP_CHATWOOT_BRIDGE_ENABLED=false`                                                                                                                                               |
 | Web push                            | `VAPID_SUBJECT=mailto:admin@hireadda.in`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | Google Cloud                        | `GOOGLE_CLOUD_PROJECT_ID=job-portal-ca578`, `GOOGLE_CLOUD_LOCATION_ID=us`, `VERTEX_AI_LOCATION=us-central1`, `VERTEX_AI_MODEL=gemini-2.5-pro`, `CLOUD_TALENT_TENANT_ID`                                                                                                                                                                                                                                                                                                                                                                   |
 | Geocoding                           | `GEOCODING_PROVIDER=nominatim`, `NOMINATIM_BASE_URL=https://nominatim.openstreetmap.org`, `NOMINATIM_USER_AGENT=HireAdda/1.0`                                                                                                                                                                                                                                                                                                                                                                                                             |
@@ -56413,12 +56607,15 @@ USER nextjs
 EXPOSE 3000
 ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
+ENV KEEP_ALIVE_TIMEOUT=65000
 HEALTHCHECK --interval=30s --timeout=10s --retries=3 --start-period=30s \
   CMD wget --no-verbose --tries=1 --spider http://localhost:3000/ || exit 1
 CMD ["node", "server.js"]
 ```
 
 This is the Next.js **standalone** output mode: `.next/standalone` contains a self-contained `server.js` plus only the `node_modules` actually traced as reachable, so the runtime image never carries the full dependency tree or the build toolchain. `.next/static` and `public/` are copied alongside it. `HOSTNAME=0.0.0.0` is required for the container to accept connections from outside its own loopback. UID 1001 again matches the Rollout's `runAsUser`.
+
+`KEEP_ALIVE_TIMEOUT=65000` (read by the standalone `server.js`) keeps idle connections open longer than ingress-nginx reuses them; its upstream keepalive is 60 s. With Node's default of 5 s, the server closed connections that nginx was about to send a request down. That is a "connection reset by peer", which nginx retries for a GET but answers with a 502 for every POST (`/api/track`, 6 Dec 2026). The backend sets the same timeout in `server.ts`.
 
 Because `NEXT_PUBLIC_*` values are inlined at build time, the frontend image is bound to the production origins it was built with — which is exactly why `cd.yml` hard-codes `https://hireadda.in` and `https://api.hireadda.in/api/v1` as build args rather than injecting them at runtime.
 
@@ -62680,7 +62877,7 @@ The Helm release name is `sealed-secrets`, which fixes the flags every future `k
 | OAuth                                 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_CALLBACK_URL`, `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET`, `LINKEDIN_CALLBACK_URL`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | Firebase                              | `FIREBASE_SERVICE_ACCOUNT`, `FIREBASE_DATABASE_URL`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | Messaging — email                     | `EMAIL_FROM`, `EMAIL_REPLY_TO`, `EMAIL_MAX_SEND_PER_HOUR`, `EMAIL_MAX_SEND_PER_DAY`, `EMAIL_UNSUBSCRIBE_SECRET`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM_NAME`, `IMAP_USER`, `IMAP_PASS`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| Messaging — SMS / WhatsApp / push     | `ENABLE_TRANSACTIONAL_SMS`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_API_KEY_SID`, `TWILIO_API_KEY_SECRET`, `TWILIO_PHONE_NUMBER`, `TWILIO_MESSAGING_SERVICE_SID`, `TWILIO_VERIFY_SERVICE_SID`, `META_WHATSAPP_APP_ID`, `META_WHATSAPP_APP_SECRET`, `META_WHATSAPP_PHONE_ID`, `META_WHATSAPP_TOKEN`, `META_WHATSAPP_WABA_ID`, `META_WHATSAPP_WEBHOOK_VERIFY_TOKEN`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Messaging — SMS / WhatsApp / push     | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_API_KEY_SID`, `TWILIO_API_KEY_SECRET`, `TWILIO_PHONE_NUMBER`, `TWILIO_MESSAGING_SERVICE_SID`, `TWILIO_VERIFY_SERVICE_SID`, `META_WHATSAPP_APP_ID`, `META_WHATSAPP_APP_SECRET`, `META_WHATSAPP_PHONE_ID`, `META_WHATSAPP_TOKEN`, `META_WHATSAPP_WABA_ID`, `META_WHATSAPP_WEBHOOK_VERIFY_TOKEN`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | Observability & alerting              | `LOG_LEVEL`, `SENTRY_DSN`, `SENTRY_AUTH_TOKEN`, `OTEL_ENABLED`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME`, `HONEYCOMB_API_KEY`, `SLACK_ALERTS_WEBHOOK_URL`, `SLACK_CRITICAL_WEBHOOK_URL`, `DISCORD_ALERTS_WEBHOOK_URL`, `GRAFANA_ADMIN_USER`, `GRAFANA_ADMIN_PASSWORD`, `GA_MEASUREMENT_ID`, `GA_API_SECRET`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | Security & anti-abuse                 | `CF_TURNSTILE_SECRET_KEY`, `FIELD_ENCRYPTION_KEY`, `RATE_LIMIT_MAX_REQUESTS`, `RATE_LIMIT_WINDOW_MS`, `WEBHOOK_SECRET`, `WEBHOOK_CALLBACK_URL`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | Geocoding & SEO                       | `GEOCODING_PROVIDER`, `NOMINATIM_BASE_URL`, `NOMINATIM_USER_AGENT`, `INDEXNOW_KEY`, `INDEXNOW_PING_TOKEN`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |

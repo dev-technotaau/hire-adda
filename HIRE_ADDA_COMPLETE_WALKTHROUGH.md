@@ -3434,8 +3434,25 @@ letters typed. They all use the same place search:
   remote jobs and Bengaluru's, "Hybrid - Pune" Pune's jobs with the Hybrid filter on, and
   "Anywhere" or "Any location" asks for no place at all. A state's code works in capitals or
   not ("MH", "mh"), except the codes that are words ("as", "or").
+- **Every village, tehsil and town.** Since 6 December 2026 the search knows every village
+  of India, about 6.6 lakh of them, including remote, forest and island villages. It also
+  knows all 7,312 tehsils (talukas, mandals, blocks) and every town with a municipal body.
+  All of these come from the government's Local Government Directory.
+  - A village or tehsil is suggested once its whole name is typed ("Bagha Kusmar"), or its
+    name and its district ("Kakori Lucknow"). Searching it searches its district.
+  - The form fields where people enter their own location offer them too. These include the
+    profile and onboarding fields, a job's location, a company's address and the Assisted
+    Hiring forms. The places appear under "More places", below the Places list staff
+    approve, which stays as it is. A place picked there is written out down to its state
+    ("Bagha Kusmar, Madhubani District, Bihar"), so the search files the record in the right
+    district.
+  - Names in local scripts work in the suggestions ("पुणे").
+  - A job, profile or company that names a village along with its district or state is
+    filed under that district too, so a district search finds it.
 - **Pincodes and areas.** A six-digit pincode, or a post-office area such as "Kothrud",
-  searches its district. The data is India Post's directory of about 19,000 pincodes.
+  searches its district. The data is India Post's directory: about 19,600 pincodes and 1.6
+  lakh post offices. Branch offices in hamlets and other small places are suggested too, and
+  read along with their district ("Kothimir Asifabad").
 - **Several places at once.** People can pick several places as chips (Pune, Mumbai,
   Remote) and see jobs in any of them.
 - **Suggestions that say what each place is.** As people type, the box suggests places of
@@ -18351,7 +18368,7 @@ The countdown timer the user sees on screen is not hard-coded in the browser. It
 
 A sign-in attempt is evaluated in a fixed order, and the order carries meaning.
 
-1. The account is located by email address.
+1. The account is located by email address or, for candidates and employers, by mobile number.
 2. A deactivated account is refused.
 3. A suspended account is refused.
 4. A currently locked account is refused, with the remaining lock time stated.
@@ -18359,6 +18376,8 @@ A sign-in attempt is evaluated in a fixed order, and the order carries meaning.
 6. **Only then** is the email-verification status checked.
 
 Step 6 sits after step 5 on purpose. If the platform said "this account is not verified" before checking the password, anyone could use the sign-in form to discover which email addresses are registered. Placing the check after the password means only the genuine account holder ever learns that state.
+
+Since 5 December 2026, candidates and employers can sign in with their mobile number instead of their email. The form takes one or the other, never both: filling one disables the other. A number finds an account only once it has been verified with a code, and never finds a staff account; any other number is treated exactly like an unknown email, and the answer takes as long either way, so the form can't be used to discover which numbers are registered. The same order, lockout and two-factor step apply, and a forgotten password and two-factor recovery accept the verified number the same way.
 
 #### Lockout
 
@@ -18578,12 +18597,12 @@ The platform can deliver a one-time code over three channels, and the channel fo
 | Channel  | Delivered through                                         | Used for                                                                               |
 | -------- | --------------------------------------------------------- | -------------------------------------------------------------------------------------- |
 | Email    | The platform's own outbound mail pipeline                 | Email verification, password reset, password change, email change, two-factor recovery |
-| SMS      | Twilio                                                    | Mobile verification, mobile change, password reset when requested by mobile number     |
+| SMS      | Twilio Verify, with plain Twilio SMS as the backup        | Mobile verification, mobile change, password reset when requested by mobile number     |
 | WhatsApp | Meta WhatsApp Cloud API, using approved message templates | Password reset, two-factor recovery, and as a second copy of security notices          |
 
 Every code is generated with a cryptographic random source. It is never stored: only a fingerprint made with a secret key that is kept outside the database, so a fingerprint read out of the database is useless. Each code works for one purpose and one account, and for the one address or number it was sent to when it proves that one. A code to change an email address can never sign anyone in, and a code for one account never works for another.
 
-Hire Adda additionally supports **Twilio Verify** as an optional managed alternative for SMS codes. It is switched on simply by configuring it, and it brings Twilio's India DLT-registered sender identities and Twilio's own protection against SMS-pumping fraud. The integration has one design property worth stating: when Twilio Verify cannot answer at all — an outage rather than a wrong code — the platform falls back to its own comparison instead of treating the silence as a failed code. A Twilio outage does not lock users out of their own accounts.
+Since 5 December 2026, codes sent by SMS go through **Twilio Verify**, which creates, sends and checks each code and brings Twilio's own limits and protection against SMS-pumping fraud. When Twilio Verify can't be reached, the platform creates its own code and sends it as an ordinary text instead, so a Twilio outage doesn't stop codes going out. When Twilio Verify refuses a number (not a mobile, blocked as fraud, or sent too many codes), nothing is sent. If Twilio can't be asked while someone is entering a code, they're asked to try again in a minute, and that attempt doesn't count against them. Until Hire Adda's sender name is registered on India's DLT system, these texts arrive from a random short number; once it is registered, they come from that name.
 
 The limits work the same way throughout. A code stops working after five wrong tries, counted per account and per purpose, and even the right code is then refused until a new one is sent. Codes sent by email, SMS or WhatsApp also have a sixty-second minimum gap between resends, and a maximum of five resends that starts again an hour after the last one. When the counter itself cannot be reached, the platform logs the problem and still checks the code — an infrastructure blip must not lock the entire user base out of verification.
 
@@ -19542,19 +19561,21 @@ Verified WhatsApp status is load-bearing elsewhere on the platform. Security not
 
 Hire Adda can deliver a one-time code over three channels, each queued rather than sent inline so a slow gateway never holds up a user's request.
 
-| Channel  | Delivery                                                                                           | Used for                                                                                                           |
-| -------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| Email    | Queued email jobs through the platform's own mail infrastructure                                   | Registration, password reset, password change, account recovery, email change                                      |
-| SMS      | Queued SMS jobs, each tagged with its purpose (password reset, mobile verification, mobile change) | Mobile verification and password reset by phone                                                                    |
-| WhatsApp | Queued messages using pre-approved Meta WhatsApp Cloud API templates                               | Verification codes, password reset, email-changed notice, two-factor changes, session revocation, account recovery |
+| Channel  | Delivery                                                                          | Used for                                                                                                           |
+| -------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Email    | Queued email jobs through the platform's own mail infrastructure                  | Registration, password reset, password change, account recovery, email change                                      |
+| SMS      | Twilio Verify; when it can't be reached, a queued SMS job tagged with its purpose | Mobile verification and password reset by phone                                                                    |
+| WhatsApp | Queued messages using pre-approved Meta WhatsApp Cloud API templates              | Verification codes, password reset, email-changed notice, two-factor changes, session revocation, account recovery |
 
-Every SMS job carries a purpose tag, so the business can see exactly what the SMS spend is being consumed by.
+Every code sent by text, whether by Twilio Verify or as an ordinary SMS, is recorded with its purpose, so the business can see exactly what the SMS spend is being consumed by.
 
-#### Twilio Verify as an option
+#### Twilio Verify, with ordinary SMS as the backup
 
-On top of the platform's own SMS path sits an optional integration with **Twilio Verify**. When it is switched on, Twilio handles code generation, delivery and checking — bringing its India DLT-registered sender IDs and its built-in protection against SMS pumping fraud.
+Since 5 December 2026, **Twilio Verify** creates, sends and checks every code sent by text: confirming a phone number, changing it, and a password reset by phone. It brings Twilio's own limits on how many codes a number gets and how many guesses each takes, and its protection against SMS-pumping fraud. The platform stores only a marker that Twilio holds the code, and checks it against the number saved on the account, never one typed in the request.
 
-The integration is designed so it can be switched on and off without a rewrite. Both paths coexist. The important design decision is in how a failed check is interpreted: Twilio's answer is treated as three states, not two — approved, definitively wrong (which includes an expired or already-used code), or _unable to answer_. In that third case the platform falls back to its own code comparison rather than rejecting the user. A Twilio outage slows verification down; it never locks the user base out.
+When Twilio Verify can't be reached, the platform creates its own code and sends it as an ordinary text through Twilio's messaging service: the backup, so an outage doesn't stop codes going out. When Twilio Verify refuses a number (not a mobile, blocked as fraud or by country, or sent too many codes), nothing is sent, because an ordinary text would fail too or would do what Twilio had stopped. Twilio Verify can be switched off from Firebase, without a release, and every code then goes as an ordinary text.
+
+India's mobile operators deliver texts on their domestic route only from a sender name registered on the DLT system, and Twilio sells no Indian numbers. Until Hire Adda's sender name is registered, codes go by the international route, which needs no registration, and arrive from a random short number. Once it is registered and added in Twilio, codes come from that name, with no change to the platform.
 
 ---
 

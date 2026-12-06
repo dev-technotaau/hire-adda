@@ -1919,7 +1919,7 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
               <img src={logoPreview} alt="Logo preview" className="h-full w-full object-contain" />
             </div>
             <div className="flex flex-col gap-2">
-              <Tooltip content="Change logo">
+              <Tooltip content="Change logo" className="w-full">
                 <button
                   onClick={() => {
                     setLogoFile(null);
@@ -1931,7 +1931,7 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
                   Change Logo
                 </button>
               </Tooltip>
-              <Tooltip content="Remove logo">
+              <Tooltip content="Remove logo" className="w-full">
                 <button
                   onClick={() => {
                     setLogoFile(null);
@@ -1982,7 +1982,7 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
               />
             </div>
             <div className="flex flex-col gap-2">
-              <Tooltip content="Change cover image">
+              <Tooltip content="Change cover image" className="w-full">
                 <button
                   onClick={() => {
                     setCoverImageFile(null);
@@ -1994,7 +1994,7 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
                   Change Cover
                 </button>
               </Tooltip>
-              <Tooltip content="Remove cover image">
+              <Tooltip content="Remove cover image" className="w-full">
                 <button
                   onClick={() => {
                     setCoverImageFile(null);

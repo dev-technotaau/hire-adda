@@ -61,18 +61,43 @@ export const registerSchema = z.object({
 
 export type RegisterInput = z.infer<typeof registerSchema>['body'];
 
+/**
+ * What's wrong with how a request names the account, if anything: by its email
+ * or by its mobile number, exactly one of the two (5 Dec 2026). Which numbers
+ * name an account is services/sign-in-account.ts's rule.
+ */
+const namingIssue = (data: { email?: string; mobileNumber?: string }) => {
+  if (data.email && data.mobileNumber) {
+    return {
+      path: ['mobileNumber'],
+      message: 'Use your email address or your mobile number, not both',
+    };
+  }
+  if (!data.email && !data.mobileNumber) {
+    return { path: ['email'], message: 'Enter your email address or your mobile number' };
+  }
+  return null;
+};
+
 // ===============================
 // Login
 // ===============================
 export const loginSchema = z.object({
-  body: z.object({
-    email: z.string().email('Invalid email address'),
-    password: z.string().min(1, 'Password is required'),
-    mfaCode: z.string().min(6).max(9).optional(),
-    rememberMe: z.boolean().optional(),
-    trustDevice: z.boolean().optional(),
-    trustDeviceToken: z.string().optional(),
-  }),
+  body: z
+    .object({
+      email: z.string().email('Invalid email address').optional(),
+      /** Or a verified mobile number, on a candidate's or an employer's account */
+      mobileNumber: e164PhoneOptional,
+      password: z.string().min(1, 'Password is required'),
+      mfaCode: z.string().min(6).max(9).optional(),
+      rememberMe: z.boolean().optional(),
+      trustDevice: z.boolean().optional(),
+      trustDeviceToken: z.string().optional(),
+    })
+    .superRefine((data, ctx) => {
+      const issue = namingIssue(data);
+      if (issue) ctx.addIssue({ code: 'custom', ...issue });
+    }),
 });
 
 export type LoginInput = z.infer<typeof loginSchema>['body'];
@@ -102,11 +127,12 @@ export const forgotPasswordSchema = z.object({
   body: z
     .object({
       email: z.string().email('Invalid email address').optional(),
+      /** Or a verified mobile number: the code then goes by text */
       mobileNumber: e164PhoneOptional,
     })
-    .refine((data) => data.email || data.mobileNumber, {
-      message: 'Either email or mobile number is required',
-      path: ['email'],
+    .superRefine((data, ctx) => {
+      const issue = namingIssue(data);
+      if (issue) ctx.addIssue({ code: 'custom', ...issue });
     }),
 });
 
@@ -133,6 +159,10 @@ export const resetPasswordSchema = z.object({
     .refine((data) => data.password === data.confirmPassword, {
       message: "Passwords don't match",
       path: ['confirmPassword'],
+    })
+    .refine((data) => !(data.email && data.mobileNumber), {
+      message: 'Use your email address or your mobile number, not both',
+      path: ['mobileNumber'],
     }),
 });
 
@@ -218,10 +248,17 @@ export type MfaRegenerateBackupInput = z.infer<typeof mfaRegenerateBackupSchema>
 // MFA Recovery Request
 // ===============================
 export const mfaRecoveryRequestSchema = z.object({
-  body: z.object({
-    email: z.string().email('Invalid email address'),
-    password: z.string().min(1, 'Password is required'),
-  }),
+  body: z
+    .object({
+      email: z.string().email('Invalid email address').optional(),
+      /** Or the verified mobile number the sign-in used. The code still goes by email */
+      mobileNumber: e164PhoneOptional,
+      password: z.string().min(1, 'Password is required'),
+    })
+    .superRefine((data, ctx) => {
+      const issue = namingIssue(data);
+      if (issue) ctx.addIssue({ code: 'custom', ...issue });
+    }),
 });
 
 export type MfaRecoveryRequestInput = z.infer<typeof mfaRecoveryRequestSchema>['body'];
@@ -230,10 +267,17 @@ export type MfaRecoveryRequestInput = z.infer<typeof mfaRecoveryRequestSchema>['
 // MFA Recovery Verify
 // ===============================
 export const mfaRecoveryVerifySchema = z.object({
-  body: z.object({
-    email: z.string().email('Invalid email address'),
-    otp: z.string().length(6, 'Recovery code must be 6 digits'),
-  }),
+  body: z
+    .object({
+      email: z.string().email('Invalid email address').optional(),
+      /** Or the verified mobile number the request named */
+      mobileNumber: e164PhoneOptional,
+      otp: z.string().length(6, 'Recovery code must be 6 digits'),
+    })
+    .superRefine((data, ctx) => {
+      const issue = namingIssue(data);
+      if (issue) ctx.addIssue({ code: 'custom', ...issue });
+    }),
 });
 
 export type MfaRecoveryVerifyInput = z.infer<typeof mfaRecoveryVerifySchema>['body'];

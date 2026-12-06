@@ -4,7 +4,7 @@ import { useState, useRef, useEffect, useCallback } from 'react';
 import { ChevronDown, X, Briefcase } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { EXPERIENCE_BUCKETS } from '@/constants/config';
-import { roomStyle, usePopoverPlacement } from '@/hooks/use-popover-placement';
+import { roomStyle, usePopoverPlacement, widthStyle } from '@/hooks/use-popover-placement';
 
 export interface ExperienceValue {
   min: number;
@@ -46,7 +46,8 @@ export default function ExperienceSelect({
   const [customMax, setCustomMax] = useState('');
   const containerRef = useRef<HTMLDivElement>(null);
   // EXPERIENCE_BUCKETS is ~6-8 items × 36px + custom row ≈ 320px
-  const dropdown = usePopoverPlacement(containerRef, open, 320);
+  // 14rem wide, from the side of the field with room for it on the screen
+  const dropdown = usePopoverPlacement(containerRef, open, 320, { width: 224 });
 
   // Close on outside click
   useEffect(() => {
@@ -146,12 +147,13 @@ export default function ExperienceSelect({
         <div
           data-lenis-prevent={dropdown.room !== undefined || undefined}
           className={cn(
-            'absolute left-0 z-50 w-56 rounded-xl border border-[var(--border)] bg-white shadow-lg',
+            'absolute z-50 w-56 rounded-xl border border-[var(--border)] bg-white shadow-lg',
+            dropdown.align === 'right' ? 'right-0' : 'left-0',
             dropdown.side === 'top' ? 'bottom-full mb-1' : 'top-full mt-1',
             // Scrolls only when there's too little room for all of it
             dropdown.room !== undefined && 'scroll-inset overflow-y-auto overscroll-contain',
           )}
-          style={roomStyle(dropdown.room)}
+          style={{ ...roomStyle(dropdown.room), ...widthStyle(dropdown.width) }}
         >
           <ul role="listbox" className="py-1">
             {EXPERIENCE_BUCKETS.map((bucket) => (

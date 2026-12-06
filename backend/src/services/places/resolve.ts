@@ -4,11 +4,15 @@ import {
   areaPlace,
   HYBRID_ID,
   INDIA_ID,
+  oneDistrictsVillages,
   pincodePlace,
   placeById,
   placeModel,
   RANK,
   stateId,
+  subDistrictNamePart,
+  subDistrictsNamed,
+  villagesNamedAs,
   type NameHit,
   type Place,
 } from './model';
@@ -80,26 +84,37 @@ const LEVEL_ORDER: Record<string, number> = {
   state: 2,
   region: 3,
   district: 4,
-  country: 5,
-  remote: 6,
-  abroad: 7,
-  hybrid: 8,
-  pincode: 9,
-  area: 10,
+  subdistrict: 5,
+  country: 6,
+  remote: 7,
+  abroad: 8,
+  hybrid: 9,
+  pincode: 10,
+  area: 11,
+  village: 12,
 };
 
-function choose(hits: readonly NameHit[]): Place[] {
-  if (hits.length === 0) return [];
+function choose(found: readonly NameHit[]): Place[] {
+  if (found.length === 0) return [];
+  // A sub-district's name is the last a name means: a town, district or
+  // state known by it, even by an old name, is meant first ("Gurgaon" is
+  // Gurugram, not the tehsil LGD still calls Gurgaon)
+  const others = found.filter((h) => h.place.level !== 'subdistrict');
+  const hits = others.length > 0 ? others : found;
   const own = hits.filter((h) => h.own);
   const pool = (own.length ? own : hits).map((h) => h.place);
   // India's own places before the world's ("Hyderabad", not one abroad)
   const indian = pool.filter((p) => p.country === 'IN' || p.country === '');
   const candidates = indian.length ? indian : pool;
   const best = Math.min(...candidates.map((p) => LEVEL_ORDER[p.level] ?? 99));
-  const chosen = candidates
+  let chosen = candidates
     .filter((p) => (LEVEL_ORDER[p.level] ?? 99) === best)
     .sort((a, b) => b.rank - a.rank)
     .slice(0, 4);
+  // A hub city's name is the hub, not the small towns elsewhere that share it
+  if (chosen.some((p) => p.level === 'city' && p.rank >= RANK.hub)) {
+    chosen = chosen.filter((p) => p.rank >= RANK.headquarters);
+  }
   // A district beats a small town of its name ("Raigad"); a city or a
   // district's headquarters beats its district ("Pune", "Satara")
   const districts = candidates.filter((p) => p.level === 'district');
@@ -150,6 +165,30 @@ function areaNamed(text: string): Place | null {
   if (!hit) return null;
   const pincode = pincodePlace(hit.pincode);
   return pincode ? areaPlace(pincode, hit.area) : null;
+}
+
+let branchNames: Map<string, Array<{ pincode: string; branch: string }>> | null = null;
+
+/** The branch post offices of a name ("Kothimir"), each as an area of its pincode */
+function branchesNamed(text: string): Place[] {
+  if (!branchNames) {
+    branchNames = new Map();
+    for (const info of allPincodes()) {
+      for (const branch of info.branches) {
+        const key = placeKey(branch);
+        if (key.length < 4) continue;
+        const list = branchNames.get(key) ?? [];
+        list.push({ pincode: info.pincode, branch });
+        branchNames.set(key, list);
+      }
+    }
+  }
+  const out: Place[] = [];
+  for (const { pincode, branch } of branchNames.get(placeKey(text)) ?? []) {
+    const place = pincodePlace(pincode);
+    if (place) out.push(areaPlace(place, branch));
+  }
+  return out;
 }
 
 /**
@@ -337,6 +376,17 @@ function placesInWords(text: string): Place[] {
     ) {
       return [area];
     }
+    // A village of the place ("Bagha Kusmar Madhubani"), else a branch post
+    // office of it ("Kothimir Asifabad"): in it, or in its district
+    const within = (p: Place) =>
+      outer.some(
+        (o) =>
+          inside(p, o) || o.parents.some((id) => p.parents.includes(id) && id.endsWith('-district'))
+      );
+    const villages = oneDistrictsVillages(villagesNamedAs(bareHead).filter(within));
+    if (villages.length > 0) return villages;
+    const branches = branchesNamed(bareHead).filter(within);
+    if (branches.length > 0) return branches.slice(0, 4);
   }
   for (let i = 1; i < words.length; i++) {
     const head = words.slice(0, i).join(' ');
@@ -429,6 +479,11 @@ export function resolvePlaceText(
     const area = areaNamed(typed);
     if (area) found = [area];
   }
+  // "Phulpur Taluka", "Tehsil Phulpur": the sub-district, whatever its state calls it
+  if (found.length === 0) {
+    const name = subDistrictNamePart(typed);
+    if (name) found = choose(subDistrictsNamed(name).map((place) => ({ place, own: true })));
+  }
   // A spelling staff merged in the Places list: the entry it was merged into
   // ("Banglore" → "Bengaluru, Karnataka"), read as that entry reads
   if (found.length === 0 && !opts.viaMerge) {
@@ -441,7 +496,20 @@ export function resolvePlaceText(
   if (found.length === 0) found = placesInWords(typed);
   let corrected = false;
   // Numbers ("Sector 62") are never corrected to another
-  if (found.length === 0 && opts.correct && !/\d/.test(typed)) {
+  const correctable = Boolean(opts.correct) && !/\d/.test(typed);
+  // A village, when one district holds every village of the name ("Bagha
+  // Kusmar"); but where spelling is corrected, a big town misspelt as some
+  // village is spelt is the town ("Hydrabad")
+  if (found.length === 0) {
+    const villages = oneDistrictsVillages(villagesNamedAs(withoutPlaceWords(typed)));
+    const meant =
+      villages.length > 0 && correctable
+        ? closest(typed).filter((p) => p.rank >= RANK.headquarters)
+        : [];
+    found = meant.length > 0 ? meant : villages;
+    corrected = meant.length > 0;
+  }
+  if (found.length === 0 && correctable) {
     found = closest(typed);
     corrected = found.length > 0;
   }

@@ -24,7 +24,12 @@ export interface User {
 }
 
 export interface LoginRequest {
-  email: string;
+  /**
+   * One of these (5 Dec 2026): the email, or a verified mobile number with
+   * its country code (candidates and employers; the staff portal sends email)
+   */
+  email?: string;
+  mobileNumber?: string;
   password: string;
   mfaCode?: string;
   rememberMe?: boolean;
@@ -80,15 +85,15 @@ export interface TokenPair {
   refreshToken: string;
 }
 
-export interface ForgotPasswordRequest {
-  email: string;
-}
+/** One of these: the code goes by email, or by text to a verified mobile number */
+export type ForgotPasswordRequest = { email: string } | { mobileNumber: string };
 
 export interface ResetPasswordRequest {
   /** A link's token, or the code */
   token: string;
-  /** Whose code it is. A link's token doesn't need it */
+  /** Whose code it is (one of these). A link's token doesn't need either */
   email?: string;
+  mobileNumber?: string;
   password: string;
   confirmPassword: string;
 }

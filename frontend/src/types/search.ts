@@ -39,8 +39,10 @@ export type PlaceLevel =
   | 'state'
   | 'region'
   | 'district'
+  | 'subdistrict'
   | 'city'
   | 'locality'
+  | 'village'
   | 'pincode'
   | 'area'
   | 'remote'
@@ -58,6 +60,11 @@ export interface PlaceSuggestion {
   /** What it is: "City in Pune District, Maharashtra", "State", "Anywhere in India" */
   kind: string;
   level: PlaceLevel;
+  /**
+   * The place as a form keeps it, down to its state: "Pune, Maharashtra",
+   * "Bagha Kusmar, Madhubani District, Bihar" (the forms' location fields)
+   */
+  text: string;
   /** Jobs, candidates or companies filed there (the box's scope), when counted */
   count?: number;
 }

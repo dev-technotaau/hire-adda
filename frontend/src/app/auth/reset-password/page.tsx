@@ -16,6 +16,7 @@ import { authService } from '@/services/auth.service';
 import { createResetPasswordSchema, type ResetPasswordFormData } from '@/validators/auth';
 import Tooltip from '@/components/ui/Tooltip';
 import { ROUTES } from '@/constants/routes';
+import { authPageHref, loginHrefFrom } from '@/lib/login-path';
 import { errorCodeOf, formFailed, formSucceeded } from '@/lib/analytics/funnel';
 import { usePasswordRules } from '@/hooks/use-security-config';
 import type { ApiError } from '@/types/api';
@@ -23,6 +24,9 @@ import type { ApiError } from '@/types/api';
 export default function ResetPasswordPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  // The link names whose sign-in it is (`?role=`: a candidate's, an employer's or the
+  // staff portal), so "Go to Login" opens that one, not the chooser
+  const loginHref = loginHrefFrom(searchParams);
   const token = searchParams.get('token');
   const passwordRules = usePasswordRules();
 
@@ -89,7 +93,7 @@ export default function ResetPasswordPage() {
             <p className="mt-2 text-sm text-[var(--text-secondary)]">
               This password reset link is invalid or has expired. Please request a new one.
             </p>
-            <Link href={ROUTES.AUTH.FORGOT_PASSWORD}>
+            <Link href={authPageHref(ROUTES.AUTH.FORGOT_PASSWORD, searchParams.get('role'))}>
               <Button fullWidth className="mt-6" tooltip="Request a new password reset link">
                 Request New Link
               </Button>
@@ -211,7 +215,7 @@ export default function ResetPasswordPage() {
                 <Button
                   fullWidth
                   className="mt-6"
-                  onClick={() => router.push(ROUTES.AUTH.LOGIN)}
+                  onClick={() => router.push(loginHref)}
                   tooltip="Go back to login"
                 >
                   Go to Login

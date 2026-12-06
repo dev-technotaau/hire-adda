@@ -668,6 +668,7 @@ here is planned or partial — every feature described is live.
 | **Password reset and change**        | A forgotten password is reset by code over email, SMS or WhatsApp; changing one needs the old password plus an emailed code. Both sign out every device.                                |
 | **Two-factor authentication**        | Any user can enable authenticator-app two-factor with ten single-use backup codes, plus an optional thirty-day trusted device so a personal machine skips the code.                     |
 | **Passkey sign-in**                  | Candidates, employers and staff sign in with Touch ID, Face ID, Windows Hello or a hardware key, managing named passkeys from their own security settings.                              |
+| **Mobile number sign-in**            | Candidates and employers sign in with a verified mobile number instead of an email, then the same password and two-factor steps; other numbers get the answer a wrong password gets.    |
 | **Social sign-in**                   | One-click registration and sign-in through Google, LinkedIn and Firebase, with the email treated as verified and matched to any existing account rather than duplicated.                |
 | **Two-factor account recovery**      | Candidates and employers who lose both authenticator and backup codes recover by code to email and WhatsApp. Two-factor switches off, a security email says so, and staff are excluded. |
 
@@ -680,7 +681,7 @@ here is planned or partial — every feature described is live.
 | **Protected session credentials**         | Sign-in credentials sit in browser-only cookies that page scripts cannot read, pairing a fifteen-minute access credential with a single-use renewal credential valid thirty days.                      |
 | **Suspicious sign-in alerts**             | New-device and impossible-travel sign-ins email the account holder with the browser, location and distance involved. The alerts inform the user without blocking a legitimate sign-in.                 |
 | **Credential change flows**               | Changing an email address, mobile number or WhatsApp number needs the current password plus a code to the new destination. The old address is notified afterwards.                                     |
-| **One-time code delivery**                | Codes reach users by email, Twilio SMS or approved WhatsApp templates, with Twilio Verify available as a managed alternative carrying India DLT-registered sender identities.                          |
+| **One-time code delivery**                | Codes reach users by email, by text through Twilio Verify (with ordinary Twilio SMS as the backup) or by approved WhatsApp templates.                                                                  |
 | **Suspension and enforcement**            | Staff can suspend or deactivate an account. The block applies on that account's very next request and releases any records it held open for editing.                                                   |
 
 ### Platform defences

@@ -21,6 +21,9 @@ const defaultFlags: FeatureFlagsConfig = {
   // Notifications
   enableEmailNotifications: true,
   enableSMS: true,
+  // Twilio Verify sends the codes texted to phones. Off: the app's own code
+  // goes by plain SMS instead (services/phone-code.service.ts)
+  enableTwilioVerify: true,
   enableWhatsApp: true,
   enableFCM: true,
   enableWebhooks: true,

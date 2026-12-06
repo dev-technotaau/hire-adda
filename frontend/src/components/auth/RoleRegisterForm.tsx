@@ -234,7 +234,8 @@ export default function RoleRegisterForm({
         if (!verifiedUser) {
           formSucceeded(funnel);
           showToast.success('Email verified! Please sign in.');
-          router.push(ROUTES.AUTH.LOGIN);
+          // This role's sign-in (it was the chooser, which asked again), then where they were going
+          router.push(withRedirect(LOGIN_HREF[role], searchParams.get('redirect')));
           return;
         }
         showToast.success('Email verified! Taking you to your dashboard...');

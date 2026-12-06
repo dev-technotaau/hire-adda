@@ -5,7 +5,7 @@ import { ChevronDown, Search } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useFieldId } from '@/hooks/use-field-id';
 import { CURRENCIES, getCurrency, type Currency } from '@/constants/currencies';
-import { roomStyle, usePopoverPlacement } from '@/hooks/use-popover-placement';
+import { roomStyle, usePopoverPlacement, widthStyle } from '@/hooks/use-popover-placement';
 
 /**
  * CurrencyAmountInput — the currency analogue of PhoneInput: a currency
@@ -79,7 +79,10 @@ export default function CurrencyAmountInput({
   const searchInputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const amountInputRef = useRef<HTMLInputElement>(null);
-  const { side, room } = usePopoverPlacement(dropdownRef, open, 300);
+  // 18rem wide, from the side of the field with room for it on the screen
+  const { side, room, align, width } = usePopoverPlacement(dropdownRef, open, 300, {
+    width: 288,
+  });
 
   useEffect(() => {
     if (!open) return;
@@ -201,10 +204,11 @@ export default function CurrencyAmountInput({
               className={cn(
                 // Capped so it ends inside a 280-320px phone's screen. A
                 // column, so the list gives way when there's little room
-                'absolute left-0 z-50 flex w-72 max-w-[calc(100vw-3rem)] flex-col rounded-lg border border-[var(--border)] bg-[var(--bg)] shadow-lg',
+                'absolute z-50 flex w-72 max-w-[calc(100vw-3rem)] flex-col rounded-lg border border-[var(--border)] bg-[var(--bg)] shadow-lg',
+                align === 'right' ? 'right-0' : 'left-0',
                 side === 'top' ? 'bottom-full mb-1' : 'top-full mt-1',
               )}
-              style={roomStyle(room)}
+              style={{ ...roomStyle(room), ...widthStyle(width) }}
             >
               <div className="border-b border-[var(--border)] p-2">
                 <div className="flex items-center gap-2 rounded-md bg-[var(--bg-secondary)] px-2.5">

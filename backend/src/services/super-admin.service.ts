@@ -17,6 +17,8 @@ import { sessionService } from './session.service';
 import { checkPasswordBreach, validatePasswordStrength } from '../utils/breach-detection';
 import { hashToken, generateSecureToken } from '../utils/crypto';
 import { issueCode, requireCode, subjectOf } from '../utils/one-time-code';
+import { sendPhoneCode, smsCodeText } from './phone-code.service';
+import { signInRoleParam } from './sign-in-account';
 import { recentResends } from '../utils/otp-rate-limit';
 import { emailQueue } from '../jobs/email.queue';
 import {
@@ -96,7 +98,11 @@ class SuperAdminService {
 
     // Send verification email with OTP
     try {
-      const emailContent = verifyEmailTemplate(verification.code, admin.id);
+      const emailContent = verifyEmailTemplate(
+        verification.code,
+        admin.id,
+        signInRoleParam(admin.role)
+      );
       await emailQueue.add('send-email', {
         to: data.email,
         subject: emailContent.subject,
@@ -329,7 +335,11 @@ class SuperAdminService {
 
     // Send verification email with OTP
     try {
-      const emailContent = verifyEmailTemplate(verification.code, user.id);
+      const emailContent = verifyEmailTemplate(
+        verification.code,
+        user.id,
+        signInRoleParam(user.role)
+      );
       await emailQueue.add('send-email', {
         to: data.email,
         subject: emailContent.subject,
@@ -838,7 +848,8 @@ class SuperAdminService {
 
     const frontend = (process.env.FRONTEND_URL || 'https://hireadda.in').replace(/\/+$/, '');
     const emailContent = passwordResetLinkTemplate(
-      `${frontend}/auth/reset-password?token=${token}`
+      // Names whose sign-in it is, so the page's "Go to Login" opens that one
+      `${frontend}/auth/reset-password?token=${token}&role=${signInRoleParam(user.role)}`
     );
     await emailQueue.add('send-email', {
       to: user.email,
@@ -1087,37 +1098,27 @@ class SuperAdminService {
     });
     if (existing) throw new AppError('Mobile number already in use', 409);
 
-    // A code for this account and this new number
-    const { code: otp, hash } = await issueCode(
-      'change-mobile',
-      subjectOf(targetUserId, data.mobileNumber)
-    );
-
-    await prisma.user.update({
-      where: { id: targetUserId },
-      data: {
-        pendingMobileNumber: data.mobileNumber,
-        mobileVerificationToken: hash,
-        mobileVerificationExpires: new Date(Date.now() + getOtpExpiryMinutes() * 60 * 1000),
-        mobileOtpResendCount: 0,
-        mobileOtpLastSentAt: new Date(),
-      },
+    // A code for this account and this new number, sent to the new number
+    await sendPhoneCode({
+      purpose: 'change-mobile',
+      subject: subjectOf(targetUserId, data.mobileNumber),
+      to: data.mobileNumber,
+      minutes: getOtpExpiryMinutes(),
+      text: smsCodeText.verify,
+      smsPurpose: 'otp.admin_mobile_change',
+      userId: targetUserId,
+      save: (stored, expiresAt) =>
+        prisma.user.update({
+          where: { id: targetUserId },
+          data: {
+            pendingMobileNumber: data.mobileNumber,
+            mobileVerificationToken: stored,
+            mobileVerificationExpires: expiresAt,
+            mobileOtpResendCount: 0,
+            mobileOtpLastSentAt: new Date(),
+          },
+        }),
     });
-
-    if (env.NODE_ENV !== 'production') {
-      logger.info(`DEV: Admin mobile OTP for ${data.mobileNumber}: ${otp}`);
-    }
-
-    try {
-      const { addSMSJob } = await import('../jobs/sms.queue');
-      await addSMSJob({
-        to: data.mobileNumber,
-        body: `Your verification OTP is: ${otp}. Valid for ${getOtpExpiryMinutes()} minutes.`,
-        purpose: 'otp.admin_mobile_change',
-      });
-    } catch (error) {
-      logger.error('Failed to send admin mobile OTP', error);
-    }
 
     await prisma.auditLog.create({
       data: sealAuditEntry({
@@ -1142,6 +1143,7 @@ class SuperAdminService {
       code: otp,
       stored: user.mobileVerificationToken,
       expiresAt: user.mobileVerificationExpires,
+      sentTo: user.pendingMobileNumber,
     });
 
     const hasSeparateWhatsapp = !!user.whatsappNumber;
@@ -1197,36 +1199,26 @@ class SuperAdminService {
 
     this.enforceResendLimits(user.mobileOtpLastSentAt, user.mobileOtpResendCount);
 
-    const { code: otp, hash } = await issueCode(
-      'change-mobile',
-      subjectOf(targetUserId, user.pendingMobileNumber)
-    );
-
-    await prisma.user.update({
-      where: { id: targetUserId },
-      data: {
-        mobileVerificationToken: hash,
-        mobileVerificationExpires: new Date(Date.now() + getOtpExpiryMinutes() * 60 * 1000),
-        mobileOtpResendCount:
-          recentResends(user.mobileOtpLastSentAt, user.mobileOtpResendCount) + 1,
-        mobileOtpLastSentAt: new Date(),
-      },
+    await sendPhoneCode({
+      purpose: 'change-mobile',
+      subject: subjectOf(targetUserId, user.pendingMobileNumber),
+      to: user.pendingMobileNumber,
+      minutes: getOtpExpiryMinutes(),
+      text: smsCodeText.verify,
+      smsPurpose: 'otp.admin_mobile_change_resend',
+      userId: targetUserId,
+      save: (stored, expiresAt) =>
+        prisma.user.update({
+          where: { id: targetUserId },
+          data: {
+            mobileVerificationToken: stored,
+            mobileVerificationExpires: expiresAt,
+            mobileOtpResendCount:
+              recentResends(user.mobileOtpLastSentAt, user.mobileOtpResendCount) + 1,
+            mobileOtpLastSentAt: new Date(),
+          },
+        }),
     });
-
-    if (env.NODE_ENV !== 'production') {
-      logger.info(`DEV: Resent admin mobile OTP for ${user.pendingMobileNumber}: ${otp}`);
-    }
-
-    try {
-      const { addSMSJob } = await import('../jobs/sms.queue');
-      await addSMSJob({
-        to: user.pendingMobileNumber,
-        body: `Your verification OTP is: ${otp}. Valid for ${getOtpExpiryMinutes()} minutes.`,
-        purpose: 'otp.admin_mobile_change_resend',
-      });
-    } catch (error) {
-      logger.error('Failed to resend admin mobile OTP', error);
-    }
 
     logger.info(`Resent admin mobile OTP for ${targetUserId} by ${superAdminId}`);
   }

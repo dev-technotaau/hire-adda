@@ -13,7 +13,14 @@ const redis = {
   }),
   expire: jest.fn(async () => 1),
   del: jest.fn(async (key: string) => Number(store.delete(key))),
+  decr: jest.fn(async (key: string) => {
+    const next = (store.get(key) ?? 0) - 1;
+    store.set(key, next);
+    return next;
+  }),
 };
+/** What Twilio Verify answers about a code it holds */
+const mockCheckVerification = jest.fn();
 /** Read on each use, as encryption.ts reads its keys */
 const mockEnv: Record<string, string | undefined> = {
   JWT_SECRET: 'a-test-secret-that-is-long-enough-to-use',
@@ -28,6 +35,9 @@ jest.mock('../../config/logger', () => ({
   __esModule: true,
   default: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
+jest.mock('../../services/twilio-verify.service', () => ({
+  checkVerification: (...args: unknown[]) => mockCheckVerification(...args),
+}));
 
 import crypto from 'crypto';
 import { generateBackupCodes, generateSecureToken, hashToken } from '../crypto';
@@ -38,8 +48,10 @@ import {
   CODE_TRIES,
   codeMatches,
   hashCode,
+  isHeldCode,
   isLinkToken,
   issueCode,
+  issueHeldCode,
   requireCode,
   sealBackupCode,
   sealedBackupCodes,
@@ -227,6 +239,94 @@ describe('checking a code', () => {
       code: 'CODE_TRIES_USED',
     });
     await expect(requireCode(await issued())).resolves.toBeUndefined();
+  });
+});
+
+describe('a code Twilio Verify holds (5 Dec 2026)', () => {
+  const NUMBER = '+919800000001';
+  const held = async (): Promise<CodeCheck> => ({
+    purpose: 'change-mobile',
+    subject: 'user-1',
+    code: '123456',
+    stored: await issueHeldCode('change-mobile', 'user-1'),
+    expiresAt: soon(),
+    sentTo: NUMBER,
+  });
+
+  beforeEach(() => mockCheckVerification.mockReset());
+
+  it('is stored as a mark that stands for its purpose and subject only', async () => {
+    const stored = await issueHeldCode('change-mobile', 'user-1');
+    expect(isHeldCode(stored)).toBe(true);
+    expect(stored).not.toContain('user-1');
+    await expect(issueHeldCode('change-mobile', 'user-2')).resolves.not.toBe(stored);
+    await expect(issueHeldCode('verify-mobile', 'user-1')).resolves.not.toBe(stored);
+    expect(isHeldCode((await issueCode('change-mobile', 'user-1')).hash)).toBe(false);
+    expect(isHeldCode(null)).toBe(false);
+  });
+
+  it('is checked by Verify, against the number it went to', async () => {
+    mockCheckVerification.mockResolvedValueOnce('approved');
+    await expect(checkCode(await held())).resolves.toBe('ok');
+    expect(mockCheckVerification).toHaveBeenCalledWith(NUMBER, '123456');
+  });
+
+  it('is refused as Verify refuses it', async () => {
+    for (const answer of ['wrong', 'expired', 'spent'] as const) {
+      mockCheckVerification.mockResolvedValueOnce(answer);
+      await expect(checkCode(await held())).resolves.toBe(answer);
+    }
+  });
+
+  it('isn’t this code without the number, or for another purpose or account: Verify isn’t asked', async () => {
+    const check = await held();
+    await expect(checkCode({ ...check, sentTo: null })).resolves.toBe('wrong');
+    await expect(checkCode({ ...check, subject: 'user-2' })).resolves.toBe('wrong');
+    await expect(checkCode({ ...check, purpose: 'verify-mobile' })).resolves.toBe('wrong');
+    await expect(checkCode({ ...check, expiresAt: ago() })).resolves.toBe('expired');
+    expect(mockCheckVerification).not.toHaveBeenCalled();
+  });
+
+  it('runs out of tries here too, and then Verify isn’t asked', async () => {
+    const check = await held();
+    mockCheckVerification.mockResolvedValue('wrong');
+    for (let i = 0; i < CODE_TRIES; i++) await expect(checkCode(check)).resolves.toBe('wrong');
+    mockCheckVerification.mockClear();
+    await expect(checkCode(check)).resolves.toBe('spent');
+    expect(mockCheckVerification).not.toHaveBeenCalled();
+  });
+
+  it('doesn’t count a try when Verify can’t be asked', async () => {
+    const check = await held();
+    mockCheckVerification.mockResolvedValue('unavailable');
+    for (let i = 0; i < CODE_TRIES + 2; i++) {
+      await expect(checkCode(check)).resolves.toBe('unavailable');
+    }
+    mockCheckVerification.mockResolvedValue('approved');
+    await expect(checkCode(check)).resolves.toBe('ok');
+  });
+
+  it('tells someone signed in to try again when Verify can’t be asked', async () => {
+    mockCheckVerification.mockResolvedValueOnce('unavailable');
+    await expect(requireCode(await held())).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'CODE_CHECK_UNAVAILABLE',
+    });
+  });
+
+  it('never stands in for a code the app made: that one is compared here', async () => {
+    const { code, hash } = await issueCode('change-mobile', 'user-1');
+    await expect(
+      checkCode({
+        purpose: 'change-mobile',
+        subject: 'user-1',
+        code,
+        stored: hash,
+        expiresAt: soon(),
+        sentTo: NUMBER,
+      })
+    ).resolves.toBe('ok');
+    expect(mockCheckVerification).not.toHaveBeenCalled();
   });
 });
 

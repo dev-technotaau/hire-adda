@@ -29,10 +29,16 @@ export const FAQS_EN: FaqEntry[] = [
     category: 'account-security',
     audiences: ['all'],
     pageContexts: ['login', 'login-candidate', 'login-employer'],
-    keywords: ['reset password', 'forgot password', 'lost password', 'password reset email'],
+    keywords: [
+      'reset password',
+      'forgot password',
+      'lost password',
+      'password reset email',
+      'reset password mobile',
+    ],
     question: 'How do I reset my password?',
     answer:
-      'If you have forgotten your password, click "Forgot Password" on the login page. Enter the email address associated with your account, and we will send you a password reset link. The link is valid for 1 hour. Click it to set a new password. If you do not receive the email, check your spam folder or contact our support team for assistance.',
+      'If you have forgotten your password, click "Forgot Password" on the login page. Enter the email address associated with your account, or your verified mobile number, and we will send you a 6-digit reset code: by email, or by text to your mobile. Enter the code with your new password. A code sent by email is valid for 1 hour, and one sent by text for 10 minutes. If you do not receive it, check your spam folder or contact our support team for assistance.',
   },
   {
     id: 'delete-account',
@@ -237,6 +243,16 @@ export const FAQS_EN: FaqEntry[] = [
     question: 'My account was suspended — how do I appeal?',
     answer:
       'Suspensions usually happen for repeated content violations, fraudulent activity, or chargebacks. The login page will display the reason and a link to "Submit an appeal". Appeals are reviewed by a different moderator from the one who issued the suspension within 3-5 business days. If your account is wrongly suspended, you\'ll be reinstated and any consumed quota will be restored. Egregious violations (fake jobs, scam operations) are not eligible for appeal.',
+  },
+  {
+    id: 'sign-in-mobile',
+    category: 'account-security',
+    audiences: ['candidate', 'employer'],
+    pageContexts: ['login', 'login-candidate', 'login-employer'],
+    keywords: ['mobile login', 'phone login', 'sign in with phone', 'login with mobile number'],
+    question: 'Can I sign in with my mobile number?',
+    answer:
+      'Yes. On the sign-in page, enter your mobile number instead of your email, then your password. The number must be verified first: verify it in your account settings with the code we text you. Two-factor sign-in, if you have it on, works the same way. You can also reset a forgotten password with your verified mobile number.',
   },
 
   // ===========================================================

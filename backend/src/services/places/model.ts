@@ -11,17 +11,26 @@ import {
   INDIA_STATES,
   stateSpellings,
 } from '../../ingest/geo/india-places';
+import {
+  adminDataVersion,
+  districtLocalNames,
+  lgdTownRows,
+  stateLocalNames,
+  subDistrictRows,
+} from './admin';
 import { compactKey, placeKey, placeSlug } from './normalize';
 import { derivedTowns, pincodeDataVersion, pincodeInfo } from './pincodes';
+import { villageByCode, villageDataVersion, villagesNamed, type VillageRow } from './villages';
 
 /**
  * Every place the search knows, and how they nest
  * ═══════════════════════════════════════════════════════════════════════
  *
- * India → state → district → city or town → neighbourhood, plus regions
- * that cross districts (Delhi NCR, Mumbai Metropolitan Region, Chandigarh
- * Tricity), pincodes and their post-office areas (data/india-pincodes.json),
- * "Remote", "Abroad", and the countries and cities of data/world-cities.ts.
+ * India → state → district → city or town → neighbourhood, and district →
+ * sub-district (tehsil, taluka, mandal…) → village, plus regions that cross
+ * districts (Delhi NCR, Mumbai Metropolitan Region, Chandigarh Tricity),
+ * pincodes and their post-office areas (data/india-pincodes.json), "Remote",
+ * "Abroad", and the countries and cities of data/world-cities.ts.
  *
  * Each place has an id that names its parents ("in.maharashtra.pune" is in
  * "in.maharashtra", which is in "in"). The search indices file every job,
@@ -36,9 +45,16 @@ import { derivedTowns, pincodeDataVersion, pincodeInfo } from './pincodes';
  * - districts: data/india-districts-all.ts (all 789), with the towns of
  *   data/indian-districts.ts (the landing pages' list), each district's
  *   headquarters, and towns India Post places in a district;
- * - cities and towns: the hub cities (other spellings, map points) and the
+ * - cities and towns: the hub cities (other spellings, map points), the
  *   gazetteer (data/indian-cities.ts), whose "Andheri, Mumbai" entries are
- *   neighbourhoods of their city;
+ *   neighbourhoods of their city, and every town with a municipal body
+ *   (data/india-admin.json, from the Local Government Directory);
+ * - sub-districts: data/india-admin.json, each in its district (in its city
+ *   for Mumbai's and Delhi's);
+ * - villages: data/india-villages.json, about 7 lakh, too many to keep as
+ *   places: villages.ts keeps them as arrays and villagePlace() makes one
+ *   when asked. A village or sub-district searches its district, as a
+ *   pincode does (filterId);
  * - world cities: data/world-cities.ts.
  */
 
@@ -47,8 +63,10 @@ export type PlaceLevel =
   | 'state'
   | 'region'
   | 'district'
+  | 'subdistrict'
   | 'city'
   | 'locality'
+  | 'village'
   | 'pincode'
   | 'area'
   | 'remote'
@@ -320,13 +338,63 @@ export const RANK = {
   district: 60,
   headquarters: 50,
   town: 40,
+  subdistrict: 38,
   locality: 35,
   world: 30,
   abroad: 30,
   hybrid: 30,
   pincode: 25,
   area: 20,
+  village: 15,
 } as const;
+
+/**
+ * What each state calls a sub-district, for its name and label ("Phulpur
+ * Tehsil", "Haveli Taluka", "Gajwel Mandal"); "Sub-district" elsewhere.
+ */
+const SUBDISTRICT_WORDS: Record<string, string> = {
+  'Andaman and Nicobar Islands': 'Tehsil',
+  'Andhra Pradesh': 'Mandal',
+  'Arunachal Pradesh': 'Circle',
+  Assam: 'Circle',
+  Bihar: 'Block',
+  Chandigarh: 'Tehsil',
+  Chhattisgarh: 'Tehsil',
+  'Dadra and Nagar Haveli and Daman and Diu': 'Taluka',
+  Delhi: 'Tehsil',
+  Goa: 'Taluka',
+  Gujarat: 'Taluka',
+  Haryana: 'Tehsil',
+  'Himachal Pradesh': 'Tehsil',
+  'Jammu and Kashmir': 'Tehsil',
+  Jharkhand: 'Block',
+  Karnataka: 'Taluk',
+  Kerala: 'Taluk',
+  Ladakh: 'Tehsil',
+  'Madhya Pradesh': 'Tehsil',
+  Maharashtra: 'Taluka',
+  Nagaland: 'Circle',
+  Odisha: 'Tehsil',
+  Puducherry: 'Taluk',
+  Punjab: 'Tehsil',
+  Rajasthan: 'Tehsil',
+  'Tamil Nadu': 'Taluk',
+  Telangana: 'Mandal',
+  'Uttar Pradesh': 'Tehsil',
+  Uttarakhand: 'Tehsil',
+  'West Bengal': 'Block',
+};
+
+/** What a state calls a sub-district ("Tehsil") */
+export const subDistrictWord = (state: string) => SUBDISTRICT_WORDS[state] ?? 'Sub-district';
+
+/** The words a sub-district goes by, written after or before its name ("Phulpur Tehsil", "Tehsil Phulpur") */
+export const SUBDISTRICT_WORD_RE =
+  /^(?:(?:tehsil|tahsil|tahasil|taluka|taluk|mandal|block|circle|sub[\s-]?district)\s+(.+)|(.+?)\s+(?:tehsil|tahsil|tahasil|taluka|taluk|mandal|block|circle|sub[\s-]?district))$/i;
+
+/** A sub-district's name with its state's word ("Phulpur" → "Phulpur Tehsil"), unless it has one */
+const withSubDistrictWord = (name: string, state: string) =>
+  SUBDISTRICT_WORD_RE.test(name) ? name : `${name} ${subDistrictWord(state)}`;
 
 /** How a name points at a place: its own name, or another it goes by */
 export interface NameHit {
@@ -364,6 +432,10 @@ export const districtId = (state: string, district: string) =>
 export const cityId = (state: string, city: string) => `${stateId(state)}.${placeSlug(city)}`;
 export const regionId = (slug: string) => `${INDIA_ID}.region.${slug}`;
 export const pincodeId = (pincode: string) => `pin.${pincode}`;
+/** A sub-district's id: its Local Government Directory code ("sub.3011") */
+export const subDistrictId = (code: number) => `sub.${code}`;
+/** A village's id: its Local Government Directory code ("vil.405275") */
+export const villageId = (code: number) => `vil.${code}`;
 
 let model: PlaceModel | null = null;
 
@@ -495,6 +567,11 @@ function buildModel(): PlaceModel {
     const place = states.get(state);
     if (place) for (const name of names) alsoNamed(place, name);
   }
+  // Their names in their own script ("महाराष्ट्र"): the places index takes them
+  for (const [state, local] of stateLocalNames()) {
+    const place = states.get(state);
+    if (place) alsoNamed(place, local);
+  }
 
   // ── Districts ──
   const cityDistricts: Array<{ state: string; city: string; names: string[] }> = [];
@@ -534,17 +611,41 @@ function buildModel(): PlaceModel {
       if (!hqOf.has(hqKey)) hqOf.set(hqKey, d.name);
     }
   }
+  for (const [state, district, local] of districtLocalNames()) {
+    const place = districtIn.get(`${state}|${compactKey(district)}`);
+    if (place) alsoNamed(place, local);
+  }
   const derived = new Map<string, string>();
   for (const [state, town, district] of derivedTowns()) {
     derived.set(`${state}|${compactKey(town)}`, district);
   }
+  // Towns with a municipal body, by the district the directory puts them in (null: two of a name)
+  const lgdTownDistrict = new Map<string, string | null>();
+  for (const t of lgdTownRows()) {
+    const key = `${t.state}|${compactKey(t.name)}`;
+    const had = lgdTownDistrict.get(key);
+    lgdTownDistrict.set(key, had === undefined || had === t.district ? t.district : null);
+  }
 
-  /** The district a town is in: the landing pages' list, a headquarters, India Post */
+  // Tehsils by name: a town named as a tehsil is, most often, its headquarters
+  // ("Haveli", "Laukaha"), so in its district (null: tehsils of a name in two)
+  const tehsilDistrict = new Map<string, string | null>();
+  for (const s of subDistrictRows()) {
+    const key = `${s.state}|${compactKey(s.name)}`;
+    const had = tehsilDistrict.get(key);
+    tehsilDistrict.set(key, had === undefined || had === s.district ? s.district : null);
+  }
+
+  /** The district a town is in: the landing pages' list, a headquarters, India Post, the LGD, a tehsil */
   const districtOfTown = (town: string, state: string): Place | undefined => {
+    const key = `${state}|${compactKey(town)}`;
     const name =
       districtOf(town, state)?.name ??
-      hqOf.get(`${state}|${compactKey(town)}`) ??
-      derived.get(`${state}|${compactKey(town)}`);
+      hqOf.get(key) ??
+      derived.get(key) ??
+      lgdTownDistrict.get(key) ??
+      tehsilDistrict.get(key) ??
+      undefined;
     return name ? districtIn.get(`${state}|${compactKey(name)}`) : undefined;
   };
 
@@ -662,6 +763,12 @@ function buildModel(): PlaceModel {
       if (!d.city && states.has(state)) makeTown(d.hq, state, RANK.headquarters);
     }
   }
+  // Every other town with a municipal body (corporation, municipality, nagar panchayat…)
+  for (const t of lgdTownRows()) {
+    const place = makeTown(t.name, t.state, RANK.town);
+    if (place && t.alias) alsoNamed(place, t.alias);
+    if (place && t.local) alsoNamed(place, t.local);
+  }
   // Districts that are part of one city (Mumbai City, South Delhi): names of the city
   for (const { state, city, names } of cityDistricts) {
     const place = cityIn.get(`${state}|${compactKey(city)}`) ?? makeTown(city, state, RANK.hub);
@@ -708,6 +815,48 @@ function buildModel(): PlaceModel {
       // Delhi's neighbourhoods are filed under Delhi itself
       ...(state === 'Delhi' ? { filterId: city.id } : {}),
     });
+  }
+
+  // ── Sub-districts (tehsils, talukas, mandals…): in their district, or their city ──
+  const cityOfDistrict = new Map<string, Place>();
+  for (const { state, city, names } of cityDistricts) {
+    const place = cityIn.get(`${state}|${compactKey(city)}`);
+    if (place) for (const name of names) cityOfDistrict.set(`${state}|${compactKey(name)}`, place);
+  }
+  for (const s of subDistrictRows()) {
+    const parent =
+      districtIn.get(`${s.state}|${compactKey(s.district)}`) ??
+      cityOfDistrict.get(`${s.state}|${compactKey(s.district)}`);
+    if (!parent) continue;
+    const name = withSubDistrictWord(s.name, s.state);
+    const where = parent.level === 'city' ? parent.name : `${parent.district} District`;
+    // Its name alone is as much its name as "… Tehsil", unless it is a
+    // town's with "City" or "Urban" after it ("Pune City" taluka): that's the town
+    const stem = /^(.+?)\s+(?:city|urban|town)$/i.exec(s.name)?.[1];
+    const bare = name !== s.name && !(stem && cityIn.has(`${s.state}|${compactKey(stem)}`));
+    const place = add({
+      id: subDistrictId(s.code),
+      level: 'subdistrict',
+      name,
+      label: `${name}, ${where}`,
+      kind: `${subDistrictWord(s.state)} in ${where}, ${s.state}`,
+      names: [
+        name,
+        ...(bare ? [s.name] : []),
+        ...(s.alias ? [s.alias] : []),
+        ...(s.local ? [s.local] : []),
+      ],
+      parents: [parent.id, ...parent.parents],
+      regions: [],
+      country: 'IN',
+      state: s.state,
+      ...(parent.district ? { district: parent.district } : {}),
+      ...(parent.level === 'city' ? { city: parent.name } : {}),
+      rank: RANK.subdistrict,
+      // A search for it is a search for its district (or its city), as a pincode's is
+      filterId: filterIdOf(parent),
+    });
+    if (bare) index(place, s.name, true);
   }
 
   // ── Regions: their cities, and every place in them ──
@@ -789,17 +938,21 @@ function buildModel(): PlaceModel {
   };
 }
 
-/** A place by id: one of the model's, or a pincode or a post-office area ("pin.411057"). */
+/** A place by id: one of the model's, a village ("vil.405275"), or a pincode or a post-office area ("pin.411057"). */
 export function placeById(id: string): Place | null {
   const m = placeModel();
   const known = m.byId.get(id);
   if (known) return known;
+  const village = /^vil\.(\d{1,9})$/.exec(id);
+  if (village) return villagePlace(Number(village[1]));
   const pin = /^pin\.([1-9]\d{5})(?:\.([a-z0-9-]+))?$/.exec(id);
   if (!pin) return null;
   const place = pincodePlace(pin[1]);
   if (!place || !pin[2]) return place;
   const info = pincodeInfo(pin[1]);
-  const area = info?.areas.find((a) => placeSlug(a) === pin[2]);
+  const area = [...(info?.areas ?? []), ...(info?.branches ?? [])].find(
+    (a) => placeSlug(a) === pin[2]
+  );
   return area ? areaPlace(place, area) : place;
 }
 
@@ -819,9 +972,10 @@ export function pincodePlace(pincode: string): Place | null {
     level: 'pincode',
     name: pincode,
     label: `${pincode} · ${where}`,
-    kind: info.areas.length
-      ? `Pincode of ${info.areas.slice(0, 2).join(', ')}`
-      : `Pincode in ${where}`,
+    kind:
+      info.areas.length + info.branches.length
+        ? `Pincode of ${[...info.areas, ...info.branches].slice(0, 2).join(', ')}`
+        : `Pincode in ${where}`,
     names: [pincode],
     parents: district ? [district.id, ...district.parents] : [state.id, INDIA_ID],
     regions: district?.regions ?? state.regions,
@@ -850,6 +1004,139 @@ export function areaPlace(pincode: Place, area: string): Place {
 
 /** The place itself or what a search for it filters on */
 export const filterIdOf = (place: Place) => place.filterId ?? place.id;
+
+/**
+ * A place written out as an address, for a form that keeps text (a
+ * profile's city, a job's location): its name, then where it is, down to
+ * the state: "Bagha Kusmar, Madhubani District, Bihar", "Phulpur Tehsil,
+ * Prayagraj District, Uttar Pradesh", "Hinjewadi, Pune, Maharashtra",
+ * "Pune, Maharashtra" (as the Places list writes towns), "Pune District,
+ * Maharashtra". The place search reads it back as the same place
+ * (locate.ts: a village is read with the district named after it).
+ */
+export function placeText(place: Place): string {
+  const parts: string[] = [];
+  const add = (part: string | undefined) => {
+    if (part && !parts.some((p) => placeKey(p) === placeKey(part))) parts.push(part);
+  };
+  switch (place.level) {
+    case 'village':
+    case 'subdistrict':
+    case 'area':
+    case 'pincode':
+      add(place.name);
+      add(place.city ?? (place.district ? `${place.district} District` : undefined));
+      add(place.state);
+      break;
+    case 'locality':
+      add(place.name);
+      add(place.city);
+      add(place.state);
+      break;
+    case 'city':
+      if (place.country !== 'IN') return place.label;
+      add(place.name);
+      add(place.state);
+      break;
+    case 'district':
+      add(place.name);
+      add(place.state);
+      break;
+    default:
+      return place.label;
+  }
+  return parts.join(', ');
+}
+
+/** A village's place from its row: in its sub-district, searching its district */
+function villagePlaceOf(row: VillageRow): Place | null {
+  const sub = placeModel().byId.get(subDistrictId(row.sub));
+  if (!sub) return null;
+  const where = sub.city ?? (sub.district ? `${sub.district} District` : sub.state);
+  const pin = row.pin ? String(row.pin) : undefined;
+  return {
+    id: villageId(row.code),
+    level: 'village',
+    name: row.name,
+    label: `${row.name}, ${where}`,
+    kind: `Village in ${sub.name}, ${sub.state}${pin ? ` · ${pin}` : ''}`,
+    names: [row.name, ...(row.alias ? [row.alias] : []), ...(row.local ? [row.local] : [])],
+    parents: [sub.id, ...sub.parents],
+    regions: sub.regions,
+    country: 'IN',
+    ...(sub.state ? { state: sub.state } : {}),
+    ...(sub.district ? { district: sub.district } : {}),
+    ...(sub.city ? { city: sub.city } : {}),
+    ...(pin ? { pincode: pin } : {}),
+    rank: RANK.village,
+    filterId: filterIdOf(sub),
+  };
+}
+
+/**
+ * Whether a town or neighbourhood of the village's name already stands where
+ * it does (a census town the directory lists as a village, Mumbai's
+ * "villages" that are its neighbourhoods): that place answers for the name.
+ */
+function shadowed(village: Place): boolean {
+  const where = village.filterId;
+  return (placeModel().byCompact.get(compactKey(village.name)) ?? []).some(
+    ({ place, own }) =>
+      own &&
+      (place.level === 'city' || place.level === 'locality') &&
+      Boolean(where) &&
+      (place.id === where || place.parents.includes(where as string))
+  );
+}
+
+/** A village by its LGD code ("vil.405275" is 405275), or null */
+export function villagePlace(code: number): Place | null {
+  const row = villageByCode(code);
+  return row ? villagePlaceOf(row) : null;
+}
+
+/**
+ * The villages a name is, written apart or together ("Rampur": a few
+ * thousand), but not those a town or neighbourhood of the name answers for.
+ */
+export function villagesNamedAs(name: string): Place[] {
+  const out: Place[] = [];
+  for (const row of villagesNamed(name)) {
+    const place = villagePlaceOf(row);
+    if (place && !shadowed(place)) out.push(place);
+  }
+  return out;
+}
+
+/** A village from a full row (the places index reads every one, with its local name) */
+export function villagePlaceForIndex(row: VillageRow): Place | null {
+  const place = villagePlaceOf(row);
+  return place && !shadowed(place) ? place : null;
+}
+
+/**
+ * Villages that all search the same place (one district, or one city): the
+ * name is as good as read, whichever of them it is. Villages of a name in
+ * different districts are no reading at all ("Rampur": thousands).
+ */
+export function oneDistrictsVillages(villages: readonly Place[]): Place[] {
+  if (villages.length === 0) return [];
+  const where = filterIdOf(villages[0]);
+  return villages.every((v) => filterIdOf(v) === where) ? villages.slice(0, 4) : [];
+}
+
+/** A sub-district written with its word ("Phulpur Tehsil", "Taluka Haveli"): its name alone, or null */
+export function subDistrictNamePart(text: string): string | null {
+  const match = SUBDISTRICT_WORD_RE.exec(text.trim());
+  return match ? (match[1] ?? match[2] ?? '').trim() || null : null;
+}
+
+/** Sub-districts by their own name, without the word ("Phulpur" for Phulpur Tehsil) */
+export function subDistrictsNamed(name: string): Place[] {
+  return (placeModel().byCompact.get(compactKey(name)) ?? [])
+    .filter((h) => h.own && h.place.level === 'subdistrict')
+    .map((h) => h.place);
+}
 
 let within: Map<string, Array<{ name: string; rank: number }>> | null = null;
 
@@ -929,6 +1216,10 @@ export function placeModelVersion(): string {
         STATE_OTHER_NAMES,
         derivedTowns(),
         WORLD_CITIES.map((c) => c.text),
+        // Sub-districts, towns and villages file records too
+        adminDataVersion(),
+        villageDataVersion(),
+        SUBDISTRICT_WORDS,
       ])
     )
     .digest('hex')

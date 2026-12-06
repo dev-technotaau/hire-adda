@@ -536,10 +536,12 @@ export const mfaRecoveryRequest = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    const { email, password } = req.body;
+    // Named by its email, or by a verified mobile number (5 Dec 2026). The code still
+    // goes to the account's email
+    const { email, mobileNumber, password } = req.body;
     // The code turns MFA off and signs in, so an inbox alone mustn't be able to ask for it.
-    await authService.assertPassword(email, password);
-    await mfaService.requestMfaRecovery(email);
+    await authService.assertPassword({ email, mobileNumber }, password);
+    await mfaService.requestMfaRecovery({ email, mobileNumber });
     res.status(200).json({
       status: 'success',
       message:
@@ -559,9 +561,14 @@ export const mfaRecoveryVerify = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    const { email, otp } = req.body;
+    const { email, mobileNumber, otp } = req.body;
     const { userAgent, ipAddress } = getClientInfo(req);
-    const result = await mfaService.verifyMfaRecovery(email, otp, userAgent, ipAddress);
+    const result = await mfaService.verifyMfaRecovery(
+      { email, mobileNumber },
+      otp,
+      userAgent,
+      ipAddress
+    );
     runSignInChecks(result.user.id, req);
     void trackServerEvent(
       result.user.id,

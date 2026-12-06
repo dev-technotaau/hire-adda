@@ -326,6 +326,25 @@ spec:
             description: 'Near the V8 heap limit Node exits with "JavaScript heap out of memory" (exit 139). Check for a leak, or raise the heap: --max-old-space-size in the pod''s NODE_OPTIONS, or its memory limit if it has none.'
             runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#nodeheapnearlimit'
 
+        # ── Timers piling up ──
+        # A pending timer keeps its callback, and on Node 24 the async context it
+        # was started in, so a long timer started for each request keeps each
+        # request in memory until it fires. The frontend's TanStack Query gc
+        # timers (5-60 minutes, started by every server render) held 5,000-15,900
+        # renders, and both pods ran out of memory every 40-50 minutes (6 Dec
+        # 2026). Normal over 7 days: the backend up to 141, the ingest worker 39.
+        - alert: NodeTimersPilingUp
+          expr: |
+            max by (namespace, pod) (nodejs_active_resources{namespace="hire-adda", type="Timeout"}) > 1000
+          for: 15m
+          labels:
+            severity: warning
+            team: backend
+          annotations:
+            summary: 'Pod {{ $labels.pod }} has {{ $value }} timers pending'
+            description: 'Something starts a long timer for each request, and every pending timer keeps what its request held in memory until it fires. Next come NodeHeapNearLimit and "JavaScript heap out of memory".'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#nodetimerspilingup'
+
     - name: hire-adda.whatsapp
       rules:
         # ── No accepted (signed) webhook in 30m while messages were going out ──

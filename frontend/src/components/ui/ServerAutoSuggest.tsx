@@ -6,6 +6,7 @@ import AutoSuggest, {
   type AutoSuggestRef,
   type AdditionalSuggestSection,
 } from '@/components/ui/AutoSuggest';
+import { useFormPlaces } from '@/hooks/use-search';
 import { useSuggest } from '@/hooks/use-suggestions';
 import { listEntryFor, type ListSeparators } from '@/lib/list-entry';
 
@@ -81,6 +82,11 @@ const ServerAutoSuggest = forwardRef<AutoSuggestRef, ServerAutoSuggestProps>(
       limit,
       region,
     });
+    // A location field also offers every place the place search knows (towns,
+    // tehsils, villages, post offices), under the Places list staff approve
+    const { places, isLoading: placesLoading } = useFormPlaces(
+      category === 'location' ? query : '',
+    );
 
     // The fitting ones first, then the rest without repeats
     const fitting = contextual ?? [];
@@ -97,6 +103,17 @@ const ServerAutoSuggest = forwardRef<AutoSuggestRef, ServerAutoSuggestProps>(
               label: contextualLabel,
               options: fitting.map((s) => ({ label: s, value: s })),
               isLoading: contextualLoading,
+            },
+          ]
+        : [];
+
+    const moreSections: AdditionalSuggestSection[] =
+      places.length > 0 || placesLoading
+        ? [
+            {
+              label: 'More places',
+              options: places.map((text) => ({ label: text, value: text })),
+              isLoading: placesLoading,
             },
           ]
         : [];
@@ -118,6 +135,7 @@ const ServerAutoSuggest = forwardRef<AutoSuggestRef, ServerAutoSuggestProps>(
         isLoading={isLoading}
         onInputChange={handleInputChange}
         focusSections={focusSections}
+        additionalSections={moreSections}
       />
     );
   },

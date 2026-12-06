@@ -1,7 +1,7 @@
 'use client';
 
 import { fresherLine } from '@/lib/career-stage';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -44,7 +44,8 @@ import { jobService } from '@/services/job.service';
 import { ROUTES } from '@/constants/routes';
 import { QUERY_KEYS, PAGINATION } from '@/constants/config';
 import { APPLICATION_STATUS_LABELS, APPLICATION_STATUS_COLORS } from '@/constants/enums';
-import { formatRelativeDate } from '@/lib/utils';
+import { cn, formatRelativeDate } from '@/lib/utils';
+import { usePopoverPlacement, widthStyle } from '@/hooks/use-popover-placement';
 import CandidateTrustChips from '@/components/verification/CandidateTrustChips';
 import type { JobApplication } from '@/types/job';
 import type { ApiError } from '@/types/api';
@@ -407,6 +408,13 @@ function ApplicationCard({
   isUpdating: boolean;
 }) {
   const [showActions, setShowActions] = useState(false);
+  // The More menu hangs from the button's right edge, or its left where only
+  // that keeps it on a phone's screen
+  const actionsRef = useRef<HTMLDivElement>(null);
+  const actionsMenu = usePopoverPlacement(actionsRef, showActions, 240, {
+    align: 'right',
+    width: 200,
+  });
   // "Why this match" (20 Nov 2026): the breakdown, read when opened
   const [showWhy, setShowWhy] = useState(false);
   const { data: why, isLoading: whyLoading } = useQuery({
@@ -542,7 +550,7 @@ function ApplicationCard({
 
                 {/* More actions dropdown */}
                 {actions.length > 1 && (
-                  <div className="relative">
+                  <div ref={actionsRef} className="relative">
                     <Button
                       variant="outline"
                       size="sm"
@@ -553,7 +561,14 @@ function ApplicationCard({
                       More
                     </Button>
                     {showActions && (
-                      <div className="absolute right-0 z-50 mt-1 min-w-[160px] rounded-lg border border-[var(--border)] bg-white py-1 shadow-lg">
+                      <div
+                        className={cn(
+                          'absolute z-50 min-w-[160px] rounded-lg border border-[var(--border)] bg-white py-1 shadow-lg',
+                          actionsMenu.align === 'right' ? 'right-0' : 'left-0',
+                          actionsMenu.side === 'top' ? 'bottom-full mb-1' : 'top-full mt-1',
+                        )}
+                        style={widthStyle(actionsMenu.width)}
+                      >
                         {actions.slice(actions[0].status !== 'REJECTED' ? 1 : 0).map((action) => (
                           <button
                             key={action.status}

@@ -33,6 +33,8 @@ function scopeNote(level: string): string | null {
       return 'every city in the region';
     case 'pincode':
     case 'area':
+    case 'village':
+    case 'subdistrict':
       return 'its district';
     default:
       return null;

@@ -15,6 +15,7 @@ import Tooltip from '@/components/ui/Tooltip';
 import { ROUTES } from '@/constants/routes';
 import { useOtpConfig } from '@/hooks/use-otp-config';
 import { useHandedOffEmail } from '@/lib/auth-email-handoff';
+import { loginHrefFrom } from '@/lib/login-path';
 import { errorCodeOf, formFailed, formSucceeded } from '@/lib/analytics/funnel';
 import { emailSchema } from '@/utils/validation';
 import type { ApiError } from '@/types/api';
@@ -25,6 +26,9 @@ type Status = 'pending' | 'verifying' | 'success' | 'error';
 export default function VerifyEmailPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  // Back to the sign-in they came from (`?role=`: the sign-in or sign-up form, or the
+  // email's button), not the chooser
+  const loginHref = loginHrefFrom(searchParams);
   const otpConfig = useOtpConfig();
   const token = searchParams.get('token');
   // The email's button says whose code it carries: a code alone doesn't
@@ -130,7 +134,7 @@ export default function VerifyEmailPage() {
   };
 
   const handleContinue = () => {
-    router.push(ROUTES.AUTH.LOGIN);
+    router.push(loginHref);
   };
 
   const slideVariants = {
@@ -331,7 +335,7 @@ export default function VerifyEmailPage() {
                       Resend Verification Code
                     </Button>
                   )}
-                  <Link href={ROUTES.AUTH.LOGIN}>
+                  <Link href={loginHref}>
                     <Button variant="outline" fullWidth tooltip="Go back to login">
                       Back to Login
                     </Button>

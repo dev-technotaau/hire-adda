@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  isValidElement,
   useState,
   useRef,
   useLayoutEffect,
@@ -49,6 +50,27 @@ const arrowStyles: Record<TooltipPosition, string> = {
 
 const GAP = 8;
 const PADDING = 8;
+
+/** Styled as wide as its content: `inline-flex` / `inline-block` at every width */
+const CONTENT_SIZED = /(?:^|\s)inline-(?:flex|block)(?=\s|$)/;
+/** A width of its own, at any breakpoint: `w-full`, `sm:w-48`, `flex-1`, `block`… (not w-fit/w-auto) */
+const OWN_WIDTH =
+  /(?:^|\s)(?:[\w-]+:)*(?:w-(?!fit(?:\s|$)|auto(?:\s|$))\S+|flex-1|grow|basis-\S+|block)(?=\s|$)/;
+
+/**
+ * Whether the trigger is meant to be as wide as its content (5 Dec 2026): a
+ * link or button styled `inline-flex` / `inline-block`, with no width of its
+ * own. The wrapper below is a block flex column: in a block or column parent
+ * it spans the row, and stretches its child with it. A "Back to Login" link
+ * took the whole width of its form, so the empty space beside it showed the
+ * tooltip and took the click. Such a trigger's wrapper is as wide as the
+ * trigger instead (a caller's own width class still wins).
+ */
+export function triggerSizesItself(children: ReactNode): boolean {
+  if (!isValidElement<{ className?: unknown }>(children)) return false;
+  const classes = children.props.className;
+  return typeof classes === 'string' && CONTENT_SIZED.test(classes) && !OWN_WIDTH.test(classes);
+}
 
 function fitsInViewport(trigger: DOMRect, tw: number, th: number, pos: TooltipPosition): boolean {
   const vw = window.innerWidth;
@@ -261,7 +283,11 @@ function Tooltip({
     );
   }
   return (
-    <div ref={setWrapperRef} className={cn('flex min-w-0 flex-col', className)} {...handlers}>
+    <div
+      ref={setWrapperRef}
+      className={cn('flex min-w-0 flex-col', triggerSizesItself(children) && 'w-fit', className)}
+      {...handlers}
+    >
       {children}
       {tip}
     </div>

@@ -110,7 +110,9 @@ data:
   # Credentials (TWILIO_ACCOUNT_SID/AUTH_TOKEN/PHONE_NUMBER/API_KEY_*,
   # TWILIO_MESSAGING_SERVICE_SID, TWILIO_VERIFY_SERVICE_SID, META_WHATSAPP_*)
   # are in the SealedSecret. Only non-sensitive transport tuning lives here.
-  ENABLE_TRANSACTIONAL_SMS: 'true'
+  # Phone codes go by Twilio Verify, with the app's own code by plain SMS as
+  # the backup (phone-code.service). Firebase's enableTwilioVerify turns
+  # Verify off without a deploy.
   # Public URL Twilio POSTs delivery receipts to (signature-verified handler).
   TWILIO_STATUS_CALLBACK_URL: 'https://api.hireadda.in/api/v1/webhooks/sms/status'
   # Seconds Twilio may keep retrying before dropping — matches OTP_EXPIRY_MINUTES

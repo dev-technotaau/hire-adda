@@ -10,9 +10,9 @@ const td = 'px-3 py-2 text-sm text-[var(--text)]';
 
 /** The precisions, most precise first, as people read them */
 const PRECISION: Array<[key: string, label: string]> = [
-  ['locality', 'Neighbourhood or pincode'],
+  ['locality', 'Neighbourhood, village or pincode'],
   ['city', 'City or town'],
-  ['district', 'District only'],
+  ['district', 'District or tehsil only'],
   ['state', 'State only'],
   ['country', 'India only ("Pan India")'],
   ['none', 'Not placed (remote, abroad or unknown)'],
@@ -23,8 +23,10 @@ const LEVELS: Record<string, string> = {
   state: 'States and territories',
   region: 'Regions',
   district: 'Districts',
+  subdistrict: 'Tehsils and talukas',
   city: 'Cities and towns',
   locality: 'Neighbourhoods',
+  village: 'Villages',
 };
 
 function PrecisionTable({ data }: { data: PlaceInsights }) {
@@ -166,9 +168,9 @@ export default function PlacesTab({ data }: { data: PlaceInsights }) {
 
       <Panel
         title="The place data"
-        note="States, districts, cities, neighbourhoods and regions the search knows, plus India Post's pincodes and post-office areas."
+        note="States, districts, tehsils, cities, towns, neighbourhoods, villages and regions the search knows, plus India Post's pincodes and post-office areas."
       >
-        <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-3 lg:grid-cols-6">
+        <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
           {Object.entries(LEVELS).map(([level, label]) => (
             <div key={level}>
               <dt className="text-xs text-[var(--text-muted)]">{label}</dt>

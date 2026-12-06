@@ -75,7 +75,10 @@ export default function CurrencySelect({
   const containerRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  const { side, room } = usePopoverPlacement(containerRef, open, 300);
+  // At least 16rem wide, from the side of the field with room for it on the screen
+  const { side, room, align, width } = usePopoverPlacement(containerRef, open, 300, {
+    width: 256,
+  });
 
   useEffect(() => {
     if (!open) return;
@@ -199,10 +202,15 @@ export default function CurrencySelect({
           <div
             className={cn(
               // A column, so the list gives way when there's little room
-              'absolute left-0 z-50 flex w-full min-w-[min(16rem,calc(100vw-2rem))] flex-col rounded-lg border border-[var(--border)] bg-[var(--bg)] shadow-lg',
+              'absolute z-50 flex w-full min-w-[min(16rem,calc(100vw-2rem))] flex-col rounded-lg border border-[var(--border)] bg-[var(--bg)] shadow-lg',
+              align === 'right' ? 'right-0' : 'left-0',
               side === 'top' ? 'bottom-full mb-1' : 'top-full mt-1',
             )}
-            style={roomStyle(room)}
+            // Its 16rem minimum gives way where the screen has less room
+            style={{
+              ...roomStyle(room),
+              ...(width !== undefined ? { minWidth: `min(16rem, ${width}px)` } : {}),
+            }}
           >
             <div className="border-b border-[var(--border)] p-2">
               <div className="flex items-center gap-2 rounded-md bg-[var(--bg-secondary)] px-2.5">

@@ -1,7 +1,7 @@
 'use client';
 
 import { fresherLine } from '@/lib/career-stage';
-import { useState, useCallback, useMemo, useEffect } from 'react';
+import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { ROUTES } from '@/constants/routes';
@@ -133,6 +133,7 @@ import {
 import Input from '@/components/ui/Input';
 import Select from '@/components/ui/Select';
 import { formatRelativeDate, cn } from '@/lib/utils';
+import { usePopoverPlacement, widthStyle } from '@/hooks/use-popover-placement';
 import HighlightText from '@/components/ui/HighlightText';
 import { SearchSnippet, firstSnippetField } from '@/components/ui/SearchHighlight';
 import { markedValues, valueMatches } from '@/lib/search-highlight';
@@ -2983,6 +2984,13 @@ function CandidateCard({
   onUnlocked?: (result: UnlockResult) => void;
 }) {
   const [contactOpen, setContactOpen] = useState(false);
+  // The Contact menu hangs from the button's right edge, or its left where
+  // only that keeps it on a phone's screen (the button can wrap to the left)
+  const contactRef = useRef<HTMLDivElement>(null);
+  const contactMenu = usePopoverPlacement(contactRef, contactOpen, 140, {
+    align: 'right',
+    width: 192,
+  });
   // Prefer the freshly-unlocked contacts — the cached search payload
   // still carries stripped fields for up to 60s after an unlock.
   const contactEmail = unlockedContact?.email || candidate.user?.email;
@@ -3344,7 +3352,7 @@ function CandidateCard({
                 </Tooltip>
               </>
             )}
-            <div className="relative">
+            <div ref={contactRef} className="relative">
               <Tooltip content="Contact candidate">
                 <button
                   type="button"
@@ -3361,7 +3369,14 @@ function CandidateCard({
                     onClick={() => setContactOpen(false)}
                     aria-hidden="true"
                   />
-                  <div className="absolute top-full right-0 z-50 mt-1 w-48 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-1 shadow-lg">
+                  <div
+                    className={cn(
+                      'absolute z-50 w-48 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-1 shadow-lg',
+                      contactMenu.align === 'right' ? 'right-0' : 'left-0',
+                      contactMenu.side === 'top' ? 'bottom-full mb-1' : 'top-full mt-1',
+                    )}
+                    style={widthStyle(contactMenu.width)}
+                  >
                     {contactEmail && (
                       <a
                         href={`mailto:${contactEmail}`}

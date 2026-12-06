@@ -3,6 +3,7 @@ import type { ApiError } from '@/types/api';
 import { useMaintenanceStore } from '@/store/maintenance.store';
 import { broadcastLogout } from '@/lib/auth-channel';
 import { forceLogout, setAuthNotice } from '@/lib/force-logout';
+import { loginPathFor } from '@/lib/login-path';
 
 /** Raw error body shape returned by the backend — supports both legacy and new formats */
 interface RawErrorBody {
@@ -210,7 +211,6 @@ export function transformError(error: AxiosError<ApiError>): ApiError {
 }
 
 const protectedPrefixes = ['/candidate', '/employer', '/admin', '/super-admin', '/notifications'];
-const adminPrefixes = ['/admin', '/super-admin'];
 
 let redirectPending = false;
 
@@ -228,12 +228,13 @@ function redirectToLogin() {
   // Whole path segments: `/employer` is the dashboard, `/employers/*` is public.
   const under = (p: string) => path === p || path.startsWith(`${p}/`);
   const isProtected = protectedPrefixes.some(under);
-  const isAdminRoute = adminPrefixes.some(under);
 
   if (isProtected && !path.startsWith('/auth/') && !path.startsWith('/portal/')) {
     redirectPending = true;
     setAuthNotice('expired');
-    const loginUrl = isAdminRoute ? '/portal/login' : '/auth/login';
+    // The sign-in for the page they were on: a candidate's or an employer's own, the
+    // staff portal, else the chooser (5 Dec 2026; it was the chooser for all but staff)
+    const loginUrl = loginPathFor(path);
     window.location.href = `${loginUrl}?redirect=${encodeURIComponent(path)}`;
   }
 }

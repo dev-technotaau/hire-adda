@@ -3,6 +3,7 @@ import { prisma } from '../config/prisma';
 import { ELASTIC_INDICES } from '../constants';
 import { pincodeDataVersion, placeModel, placeModelVersion } from './places/model';
 import { resolvePlaceText } from './places/resolve';
+import { villageCount } from './places/villages';
 import type { SearchInsightsScope } from './search-events.service';
 import { searchService } from './search.service';
 
@@ -158,6 +159,8 @@ export async function placeInsights(scope: SearchInsightsScope): Promise<PlaceIn
   for (const place of placeModel().byId.values()) {
     byLevel[place.level] = (byLevel[place.level] ?? 0) + 1;
   }
+  // Villages are kept apart from the model (services/places/villages.ts)
+  byLevel.village = villageCount();
   return {
     indexed: { jobs: jobsIndexed, candidates: candidatesIndexed, companies: companiesIndexed },
     precision: {

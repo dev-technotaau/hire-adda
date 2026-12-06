@@ -26,7 +26,7 @@ import {
 import { markWords, matchRank } from '@/lib/search-highlight';
 import Tag from '@/components/ui/Tag';
 import Spinner from '@/components/ui/Spinner';
-import { roomStyle, usePopoverPlacement } from '@/hooks/use-popover-placement';
+import { roomStyle, usePopoverPlacement, widthStyle } from '@/hooks/use-popover-placement';
 
 /* ---------- types ---------- */
 
@@ -200,7 +200,9 @@ const AutoSuggest = forwardRef<AutoSuggestRef, AutoSuggestProps>(
     const skipNextFocusOpenRef = useRef(false);
     // Up when there's no room below (max-h-60 = ~240px + padding), in the
     // window or the pane the field is in
-    const dropdown = usePopoverPlacement(fieldBoxRef, isOpen, 260);
+    // At most 22rem wide: from the field's left edge, or its right where only
+    // that fits on the screen, or as wide as the screen allows (a phone)
+    const dropdown = usePopoverPlacement(fieldBoxRef, isOpen, 260, { width: 352 });
 
     /* ---- derived ---- */
     // Memoized: the ternary built a fresh array every render, so every
@@ -684,16 +686,22 @@ const AutoSuggest = forwardRef<AutoSuggestRef, AutoSuggestProps>(
               data-lenis-prevent
               aria-multiselectable={multiple}
               className={cn(
-                // Anchored left, at least as wide as the trigger, but free to grow
-                // to fit option labels (narrow sidebar fields would otherwise
-                // clamp the list to an unreadable sliver). CSS min-width beats
-                // max-width, so wide triggers keep their full-width dropdown.
-                'scroll-inset absolute left-0 z-50 max-h-60 w-max max-w-[22rem] min-w-full overflow-y-auto overscroll-contain',
+                // At least as wide as the trigger, but free to grow to fit
+                // option labels (narrow sidebar fields would otherwise clamp the
+                // list to an unreadable sliver), never past the screen's edge:
+                // it hangs from the side with room, as wide as the room there
+                // (a phone's long places). CSS min-width beats max-width, so
+                // wide triggers keep their full-width dropdown.
+                'scroll-inset absolute z-50 max-h-60 w-max max-w-[22rem] min-w-full overflow-y-auto overscroll-contain',
+                dropdown.align === 'right' ? 'right-0' : 'left-0',
                 'rounded-lg border border-[var(--border)] bg-white shadow-lg',
                 'animate-in fade-in-0 slide-in-from-top-1 duration-150',
                 dropdown.side === 'top' ? 'bottom-full mb-1' : 'top-full mt-1',
               )}
-              style={roomStyle(dropdown.room, '15rem')}
+              style={{
+                ...roomStyle(dropdown.room, '15rem'),
+                ...widthStyle(dropdown.width, '22rem'),
+              }}
             >
               {/* ---- Focus sections (empty input + focused) ---- */}
               {showFocusState && (

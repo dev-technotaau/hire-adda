@@ -9,6 +9,7 @@ import { ROUTES, ROLE_DASHBOARDS } from '@/constants/routes';
 import { broadcastLogout, broadcastLogin } from '@/lib/auth-channel';
 import { signOutFirebase } from '@/lib/firebase';
 import { forceLogout } from '@/lib/force-logout';
+import { loginPathForRole } from '@/lib/login-path';
 import { forgetOutbox } from '@/lib/offline-queue';
 import { forgetDrafts } from '@/lib/wa-drafts';
 import { pushService } from '@/services/push.service';
@@ -167,7 +168,8 @@ export function useAuth() {
     resetSessionCheck();
     storeLogout();
     broadcastLogout();
-    router.push(isAdmin ? ROUTES.PORTAL.LOGIN : '/auth/login');
+    // The sign-in of the role that signed out (5 Dec 2026; it was the chooser)
+    router.push(isAdmin ? ROUTES.PORTAL.LOGIN : loginPathForRole(user?.role));
   }, [storeLogout, router, user, queryClient]);
 
   const redirectToDashboard = useCallback(() => {

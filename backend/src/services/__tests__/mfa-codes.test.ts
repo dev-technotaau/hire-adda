@@ -11,7 +11,11 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const prisma = {
   user: {
     findUnique: jest.fn(async ({ where }: { where: Row }) =>
-      where.id === user.id || where.email === user.email ? { ...user } : null
+      where.id === user.id ||
+      where.email === user.email ||
+      (where.mobileNumber !== undefined && where.mobileNumber === user.mobileNumber)
+        ? { ...user }
+        : null
     ),
     update: jest.fn(async ({ data }: { data: Row }) => ({ ...Object.assign(user, data) })),
     updateMany: jest.fn(async ({ where, data }: { where: Row; data: Row }) => {
@@ -252,5 +256,36 @@ describe('recovery by email', () => {
     await expect(verifyMfaRecovery('asha@example.com', '123456')).rejects.toMatchObject({
       code: 'INVALID_RECOVERY_CODE',
     });
+  });
+});
+
+describe('recovery after signing in by mobile number (5 Dec 2026)', () => {
+  const NUMBER = '+919800000001';
+  beforeEach(() => Object.assign(user, { mobileNumber: NUMBER, isMobileVerified: true }));
+
+  it('sends the code to the account’s email, and signs in with the number and the code', async () => {
+    await requestMfaRecovery({ mobileNumber: NUMBER });
+    await settle();
+    const code = /\b\d{6}\b/.exec(emails[0].text)?.[0] as string;
+    await expect(verifyMfaRecovery({ mobileNumber: NUMBER }, code)).resolves.toMatchObject({
+      accessToken: 'access-token',
+    });
+    expect(user).toMatchObject({ mfaEnabled: false, mfaRecoveryToken: null });
+  });
+
+  it('is no account for a number not verified, or a staff member’s, and counts no try', async () => {
+    user.isMobileVerified = false;
+    await requestMfaRecovery({ mobileNumber: NUMBER });
+    await expect(verifyMfaRecovery({ mobileNumber: NUMBER }, '123456')).rejects.toMatchObject({
+      code: 'INVALID_RECOVERY_CODE',
+    });
+    Object.assign(user, { isMobileVerified: true, role: 'SUPER_ADMIN' });
+    await requestMfaRecovery({ mobileNumber: NUMBER });
+    await expect(verifyMfaRecovery({ mobileNumber: NUMBER }, '123456')).rejects.toMatchObject({
+      code: 'INVALID_RECOVERY_CODE',
+    });
+    await settle();
+    expect(emails).toHaveLength(0);
+    expect(user).toMatchObject({ loginAttempts: 0, mfaRecoveryToken: null });
   });
 });

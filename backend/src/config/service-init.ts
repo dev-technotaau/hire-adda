@@ -295,13 +295,35 @@ export const initializeServices = async (): Promise<void> => {
   // NOTIFICATIONS
   // ═══════════════════════════════════════════════════════════════
 
-  // Twilio SMS
-  if (env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN && env.TWILIO_PHONE_NUMBER) {
+  // Twilio: signed in with an API key, else the Auth Token (sms.service, twilio-verify.service)
+  const twilioSignedIn =
+    !!env.TWILIO_ACCOUNT_SID &&
+    (!!(env.TWILIO_API_KEY_SID && env.TWILIO_API_KEY_SECRET) || !!env.TWILIO_AUTH_TOKEN);
+
+  // Twilio SMS: plain texts (the backup for phone codes), from the Messaging Service, else a number
+  if (twilioSignedIn && (env.TWILIO_MESSAGING_SERVICE_SID || env.TWILIO_PHONE_NUMBER)) {
     registerService('Twilio SMS', 'connected');
-  } else if (env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN) {
-    registerService('Twilio SMS', 'not_configured', 'TWILIO_PHONE_NUMBER missing');
+  } else if (twilioSignedIn) {
+    registerService(
+      'Twilio SMS',
+      'not_configured',
+      'No sender: TWILIO_MESSAGING_SERVICE_SID missing'
+    );
   } else {
     registerService('Twilio SMS', 'not_configured');
+  }
+
+  // Twilio Verify: sends and checks phone codes (phone-code.service)
+  if (twilioSignedIn && env.TWILIO_VERIFY_SERVICE_SID) {
+    registerService('Twilio Verify', 'connected');
+  } else if (twilioSignedIn) {
+    registerService(
+      'Twilio Verify',
+      'not_configured',
+      'TWILIO_VERIFY_SERVICE_SID missing: codes go by plain SMS'
+    );
+  } else {
+    registerService('Twilio Verify', 'not_configured');
   }
 
   // WhatsApp (Meta)

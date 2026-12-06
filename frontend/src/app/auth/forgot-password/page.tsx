@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useForm } from 'react-hook-form';
+import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Mail, ArrowLeft, Lock, Eye, EyeOff, CheckCircle } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -11,7 +11,9 @@ import AuthLayout from '@/components/layout/AuthLayout';
 import JsonLd from '@/components/seo/JsonLd';
 import { breadcrumbSchema, graph, webPageSchema } from '@/lib/json-ld';
 import Button from '@/components/ui/Button';
+import Divider from '@/components/ui/Divider';
 import Input from '@/components/ui/Input';
+import PhoneInput from '@/components/ui/PhoneInput';
 import OtpInput from '@/components/auth/OtpInput';
 import PasswordStrength from '@/components/auth/PasswordStrength';
 import Turnstile from '@/components/auth/Turnstile';
@@ -19,13 +21,15 @@ import { showToast } from '@/components/ui/Toast';
 import { authService } from '@/services/auth.service';
 import { forgotPasswordSchema, type ForgotPasswordFormData } from '@/validators/auth';
 import Tooltip from '@/components/ui/Tooltip';
-import { ROUTES } from '@/constants/routes';
 import { useOtpConfig } from '@/hooks/use-otp-config';
-import { readHandedOffEmail } from '@/lib/auth-email-handoff';
+import { readHandedOffEmail, readHandedOffPhone } from '@/lib/auth-email-handoff';
+import { loginHrefFrom } from '@/lib/login-path';
 import { errorCodeOf, formFailed, formSucceeded } from '@/lib/analytics/funnel';
 import type { ApiError } from '@/types/api';
+import type { ForgotPasswordRequest } from '@/types/auth';
 import { PRIVATE } from '@/lib/analytics/privacy';
 
+// 'email': the first step, which names the account by email or mobile number
 type Step = 'email' | 'otp' | 'success';
 
 const forgotPasswordJsonLd = graph(
@@ -33,7 +37,7 @@ const forgotPasswordJsonLd = graph(
     url: '/auth/forgot-password',
     name: 'Forgot Password — Hire Adda',
     description:
-      'Reset your Hire Adda account password. Enter your email to receive a secure reset link.',
+      'Reset your Hire Adda account password. Enter your email or mobile number to receive a reset code.',
   }),
   breadcrumbSchema([
     { name: 'Home', url: '/' },
@@ -45,10 +49,13 @@ const forgotPasswordJsonLd = graph(
 export default function ForgotPasswordPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  // Back to the sign-in they came from (`?role=`, kept with its `?redirect=`), not the chooser
+  const loginHref = loginHrefFrom(searchParams);
   const otpConfig = useOtpConfig();
   const [step, setStep] = useState<Step>('email');
   const [isLoading, setIsLoading] = useState(false);
-  const [submittedEmail, setSubmittedEmail] = useState('');
+  // Where the code went: the email, or the mobile number (5 Dec 2026)
+  const [submittedTo, setSubmittedTo] = useState<ForgotPasswordRequest | null>(null);
   const [turnstileToken, setTurnstileToken] = useState('');
 
   // OTP step state
@@ -64,11 +71,32 @@ export default function ForgotPasswordPage() {
     register,
     handleSubmit,
     formState: { errors },
+    getValues,
+    setValue,
+    clearErrors,
+    control,
   } = useForm<ForgotPasswordFormData>({
     resolver: zodResolver(forgotPasswordSchema),
-    // From older links' ?email=, else what the sign-in form handed over
-    defaultValues: { email: searchParams.get('email') || readHandedOffEmail() },
+    // From older links' ?email=; what the sign-in form handed over is read below
+    defaultValues: { email: searchParams.get('email') ?? '', mobileNumber: '' },
   });
+
+  // The email, or the mobile number: filling one blocks the other. As
+  // subscriptions, never `watch()` while drawing (React Compiler)
+  const [emailValue, mobileValue] = useWatch({ control, name: ['email', 'mobileNumber'] });
+  const typedEmail = emailValue?.trim() ?? '';
+  const byMobile = !typedEmail && Boolean(mobileValue);
+
+  // What the sign-in form handed over (its email, or its mobile number), read
+  // once this page is in the browser: sessionStorage isn't on the server, and
+  // what's filled decides which field is blocked
+  useEffect(() => {
+    if (getValues('email')) return;
+    const email = readHandedOffEmail();
+    const phone = readHandedOffPhone();
+    if (email) setValue('email', email);
+    else if (phone) setValue('mobileNumber', phone);
+  }, [getValues, setValue]);
 
   // Resend countdown
   useEffect(() => {
@@ -80,10 +108,14 @@ export default function ForgotPasswordPage() {
   }, [resendTimer]);
 
   const onSubmitEmail = async (data: ForgotPasswordFormData) => {
+    // One of the two, never both (the schema makes sure)
+    const named: ForgotPasswordRequest = data.email
+      ? { email: data.email }
+      : { mobileNumber: data.mobileNumber ?? '' };
     setIsLoading(true);
     try {
-      await authService.forgotPassword({ email: data.email }, turnstileToken || undefined);
-      setSubmittedEmail(data.email);
+      await authService.forgotPassword(named, turnstileToken || undefined);
+      setSubmittedTo(named);
       setResendTimer(otpConfig.RESEND_COOLDOWN);
       setStep('otp');
     } catch (err) {
@@ -96,9 +128,10 @@ export default function ForgotPasswordPage() {
   };
 
   const handleResend = async () => {
+    if (!submittedTo) return;
     setIsResending(true);
     try {
-      await authService.forgotPassword({ email: submittedEmail });
+      await authService.forgotPassword(submittedTo);
       showToast.success('New verification code sent!');
       setResendTimer(otpConfig.RESEND_COOLDOWN);
       setOtp('');
@@ -127,12 +160,13 @@ export default function ForgotPasswordPage() {
       return;
     }
 
+    if (!submittedTo) return;
     setIsLoading(true);
     try {
       await authService.resetPassword({
         token: otp,
-        // Whose code it is: a code alone doesn't say
-        email: submittedEmail,
+        // Whose code it is (the email, or the mobile number): a code alone doesn't say
+        ...submittedTo,
         password: newPassword,
         confirmPassword,
       });
@@ -171,7 +205,7 @@ export default function ForgotPasswordPage() {
             >
               <Tooltip content="Go back to login">
                 <Link
-                  href={ROUTES.AUTH.LOGIN}
+                  href={loginHref}
                   className="mb-6 inline-flex items-center gap-1 text-sm text-[var(--text-muted)] hover:text-[var(--text)]"
                 >
                   <ArrowLeft className="h-4 w-4" /> Back to Login
@@ -193,15 +227,38 @@ export default function ForgotPasswordPage() {
                 className="space-y-4"
                 data-track-form="forgot_password"
               >
+                {/* The email, or the mobile number: filling one blocks the other */}
                 <Input
                   label="Email Address"
                   type="email"
                   placeholder="Enter your registered email"
                   leftIcon={<Mail className="h-4 w-4" />}
                   error={errors.email?.message}
-                  required
+                  disabled={byMobile}
+                  helperText={
+                    byMobile ? 'Clear the mobile number to get the code by email' : undefined
+                  }
                   autoFocus
-                  {...register('email')}
+                  {...register('email', {
+                    onChange: () => clearErrors(['email', 'mobileNumber']),
+                  })}
+                />
+                <Divider label="OR" className="my-4" />
+                <PhoneInput
+                  label="Mobile Number"
+                  placeholder="9876xxxxxx"
+                  error={errors.mobileNumber?.message}
+                  helperText={
+                    typedEmail
+                      ? 'Clear the email to get the code by text'
+                      : 'A verified mobile number: the code comes by text'
+                  }
+                  disabled={Boolean(typedEmail)}
+                  value={mobileValue ?? ''}
+                  onValueChange={(value) => {
+                    setValue('mobileNumber', value);
+                    clearErrors(['email', 'mobileNumber']);
+                  }}
                 />
 
                 <Turnstile onSuccess={setTurnstileToken} onExpire={() => setTurnstileToken('')} />
@@ -210,7 +267,11 @@ export default function ForgotPasswordPage() {
                   type="submit"
                   fullWidth
                   isLoading={isLoading}
-                  tooltip="Send password reset code to your email"
+                  tooltip={
+                    byMobile
+                      ? 'Text a password reset code to your mobile number'
+                      : 'Send password reset code to your email'
+                  }
                 >
                   Send Reset Code
                 </Button>
@@ -228,7 +289,7 @@ export default function ForgotPasswordPage() {
               exit="exit"
               transition={{ duration: 0.2 }}
             >
-              <Tooltip content="Go back to email step">
+              <Tooltip content="Go back to the first step">
                 <button
                   type="button"
                   onClick={() => {
@@ -247,11 +308,23 @@ export default function ForgotPasswordPage() {
                 </div>
                 <h1 className="text-2xl font-bold text-[var(--text)]">Reset Password</h1>
                 <p className="mt-2 text-sm text-[var(--text-muted)]">
-                  Enter the 6-digit code sent to{' '}
+                  {submittedTo && 'mobileNumber' in submittedTo
+                    ? 'Enter the 6-digit code texted to '
+                    : 'Enter the 6-digit code sent to '}
                   <span className="font-medium text-[var(--text)]" {...PRIVATE}>
-                    {submittedEmail}
+                    {submittedTo &&
+                      ('mobileNumber' in submittedTo
+                        ? submittedTo.mobileNumber
+                        : submittedTo.email)}
                   </span>
                 </p>
+                {submittedTo && 'mobileNumber' in submittedTo && (
+                  // The same page whether or not the number names an account: say when none comes
+                  <p className="mt-2 text-xs text-[var(--text-muted)]">
+                    A code is texted only to a verified mobile number. If yours isn&apos;t verified,
+                    go back and use your email.
+                  </p>
+                )}
               </div>
 
               <form
@@ -271,7 +344,14 @@ export default function ForgotPasswordPage() {
                     {resendTimer > 0 ? (
                       <span className="text-[var(--text-secondary)]">Resend in {resendTimer}s</span>
                     ) : (
-                      <Tooltip content="Resend verification code to your email" inline>
+                      <Tooltip
+                        content={
+                          submittedTo && 'mobileNumber' in submittedTo
+                            ? 'Text the code to your mobile number again'
+                            : 'Resend verification code to your email'
+                        }
+                        inline
+                      >
                         <button
                           type="button"
                           onClick={handleResend}
@@ -376,7 +456,7 @@ export default function ForgotPasswordPage() {
                 <Button
                   fullWidth
                   className="mt-6"
-                  onClick={() => router.push(ROUTES.AUTH.LOGIN)}
+                  onClick={() => router.push(loginHref)}
                   tooltip="Go back to login"
                 >
                   Go to Login

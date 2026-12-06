@@ -34,6 +34,13 @@ const startServer = async () => {
     logger.info(`🚀 Server is running on http://localhost:${PORT}`);
     logger.info(`📚 API Docs available at http://localhost:${PORT}/api-docs`);
   });
+  // Idle connections stay open longer than ingress-nginx keeps reusing them
+  // (its upstream keepalive is 60 s): with Node's default 5 s the server can
+  // close a connection nginx is sending a request down, a "connection reset"
+  // that nginx retries for a GET but answers 502 for a POST (the frontend's
+  // /api/track, 6 Dec 2026). The headers timeout stays above it.
+  server.keepAliveTimeout = 65_000;
+  server.headersTimeout = 66_000;
 
   // Initialize Socket.io
   const { initSocket } = await import('./socket');

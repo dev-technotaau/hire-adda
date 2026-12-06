@@ -14,7 +14,7 @@ const MR_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'forgot-password': {
     question: 'मी माझा पासवर्ड कसा रीसेट करू?',
     answer:
-      'जर आपण आपला पासवर्ड विसरला असाल, लॉगिन पेजवर "Forgot Password" क्लिक करा. आपल्या खात्याशी संबंधित ईमेल पत्ता प्रविष्ट करा, आणि आम्ही आपल्याला पासवर्ड रीसेट दुवा पाठवू (1 तासासाठी वैध). नवीन पासवर्ड सेट करण्यासाठी त्यावर क्लिक करा. ईमेल मिळाला नाही तर स्पॅम फोल्डर तपासा किंवा सहाय्यासाठी आमच्या समर्थन टीमशी संपर्क साधा.',
+      'जर आपण आपला पासवर्ड विसरला असाल, लॉगिन पेजवर "Forgot Password" क्लिक करा. आपल्या खात्याशी संबंधित ईमेल पत्ता किंवा आपला verified मोबाइल नंबर प्रविष्ट करा, आणि आम्ही आपल्याला 6 अंकी रीसेट कोड पाठवू: ईमेलवर, किंवा आपल्या मोबाइलवर SMS द्वारे. तो कोड आपल्या नवीन पासवर्डसह प्रविष्ट करा. ईमेलने पाठवलेला कोड 1 तासासाठी आणि SMS ने पाठवलेला कोड 10 मिनिटांसाठी वैध असतो. कोड मिळाला नाही तर स्पॅम फोल्डर तपासा किंवा सहाय्यासाठी आमच्या समर्थन टीमशी संपर्क साधा.',
   },
   'delete-account': {
     question: 'मी माझे खाते कसे हटवू?',
@@ -115,6 +115,11 @@ const MR_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
     question: 'माझे account suspend केले गेले — मी appeal कसे करू?',
     answer:
       'Suspensions सहसा repeated content violations, फसवणूकीच्या activity किंवा chargebacks साठी होतात. Login page कारण आणि "Submit an appeal" link दर्शवेल. Appeals 3-5 business days च्या आत वेगळ्या moderator द्वारे review केली जातात. आपले account चुकीने suspend झाले असल्यास, आपण reinstate केले जाल आणि consumed quota restored केला जाईल. गंभीर violations (fake jobs, scam operations) appeal साठी eligible नाहीत.',
+  },
+  'sign-in-mobile': {
+    question: 'मोबाइल नंबरने साइन इन करता येते का?',
+    answer:
+      'हो. साइन-इन पेजवर ईमेलऐवजी आपला मोबाइल नंबर प्रविष्ट करा, मग आपला पासवर्ड. त्यासाठी नंबर आधी verified असणे आवश्यक आहे: Settings मध्ये आम्ही SMS ने पाठवलेल्या कोडने तो verify करा. आपले Two-Factor Authentication (2FA) चालू असल्यास, ते पूर्वीप्रमाणेच काम करते. विसरलेला पासवर्डही आपण आपल्या verified मोबाइल नंबरने रीसेट करू शकता.',
   },
   'candidate-apply-job': {
     question: 'प्लॅटफॉर्मवर नोकर्‍यांसाठी अर्ज कसा करावा?',

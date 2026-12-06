@@ -10,6 +10,7 @@ import {
 } from '@/app/api/auth/_lib/config';
 import { attemptServerRefresh } from '@/app/api/auth/_lib/refresh';
 import { APPLY_LEAD_COOKIE } from '@/lib/apply-lead';
+import { ROUTES } from '@/constants/routes';
 
 /**
  * /go/job/{id}: "Apply" on an external job (external-jobs-free-routes-scope.md §3.9)
@@ -123,7 +124,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       response = new NextResponse(null, { status: 204 });
       break;
     case 'login': {
-      const login = new URL('/auth/login', request.url);
+      // Applying is a candidate's: their own sign-in, not the chooser (5 Dec 2026)
+      const login = new URL(ROUTES.AUTH.LOGIN_CANDIDATE, request.url);
       login.searchParams.set('redirect', `/go/job/${id}?surface=${surface}`);
       response = NextResponse.redirect(login, 302);
       break;

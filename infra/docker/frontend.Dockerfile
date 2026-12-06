@@ -135,6 +135,12 @@ USER nextjs
 EXPOSE 3000
 ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
+# Idle connections stay open longer than ingress-nginx keeps reusing them
+# (its upstream keepalive is 60 s). With Node's default 5 s the server closed
+# connections nginx was about to send a request down: "connection reset by
+# peer", retried for GETs but a 502 for every POST (/api/track, 6 Dec 2026).
+# The standalone server.js reads it.
+ENV KEEP_ALIVE_TIMEOUT=65000
 
 HEALTHCHECK --interval=30s --timeout=10s --retries=3 --start-period=30s \
   CMD wget --no-verbose --tries=1 --spider http://localhost:3000/ || exit 1

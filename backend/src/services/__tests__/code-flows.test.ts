@@ -233,6 +233,8 @@ describe('a new account’s email', () => {
     await auth.resendEmailVerification('ravi@example.com');
     const link = buttonOf(lastEmail().html).searchParams;
     expect(link.get('account')).toBe(OTHER_ID);
+    // And whose sign-in it is, for the page's way back to sign in (5 Dec 2026)
+    expect(link.get('role')).toBe('candidate');
     const viaButton = await auth.verifyEmail({
       token: link.get('token') as string,
       account: link.get('account') as string,

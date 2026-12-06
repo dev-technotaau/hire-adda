@@ -57,10 +57,43 @@ import { publishEvent } from '../kafka/producer';
 import { sendWelcomeEmail, sendWelcomeWhatsapp } from './welcome.service';
 import { KafkaTopics } from '../kafka/topics';
 import { trackServerEvent } from '../tracking/ingest';
-import { minutesText } from '../utils/minutes-text';
 import { checkOtpAttempts, recentResends, resetOtpAttempts } from '../utils/otp-rate-limit';
+import { sendPhoneCode, smsCodeText } from './phone-code.service';
+import {
+  EMAIL_SIGN_IN_REFUSED,
+  mayNameAccount,
+  namesByMobile,
+  signInLookup,
+  signInRefused,
+  signInRoleParam,
+  type SignInIdentifier,
+} from './sign-in-account';
 
 const SALT_ROUNDS = 12;
+
+/**
+ * A hash nobody's password matches, for a sign-in that names no account: it's
+ * compared as a real one would be, so how long the answer takes doesn't say
+ * whether the email or number has an account (5 Dec 2026). Made once.
+ */
+let noAccountHash: Promise<string> | null = null;
+const comparedForNoAccount = (password: string): Promise<boolean> => {
+  noAccountHash ??= bcrypt.hash(`no-account:${Date.now()}:${Math.random()}`, SALT_ROUNDS);
+  return noAccountHash.then((hash) => bcrypt.compare(password, hash));
+};
+
+/**
+ * The account a sign-in names, by its email or by a verified mobile number
+ * (services/sign-in-account.ts): null when it names none that may be used.
+ */
+async function accountNamedBy<T extends { isMobileVerified: boolean; role: Role }>(
+  id: SignInIdentifier,
+  find: (where: Prisma.UserWhereUniqueInput) => Promise<T | null>
+): Promise<T | null> {
+  const where = signInLookup(id);
+  const user = where ? await find(where) : null;
+  return user && mayNameAccount(id, user) ? user : null;
+}
 
 /**
  * The same answer for any code refused before sign-in (wrong, expired, used
@@ -116,7 +149,9 @@ async function checkPassword(
     password: string | null;
     loginAttempts: number;
   },
-  password: string
+  password: string,
+  /** What a wrong password says: the same as for no account, by email or by number */
+  refused: string = EMAIL_SIGN_IN_REFUSED
 ): Promise<void> {
   // Check if account is active
   if (!user.isActive) {
@@ -136,7 +171,9 @@ async function checkPassword(
 
   // Verify password
   if (!user.password) {
-    throw new AppError('Invalid email or password', 401);
+    // No password (signed up with Google): as long as a wrong one takes
+    await comparedForNoAccount(password);
+    throw new AppError(refused, 401);
   }
   const isPasswordValid = await bcrypt.compare(password, user.password);
   if (!isPasswordValid) {
@@ -168,17 +205,27 @@ async function checkPassword(
       data: { loginAttempts: newAttempts },
     });
 
-    throw new AppError('Invalid email or password', 401);
+    throw new AppError(refused, 401);
   }
 }
 
-/** The password step alone, for a request that needs it before anything happens. */
-export async function assertPassword(rawEmail: string, password: string): Promise<void> {
-  const user = await prisma.user.findUnique({ where: { email: rawEmail.toLowerCase() } });
+/**
+ * The password step alone, for a request that needs it before anything happens
+ * (two-factor recovery). The account is named by its email, or by a verified
+ * mobile number (services/sign-in-account.ts).
+ */
+export async function assertPassword(
+  who: SignInIdentifier | string,
+  password: string
+): Promise<void> {
+  const id = typeof who === 'string' ? { email: who } : who;
+  const refused = signInRefused(id);
+  const user = await accountNamedBy(id, (where) => prisma.user.findUnique({ where }));
   if (!user) {
-    throw new AppError('Invalid email or password', 401);
+    await comparedForNoAccount(password);
+    throw new AppError(refused, 401);
   }
-  await checkPassword(user, password);
+  await checkPassword(user, password, refused);
 }
 
 function enforceResendLimits(lastSentAt: Date | null, resendCount: number): void {
@@ -342,7 +389,11 @@ export const register = async (
 
   // Send verification email with OTP
   try {
-    const emailContent = verifyEmailTemplate(verification.code, user.id);
+    const emailContent = verifyEmailTemplate(
+      verification.code,
+      user.id,
+      signInRoleParam(user.role)
+    );
     await emailQueue.add('send-email', {
       to: email,
       subject: emailContent.subject,
@@ -436,28 +487,39 @@ export const login = async (
   trustedDeviceToken?: string;
 }> => {
   const { password, mfaCode } = data;
-  const email = data.email?.toLowerCase();
+  // By email, or by a verified mobile number (candidates and employers; 5 Dec 2026)
+  const byMobile = namesByMobile(data);
+  // One answer for every refusal: no account, a number that can't be used, a wrong password
+  const refused = signInRefused(data);
 
   // Find user (include company profile basics for immediate header display)
-  const user = await prisma.user.findUnique({
-    where: { email },
-    include: {
-      companyProfile: { select: { logo: true, coverImage: true, companyName: true } },
-    },
-  });
+  const user = await accountNamedBy(data, (where) =>
+    prisma.user.findUnique({
+      where,
+      include: {
+        companyProfile: { select: { logo: true, coverImage: true, companyName: true } },
+      },
+    })
+  );
   if (!user) {
-    throw new AppError('Invalid email or password', 401);
+    await comparedForNoAccount(password);
+    throw new AppError(refused, 401);
   }
 
-  await checkPassword(user, password);
+  await checkPassword(user, password, refused);
 
-  // Check email verification (after password to prevent enumeration)
+  // Check email verification (after password to prevent enumeration). The
+  // account still needs its email confirmed when it signs in by number
   if (!user.isEmailVerified) {
-    throw new AppError(
+    const unverified = new AppError(
       'Please verify your email before logging in. Check your inbox for the verification code.',
       403,
       'EMAIL_NOT_VERIFIED'
     );
+    // Signed in by number, the page that confirms the email needs to know which
+    // one it is. The password was right, so it's theirs to see
+    if (byMobile) Object.assign(unverified, { details: { email: user.email } });
+    throw unverified;
   }
 
   // Check MFA
@@ -515,7 +577,7 @@ export const login = async (
     },
   });
 
-  logger.info(`User logged in: ${email}`);
+  logger.info(`User logged in: ${user.email}${byMobile ? ' (by mobile number)' : ''}`);
 
   // Impossible travel detection (non-blocking)
   if (ipAddress && user.lastLoginIp) {
@@ -553,7 +615,7 @@ export const login = async (
   // Conversion: login (first-party and GA4; src/tracking)
   void trackServerEvent(
     user.id,
-    { name: 'login', params: { method: 'email' } },
+    { name: 'login', params: { method: byMobile ? 'mobile' : 'email' } },
     { role: user.role }
   );
 
@@ -1012,13 +1074,13 @@ export const verifyEmail = async (
 // Forgot Password
 // ===============================
 /**
- * The account with this email, else this mobile number. Asking for a reset
- * code and using it both find the account here, so they always agree.
+ * The account with this email, or this mobile number: only a verified number
+ * on a candidate's or an employer's account names one, as for signing in
+ * (services/sign-in-account.ts, 5 Dec 2026). Asking for a reset code and using
+ * it both find the account here, so they always agree.
  */
 async function accountFor(email?: string, mobileNumber?: string): Promise<User | null> {
-  const byEmail = email ? await prisma.user.findUnique({ where: { email } }) : null;
-  if (byEmail || !mobileNumber) return byEmail;
-  return prisma.user.findUnique({ where: { mobileNumber } });
+  return accountNamedBy({ email, mobileNumber }, (where) => prisma.user.findUnique({ where }));
 }
 
 export const forgotPassword = async (data: ForgotPasswordInput): Promise<void> => {
@@ -1035,37 +1097,38 @@ export const forgotPassword = async (data: ForgotPasswordInput): Promise<void> =
   // Rate-limit OTP sends per user
   await checkOtpAttempts(user.id);
 
-  const { code: otp, hash } = await issueCode('reset-password', user.id);
   const minutes = getPasswordResetExpiryHours() * 60;
-  const resetExpires = new Date(Date.now() + minutes * 60 * 1000);
-
-  await prisma.user.update({
-    where: { id: user.id },
-    data: {
-      passwordResetToken: hash,
-      passwordResetExpires: resetExpires,
-    },
-  });
+  const saveReset = (stored: string, expiresAt: Date) =>
+    prisma.user.update({
+      where: { id: user.id },
+      data: { passwordResetToken: stored, passwordResetExpires: expiresAt },
+    });
 
   // Only to a confirmed number: an unconfirmed one may be someone else's, and
   // this code is all it takes to set a new password
   if (mobileNumber && user.mobileNumber === mobileNumber && user.isMobileVerified) {
-    // Send SMS OTP
-    if (env.NODE_ENV !== 'production') {
-      logger.info(`DEV: Password Reset OTP for ${mobileNumber}: ${otp}`);
-    }
-    try {
-      const { addSMSJob } = await import('../jobs/sms.queue');
-      await addSMSJob({
-        to: mobileNumber,
-        body: `Your password reset OTP is: ${otp}. Valid for ${minutesText(minutes)}.`,
-        purpose: 'otp.password_reset',
-        userId: user.id,
-      });
-    } catch (error) {
-      logger.error('Failed to send SMS OTP', error);
-    }
-  } else if (email && user.email === email) {
+    const sent = await sendPhoneCode({
+      purpose: 'reset-password',
+      subject: user.id,
+      to: mobileNumber,
+      minutes,
+      text: smsCodeText.passwordReset,
+      smsPurpose: 'otp.password_reset',
+      userId: user.id,
+      save: saveReset,
+      // Anyone can ask: a number Verify refuses gets the same silence as no account
+      quietRefusal: true,
+    });
+    // Twilio Verify holds the code it sent, so no WhatsApp message can carry
+    // it: the text is the one way. A refused number gets nothing.
+    if (sent.via === 'sms') await sendResetCodeByWhatsapp(user, sent.code);
+    return;
+  }
+
+  const { code: otp, hash } = await issueCode('reset-password', user.id);
+  await saveReset(hash, new Date(Date.now() + minutes * 60 * 1000));
+
+  if (email && user.email === email) {
     // Send Email OTP
     try {
       const emailContent = passwordResetOtpTemplate(otp, minutes);
@@ -1081,6 +1144,11 @@ export const forgotPassword = async (data: ForgotPasswordInput): Promise<void> =
   }
 
   // Also notify via WhatsApp (fire-and-forget)
+  await sendResetCodeByWhatsapp(user, otp);
+};
+
+/** The reset code on WhatsApp too, when the account's WhatsApp number is confirmed (fire-and-forget) */
+async function sendResetCodeByWhatsapp(user: User, otp: string): Promise<void> {
   try {
     const target = user.isWhatsappVerified ? user.whatsappNumber || user.mobileNumber : null;
     if (target) {
@@ -1096,7 +1164,7 @@ export const forgotPassword = async (data: ForgotPasswordInput): Promise<void> =
   } catch (waErr) {
     logger.error('Failed to enqueue WhatsApp password reset', waErr);
   }
-};
+}
 
 /**
  * The account a reset is for. A link's token (staff send those) is long and
@@ -1135,6 +1203,8 @@ async function accountToReset(proof: string, email?: string, mobileNumber?: stri
         code: proof,
         stored: user.passwordResetToken,
         expiresAt: user.passwordResetExpires,
+        // A code Twilio Verify texted went to the account's confirmed number
+        sentTo: user.mobileNumber,
       })
     : 'wrong';
   if (!user || result !== 'ok') throw codeRefused();
@@ -1400,7 +1470,11 @@ export const resendEmailVerification = async (rawEmail: string): Promise<void> =
   });
 
   try {
-    const emailContent = verifyEmailTemplate(verification.code, user.id);
+    const emailContent = verifyEmailTemplate(
+      verification.code,
+      user.id,
+      signInRoleParam(user.role)
+    );
     await emailQueue.add('send-email', {
       to: user.email,
       subject: emailContent.subject,
@@ -1425,6 +1499,7 @@ export const verifyMobile = async (mobileNumber: string, otp: string): Promise<v
         code: otp,
         stored: user.mobileVerificationToken,
         expiresAt: user.mobileVerificationExpires,
+        sentTo: user.mobileNumber,
       })
     : 'wrong';
   if (!user || result !== 'ok') throw codeRefused();
@@ -1470,33 +1545,28 @@ export const resendMobileOtp = async (mobileNumber: string): Promise<void> => {
 
   enforceResendLimits(user.mobileOtpLastSentAt, user.mobileOtpResendCount);
 
-  const { code: otp, hash } = await issueCode('verify-mobile', subjectOf(user.id, mobileNumber));
-
-  await prisma.user.update({
-    where: { id: user.id },
-    data: {
-      mobileVerificationToken: hash,
-      mobileVerificationExpires: new Date(Date.now() + getOtpExpiryMinutes() * 60 * 1000),
-      mobileOtpResendCount: recentResends(user.mobileOtpLastSentAt, user.mobileOtpResendCount) + 1,
-      mobileOtpLastSentAt: new Date(),
-    },
+  await sendPhoneCode({
+    purpose: 'verify-mobile',
+    subject: subjectOf(user.id, mobileNumber),
+    to: mobileNumber,
+    minutes: getOtpExpiryMinutes(),
+    text: smsCodeText.verify,
+    smsPurpose: 'otp.mobile_verify_resend',
+    userId: user.id,
+    save: (stored, expiresAt) =>
+      prisma.user.update({
+        where: { id: user.id },
+        data: {
+          mobileVerificationToken: stored,
+          mobileVerificationExpires: expiresAt,
+          mobileOtpResendCount:
+            recentResends(user.mobileOtpLastSentAt, user.mobileOtpResendCount) + 1,
+          mobileOtpLastSentAt: new Date(),
+        },
+      }),
+    // Anyone can ask: a number Verify refuses gets the same silence as no account
+    quietRefusal: true,
   });
-
-  // TODO: Send SMS via Queue
-  if (env.NODE_ENV !== 'production') {
-    logger.info(`DEV: Resent Mobile OTP for ${mobileNumber}: ${otp}`);
-  }
-
-  try {
-    const { addSMSJob } = await import('../jobs/sms.queue');
-    await addSMSJob({
-      to: mobileNumber,
-      body: `Your verification OTP is: ${otp}. Valid for 10 minutes.`,
-      purpose: 'otp.mobile_verify_resend',
-    });
-  } catch (error) {
-    logger.error('Failed to send SMS OTP', error);
-  }
 };
 
 // ===============================
@@ -1960,39 +2030,27 @@ export const initiateChangeMobile = async (
   });
   if (existingUser) throw new AppError('Mobile number already in use', 400);
 
-  // A code for this account and this new number
-  const { code: otp, hash } = await issueCode(
-    'change-mobile',
-    subjectOf(userId, data.newMobileNumber)
-  );
-
-  await prisma.user.update({
-    where: { id: userId },
-    data: {
-      pendingMobileNumber: data.newMobileNumber,
-      mobileVerificationToken: hash,
-      mobileVerificationExpires: new Date(Date.now() + getOtpExpiryMinutes() * 60 * 1000),
-      mobileOtpResendCount: 0,
-      mobileOtpLastSentAt: new Date(),
-    },
+  // A code for this account and this new number, sent to the new number
+  await sendPhoneCode({
+    purpose: 'change-mobile',
+    subject: subjectOf(userId, data.newMobileNumber),
+    to: data.newMobileNumber,
+    minutes: getOtpExpiryMinutes(),
+    text: smsCodeText.verify,
+    smsPurpose: 'otp.mobile_change',
+    userId,
+    save: (stored, expiresAt) =>
+      prisma.user.update({
+        where: { id: userId },
+        data: {
+          pendingMobileNumber: data.newMobileNumber,
+          mobileVerificationToken: stored,
+          mobileVerificationExpires: expiresAt,
+          mobileOtpResendCount: 0,
+          mobileOtpLastSentAt: new Date(),
+        },
+      }),
   });
-
-  // Send SMS to NEW number
-  if (env.NODE_ENV !== 'production') {
-    logger.info(`DEV: Mobile change OTP for ${data.newMobileNumber}: ${otp}`);
-  }
-
-  try {
-    const { addSMSJob } = await import('../jobs/sms.queue');
-    await addSMSJob({
-      to: data.newMobileNumber,
-      body: `Your verification OTP is: ${otp}. Valid for ${getOtpExpiryMinutes()} minutes.`,
-      purpose: 'otp.mobile_change',
-      userId,
-    });
-  } catch (error) {
-    logger.error('Failed to send SMS OTP for mobile change', error);
-  }
 
   logger.info(`Mobile change initiated for user ${userId} to ${data.newMobileNumber}`);
 };
@@ -2008,6 +2066,7 @@ export const confirmChangeMobile = async (userId: string, otp: string): Promise<
     code: otp,
     stored: user.mobileVerificationToken,
     expiresAt: user.mobileVerificationExpires,
+    sentTo: user.pendingMobileNumber,
   });
 
   // Atomic check-and-update to prevent race conditions
@@ -2063,36 +2122,26 @@ export const resendChangeMobileOtp = async (userId: string): Promise<void> => {
 
   enforceResendLimits(user.mobileOtpLastSentAt, user.mobileOtpResendCount);
 
-  const { code: otp, hash } = await issueCode(
-    'change-mobile',
-    subjectOf(userId, user.pendingMobileNumber)
-  );
-
-  await prisma.user.update({
-    where: { id: userId },
-    data: {
-      mobileVerificationToken: hash,
-      mobileVerificationExpires: new Date(Date.now() + getOtpExpiryMinutes() * 60 * 1000),
-      mobileOtpResendCount: recentResends(user.mobileOtpLastSentAt, user.mobileOtpResendCount) + 1,
-      mobileOtpLastSentAt: new Date(),
-    },
+  await sendPhoneCode({
+    purpose: 'change-mobile',
+    subject: subjectOf(userId, user.pendingMobileNumber),
+    to: user.pendingMobileNumber,
+    minutes: getOtpExpiryMinutes(),
+    text: smsCodeText.verify,
+    smsPurpose: 'otp.mobile_change_resend',
+    userId: user.id,
+    save: (stored, expiresAt) =>
+      prisma.user.update({
+        where: { id: userId },
+        data: {
+          mobileVerificationToken: stored,
+          mobileVerificationExpires: expiresAt,
+          mobileOtpResendCount:
+            recentResends(user.mobileOtpLastSentAt, user.mobileOtpResendCount) + 1,
+          mobileOtpLastSentAt: new Date(),
+        },
+      }),
   });
-
-  if (env.NODE_ENV !== 'production') {
-    logger.info(`DEV: Resent mobile change OTP for ${user.pendingMobileNumber}: ${otp}`);
-  }
-
-  try {
-    const { addSMSJob } = await import('../jobs/sms.queue');
-    await addSMSJob({
-      to: user.pendingMobileNumber,
-      body: `Your verification OTP is: ${otp}. Valid for ${getOtpExpiryMinutes()} minutes.`,
-      purpose: 'otp.mobile_change_resend',
-      userId: user.id,
-    });
-  } catch (error) {
-    logger.error('Failed to resend SMS OTP for mobile change', error);
-  }
 
   logger.info(`Resent mobile change OTP for user ${userId}`);
 };

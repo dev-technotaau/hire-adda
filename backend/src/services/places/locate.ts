@@ -4,10 +4,15 @@ import {
   ABROAD_ID,
   idsWithin,
   INDIA_ID,
+  oneDistrictsVillages,
   pincodePlace,
   placeModel,
+  RANK,
   REMOTE_ID,
   stateId,
+  subDistrictNamePart,
+  subDistrictsNamed,
+  villagesNamedAs,
   type Place,
 } from './model';
 import { compactKey, placeKey, placeSlug } from './normalize';
@@ -143,10 +148,12 @@ const scopeOf = (place: Place): PlaceScope => {
     case 'locality':
     case 'area':
     case 'pincode':
+    case 'village':
       return 'locality';
     case 'city':
       return place.country === 'IN' ? 'city' : 'none';
     case 'district':
+    case 'subdistrict':
       return 'district';
     case 'state':
     case 'region':
@@ -178,6 +185,11 @@ function knownIndianPlace(text: string, state: string | null): Place | null {
   if (cities.length === 1) {
     return cities[0].place;
   }
+  // One hub or headquarters among small towns of its name: that one ("Raigarh")
+  const major = cities.filter((h) => h.place.rank >= RANK.headquarters);
+  if (major.length === 1) {
+    return major[0].place;
+  }
   return hits.length === 1 ? hits[0].place : null;
 }
 
@@ -197,6 +209,12 @@ function indianPlaceOfPart(part: string, state: string | null): Place | null {
       (h) => h.place.level === 'district'
     );
     return hits.length === 1 ? hits[0].place : null;
+  }
+  // "Phulpur Tehsil", "Taluka Haveli": the one sub-district of the name (in the state named)
+  const subName = subDistrictNamePart(part);
+  if (subName) {
+    const subs = subDistrictsNamed(subName).filter((p) => !state || p.state === state);
+    return subs.length === 1 ? subs[0] : null;
   }
   // A town of the state named alongside ("Aurangabad, Bihar"), before the resolver's guess
   if (state) {
@@ -228,6 +246,38 @@ function indianPlaceOfPart(part: string, state: string | null): Place | null {
   return knownIndianPlace(part, state);
 }
 
+/** The district a place is or is in ("in.uttar-pradesh.lucknow-district" for Lucknow), or null */
+const districtIdOf = (place: Place): string | null =>
+  place.level === 'district'
+    ? place.id
+    : (place.parents.find((id) => id.endsWith('-district')) ?? null);
+
+/**
+ * The sub-district or village one part of an address names, read only
+ * where the address says where to look: inside a place named alongside (a
+ * district, or a town's or pincode's district), else in the state named.
+ * A bare village name says too little: "Rampur" is thousands of villages.
+ */
+function localPlaceOfPart(
+  part: string,
+  context: readonly Place[],
+  state: string | null
+): Place | null {
+  const within = context.filter((p) => p.country === 'IN' && p.level !== 'country');
+  const fits = (p: Place) =>
+    within.length > 0
+      ? within.some((w) => {
+          const district = districtIdOf(w);
+          return p.parents.includes(w.id) || (district !== null && p.parents.includes(district));
+        })
+      : state !== null && p.state === state;
+  const subs = subDistrictsNamed(part).filter(fits);
+  if (subs.length === 1) {
+    return subs[0];
+  }
+  return oneDistrictsVillages(villagesNamedAs(part).filter(fits))[0] ?? null;
+}
+
 /** The places of a segment in India ("Pune, Maharashtra", "Pune, Mumbai", "Pune - Mumbai", "India"). */
 function indianPlacesOf(segment: string): Place[] {
   const m = placeModel();
@@ -243,11 +293,23 @@ function indianPlacesOf(segment: string): Place[] {
     }
   }
   const places: Place[] = [];
+  const unread: string[] = [];
   for (const part of parts) {
     if (stateNamed(part) || (/^[A-Z]{2}$/.test(part) && stateOfCode(part))) {
       continue;
     }
     const place = indianPlaceOfPart(part, state);
+    if (!place) {
+      unread.push(part);
+    } else if (!places.some((p) => p.id === place.id)) {
+      places.push(place);
+    }
+  }
+  // Parts no town answers: a sub-district or village of the places named
+  // alongside ("Kakori, Lucknow"), or of the state ("Kothimir, Telangana")
+  const context = [...places];
+  for (const part of unread) {
+    const place = localPlaceOfPart(part, context, state);
     if (place && !places.some((p) => p.id === place.id)) {
       places.push(place);
     }

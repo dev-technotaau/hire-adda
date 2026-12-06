@@ -10,12 +10,70 @@ import {
 } from '@/utils/validation';
 import type { PasswordRules } from '@/constants/config';
 
+/** Staff portal sign-in (/portal/login): by email only */
 export const loginSchema = z.object({
   email: emailSchema,
   password: z.string().min(1, 'Password is required'),
   mfaCode: z.string().optional(),
   rememberMe: z.boolean().optional(),
 });
+
+// ── Naming the account by email or mobile number (5 Dec 2026) ──────────
+
+/** An email, or nothing: the mobile number was used instead */
+const emailOrBlank = z
+  .string()
+  .trim()
+  .optional()
+  .refine((value) => !value || emailSchema.safeParse(value).success, {
+    message: 'Please enter a valid email address',
+  });
+
+/** A number from PhoneInput (country code and number), or nothing: the email was used */
+const mobileOrBlank = z
+  .string()
+  .optional()
+  .refine((value) => !value || phoneSchema.safeParse(value).success, {
+    message: 'Please enter a valid phone number',
+  });
+
+/**
+ * What's wrong with how the account is named, if anything: its email or its
+ * mobile number, exactly one of the two. Only a verified number on a
+ * candidate's or an employer's account names one (the API's rule).
+ */
+export function accountNamingIssue(data: {
+  email?: string;
+  mobileNumber?: string;
+}): { path: 'email' | 'mobileNumber'; message: string } | null {
+  if (data.email && data.mobileNumber) {
+    return {
+      path: 'mobileNumber',
+      message: 'Use your email address or your mobile number, not both',
+    };
+  }
+  if (!data.email && !data.mobileNumber) {
+    return { path: 'email', message: 'Enter your email address or your mobile number' };
+  }
+  return null;
+}
+
+/**
+ * Candidate and employer sign-in (RoleLoginForm): by email or by a verified
+ * mobile number, then the password.
+ */
+export const roleLoginSchema = z
+  .object({
+    email: emailOrBlank,
+    mobileNumber: mobileOrBlank,
+    password: z.string().min(1, 'Password is required'),
+    mfaCode: z.string().optional(),
+    rememberMe: z.boolean().optional(),
+  })
+  .superRefine((data, ctx) => {
+    const issue = accountNamingIssue(data);
+    if (issue) ctx.addIssue({ code: 'custom', path: [issue.path], message: issue.message });
+  });
 
 export const registerSchema = z
   .object({
@@ -82,9 +140,16 @@ export function createRegisterSchema(rules: PasswordRules) {
     );
 }
 
-export const forgotPasswordSchema = z.object({
-  email: emailSchema,
-});
+/** A reset code by email, or by text to a verified mobile number */
+export const forgotPasswordSchema = z
+  .object({
+    email: emailOrBlank,
+    mobileNumber: mobileOrBlank,
+  })
+  .superRefine((data, ctx) => {
+    const issue = accountNamingIssue(data);
+    if (issue) ctx.addIssue({ code: 'custom', path: [issue.path], message: issue.message });
+  });
 
 export const resetPasswordSchema = z
   .object({
@@ -152,6 +217,7 @@ export function createVerifyOtpSchema(otpLength: number) {
 }
 
 export type LoginFormData = z.infer<typeof loginSchema>;
+export type RoleLoginFormData = z.infer<typeof roleLoginSchema>;
 export type RegisterFormData = z.infer<typeof registerSchema>;
 export type ForgotPasswordFormData = z.infer<typeof forgotPasswordSchema>;
 export type ResetPasswordFormData = z.infer<typeof resetPasswordSchema>;

@@ -9,7 +9,8 @@
  *
  *   - Bucket: marketing
  *   - Loader: snap.licdn.com/li.lms-analytics/insight.min.js
- *   - Beacon: px.ads.linkedin.com (image-pixel fallback, also in CSP)
+ *   - Beacons: px.ads.linkedin.com (image-pixel fallback) and
+ *     px4.ads.linkedin.com (IPv6 matching): *.ads.linkedin.com in the CSP
  *
  * The two globals (`_linkedin_partner_id`, `_linkedin_data_partner_ids`)
  * are required by LinkedIn's loader and must exist BEFORE the script tag.

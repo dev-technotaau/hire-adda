@@ -11,18 +11,24 @@
  * The `role` prop only affects the "Sign Up" footer link target — the
  * login API authenticates by email/password and returns the user's actual
  * role. Post-auth navigation uses ROLE_DASHBOARDS[user.role].
+ *
+ * The first step names the account by its email or by its mobile number
+ * (5 Dec 2026): one or the other, never both, so filling one blocks the
+ * other. Only a verified number on a candidate's or an employer's account
+ * signs in (the API's rule); the password and two-factor steps are the same.
  */
 
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useForm } from 'react-hook-form';
+import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Eye, EyeOff, Mail, Lock, Fingerprint } from 'lucide-react';
+import { Eye, EyeOff, Mail, Lock, Fingerprint, Smartphone } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useQueryClient } from '@tanstack/react-query';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
+import PhoneInput from '@/components/ui/PhoneInput';
 import OtpInput from '@/components/auth/OtpInput';
 import Checkbox from '@/components/ui/Checkbox';
 import Divider from '@/components/ui/Divider';
@@ -34,7 +40,7 @@ import { authService } from '@/services/auth.service';
 import { webauthnService } from '@/services/webauthn.service';
 import { broadcastLogin } from '@/lib/auth-channel';
 import { startAuthentication } from '@simplewebauthn/browser';
-import { loginSchema, type LoginFormData } from '@/validators/auth';
+import { accountNamingIssue, roleLoginSchema, type RoleLoginFormData } from '@/validators/auth';
 import { ROUTES, ROLE_DASHBOARDS } from '@/constants/routes';
 import Tooltip from '@/components/ui/Tooltip';
 import AuthSupportFooter from '@/components/support/AuthSupportFooter';
@@ -43,7 +49,8 @@ import type { Role } from '@/types/auth';
 import type { ApiError } from '@/types/api';
 import type { FaqAudience, FaqPageContext } from '@/data/faqs';
 import { safeRedirectPath, withRedirect } from '@/lib/safe-redirect';
-import { handOffAuthEmail } from '@/lib/auth-email-handoff';
+import { authPageHref } from '@/lib/login-path';
+import { handOffAuthEmail, handOffAuthPhone } from '@/lib/auth-email-handoff';
 import { analytics } from '@/lib/analytics/track';
 import {
   errorCodeOf,
@@ -63,7 +70,19 @@ function signedIn(method: string, role: string): void {
   analytics.track({ name: 'login', props: { method, role } });
 }
 
+// 'email': the first step, which names the account by email or mobile number
 type Step = 'email' | 'password' | 'mfa' | 'mfa-recovery';
+
+/** How the account was named: its email, or its mobile number (never both) */
+function namedAccount(
+  email: string | undefined,
+  mobileNumber: string | undefined,
+): { email: string } | { mobileNumber: string } | null {
+  const typedEmail = email?.trim();
+  if (typedEmail) return { email: typedEmail };
+  if (mobileNumber) return { mobileNumber };
+  return null;
+}
 
 const TRUSTED_DEVICE_COOKIE = 'ha_mfa_trust';
 const TRUSTED_DEVICE_DAYS = 30;
@@ -156,26 +175,55 @@ export default function RoleLoginForm({
     formState: { errors },
     getValues,
     setValue,
+    setError,
+    clearErrors,
     trigger,
-  } = useForm<LoginFormData>({
-    resolver: zodResolver(loginSchema),
-    defaultValues: { email: '', password: '', rememberMe: true },
+    control,
+  } = useForm<RoleLoginFormData>({
+    resolver: zodResolver(roleLoginSchema),
+    defaultValues: { email: '', mobileNumber: '', password: '', rememberMe: true },
   });
 
+  // Which way in is filled, as subscriptions, never `watch()` while drawing
+  // (React Compiler; 3 Dec 2026): each one blocks the other
+  const [emailValue, mobileValue] = useWatch({ control, name: ['email', 'mobileNumber'] });
+  const typedEmail = emailValue?.trim() ?? '';
+  const byMobile = !typedEmail && Boolean(mobileValue);
+
+  // The first step: the account's email, or its mobile number, never both
   const handleEmailNext = async () => {
-    const valid = await trigger('email');
+    const email = getValues('email')?.trim();
+    const mobileNumber = getValues('mobileNumber');
+    const issue = accountNamingIssue({ email, mobileNumber });
+    if (issue) {
+      setError(issue.path, { type: 'manual', message: issue.message });
+      return;
+    }
+    const valid = await trigger(email ? 'email' : 'mobileNumber');
     if (valid) setStep('password');
+  };
+
+  /** Hands the email, or the mobile number, to the forgot-password page (never in its address) */
+  const handOffAccount = () => {
+    const named = namedAccount(getValues('email'), getValues('mobileNumber'));
+    if (named && 'mobileNumber' in named) handOffAuthPhone(named.mobileNumber);
+    else handOffAuthEmail(getValues('email'));
   };
 
   // `code`: the MFA code when the code box auto-submits, since this render's
   // `mfaCode` state is still missing its last digit. (react-hook-form passes
   // its submit event in this slot, hence `unknown`.)
-  const onSubmit = async (data: LoginFormData, code?: unknown) => {
+  const onSubmit = async (data: RoleLoginFormData, code?: unknown) => {
     setIsLoading(true);
     trackFunnelStep('login', 'submitted');
+    const { email, mobileNumber, ...rest } = data;
+    // The account as the first step named it: one of the two, never both
+    const named = namedAccount(email, mobileNumber);
+    const way = named && 'mobileNumber' in named ? 'mobile' : 'email';
     try {
       const loginData = {
-        ...data,
+        ...rest,
+        ...named,
         ...(mfaRequired && { mfaCode: typeof code === 'string' ? code : mfaCode, trustDevice }),
         trustDeviceToken: getTrustedDeviceToken(),
       };
@@ -195,7 +243,7 @@ export default function RoleLoginForm({
 
       showToast.success('Welcome back!');
       const userRole = res.data.user.role as Role;
-      signedIn(mfaRequired ? 'email_mfa' : 'email', userRole);
+      signedIn(mfaRequired ? `${way}_mfa` : way, userRole);
       // Replaced (22 Nov 2026): Back from where they land goes to the page
       // before signing in, not to the sign-in page (which sends a signed-in
       // user to their dashboard)
@@ -204,9 +252,11 @@ export default function RoleLoginForm({
       const error = err as ApiError;
       formFailed('login', errorCodeOf(err), { step: mfaRequired ? 'mfa' : 'password' });
       if (error.code === 'EMAIL_NOT_VERIFIED') {
-        // The email goes by sessionStorage: an address is seen by the tags
-        handOffAuthEmail(getValues('email'));
-        router.push(ROUTES.AUTH.VERIFY_EMAIL);
+        // The email goes by sessionStorage: an address is seen by the tags. Signed in
+        // by number, the API says which email it is (only once the password was right)
+        const accountEmail = (error.details as { email?: unknown } | undefined)?.email;
+        handOffAuthEmail(typeof accountEmail === 'string' ? accountEmail : getValues('email'));
+        router.push(authPageHref(ROUTES.AUTH.VERIFY_EMAIL, role, redirect));
         return;
       }
       showToast.error(error.message || 'Login failed');
@@ -246,8 +296,10 @@ export default function RoleLoginForm({
       if (authData.requireMfa) {
         if (!authData.mfaToken) throw new Error('Authentication failed');
         setPasskeyMfaToken(authData.mfaToken);
-        // The account's email, for "Back to login" and authenticator recovery.
+        // The account's email, for "Back to login" and authenticator recovery, and
+        // not a number typed before the passkey was used: never both
         setValue('email', authData.user.email);
+        setValue('mobileNumber', '');
         setPasskeyMfaRequired(true);
         setMfaRequired(true);
         setStep('mfa');
@@ -312,16 +364,18 @@ export default function RoleLoginForm({
 
   // MFA Recovery: request OTP
   const handleRecoveryRequest = useCallback(async () => {
-    const email = getValues('email');
+    // The account as the sign-in named it: by email or by mobile number. The code
+    // goes to the account's email either way
+    const named = namedAccount(getValues('email'), getValues('mobileNumber'));
     const password = getValues('password');
-    if (!email) return;
+    if (!named) return;
     if (!password) {
       showToast.error('Please enter your password');
       return;
     }
     setRecoveryLoading(true);
     try {
-      await authService.mfaRecoveryRequest({ email, password }, turnstileToken || undefined);
+      await authService.mfaRecoveryRequest({ ...named, password }, turnstileToken || undefined);
       showToast.success('Recovery code sent to your email.');
       setRecoveryStep('verify');
       setResendTimer(30);
@@ -338,11 +392,11 @@ export default function RoleLoginForm({
   // MFA Recovery: verify OTP → login
   const handleRecoveryVerify = async () => {
     if (recoveryOtp.length !== 6) return;
-    const email = getValues('email');
-    if (!email) return;
+    const named = namedAccount(getValues('email'), getValues('mobileNumber'));
+    if (!named) return;
     setRecoveryLoading(true);
     try {
-      const res = await authService.mfaRecoveryVerify({ email, otp: recoveryOtp });
+      const res = await authService.mfaRecoveryVerify({ ...named, otp: recoveryOtp });
       const user = res.data?.user;
       if (user) {
         queryClient.clear();
@@ -444,14 +498,38 @@ export default function RoleLoginForm({
                 exit="exit"
                 transition={{ duration: 0.2 }}
               >
+                {/* The email, or the mobile number: filling one blocks the other */}
                 <Input
                   label="Email Address"
                   type="email"
                   placeholder="Enter your email"
                   leftIcon={<Mail className="h-4 w-4" />}
                   error={errors.email?.message}
+                  disabled={byMobile}
+                  helperText={
+                    byMobile ? 'Clear the mobile number to sign in with your email' : undefined
+                  }
                   autoFocus
-                  {...register('email')}
+                  {...register('email', {
+                    onChange: () => clearErrors(['email', 'mobileNumber']),
+                  })}
+                />
+                <Divider label="OR" className="my-4" />
+                <PhoneInput
+                  label="Mobile Number"
+                  placeholder="9876xxxxxx"
+                  error={errors.mobileNumber?.message}
+                  helperText={
+                    typedEmail
+                      ? 'Clear the email to sign in with your mobile number'
+                      : 'A verified mobile number'
+                  }
+                  disabled={Boolean(typedEmail)}
+                  value={mobileValue ?? ''}
+                  onValueChange={(value) => {
+                    setValue('mobileNumber', value);
+                    clearErrors(['email', 'mobileNumber']);
+                  }}
                 />
                 <Button
                   type="submit"
@@ -474,11 +552,15 @@ export default function RoleLoginForm({
                 transition={{ duration: 0.2 }}
               >
                 <div className="mb-4 flex items-center gap-2 rounded-lg bg-[var(--bg-secondary)] px-3 py-2">
-                  <Mail className="h-4 w-4 text-[var(--text-muted)]" />
+                  {byMobile ? (
+                    <Smartphone className="h-4 w-4 text-[var(--text-muted)]" />
+                  ) : (
+                    <Mail className="h-4 w-4 text-[var(--text-muted)]" />
+                  )}
                   <span className="text-sm text-[var(--text-secondary)]" {...PRIVATE}>
-                    {getValues('email')}
+                    {byMobile ? mobileValue : typedEmail}
                   </span>
-                  <Tooltip content="Change email address">
+                  <Tooltip content={byMobile ? 'Change mobile number' : 'Change email address'}>
                     <button
                       type="button"
                       onClick={() => setStep('email')}
@@ -495,8 +577,8 @@ export default function RoleLoginForm({
                   <Checkbox label="Remember me" {...register('rememberMe')} />
                   <Tooltip content="Reset your password">
                     <Link
-                      href={ROUTES.AUTH.FORGOT_PASSWORD}
-                      onClick={() => handOffAuthEmail(getValues('email'))}
+                      href={authPageHref(ROUTES.AUTH.FORGOT_PASSWORD, role, redirect)}
+                      onClick={handOffAccount}
                       className="text-primary hover:text-primary-hover text-sm whitespace-nowrap"
                     >
                       Forgot password?
@@ -649,9 +731,14 @@ export default function RoleLoginForm({
                       <h3 className="text-lg font-semibold text-[var(--text)]">Account Recovery</h3>
                       <p className="mt-1 text-sm text-[var(--text-muted)]">
                         Enter your password and we&apos;ll send a 6-digit recovery code to{' '}
-                        <strong className="text-[var(--text-secondary)]">
-                          {getValues('email')?.replace(/(.{2})(.*)(@.*)/, '$1***$3')}
-                        </strong>
+                        {byMobile ? (
+                          // Signed in by number: the code still goes to the account's email
+                          'your account’s email address'
+                        ) : (
+                          <strong className="text-[var(--text-secondary)]">
+                            {typedEmail.replace(/(.{2})(.*)(@.*)/, '$1***$3')}
+                          </strong>
+                        )}
                       </p>
                     </div>
 
@@ -665,8 +752,8 @@ export default function RoleLoginForm({
                     <div className="mt-2 text-right">
                       <Tooltip content="Reset your password">
                         <Link
-                          href={ROUTES.AUTH.FORGOT_PASSWORD}
-                          onClick={() => handOffAuthEmail(getValues('email'))}
+                          href={authPageHref(ROUTES.AUTH.FORGOT_PASSWORD, role, redirect)}
+                          onClick={handOffAccount}
                           className="text-primary hover:text-primary-hover text-sm whitespace-nowrap"
                         >
                           Forgot password?
@@ -788,17 +875,23 @@ export default function RoleLoginForm({
           </>
         )}
 
-        {/* Switch role — fallback to chooser for users on the wrong page. The
-          other role is always reachable from here, regardless of which
-          dedicated page is currently rendered. */}
+        {/* Switch role, for users on the wrong page: straight to the other
+          role's sign-in (it was the chooser, which asked again), keeping
+          where they were going. */}
         {showCrossLinks && (
           <p className="mt-2 text-center text-xs text-[var(--text-muted)]">
             {role === 'candidate' ? (
-              <Link href={ROUTES.AUTH.LOGIN} className="hover:text-[var(--text)] hover:underline">
+              <Link
+                href={withRedirect(ROUTES.AUTH.LOGIN_EMPLOYER, redirect)}
+                className="hover:text-[var(--text)] hover:underline"
+              >
                 Sign in as Employer →
               </Link>
             ) : (
-              <Link href={ROUTES.AUTH.LOGIN} className="hover:text-[var(--text)] hover:underline">
+              <Link
+                href={withRedirect(ROUTES.AUTH.LOGIN_CANDIDATE, redirect)}
+                className="hover:text-[var(--text)] hover:underline"
+              >
                 Sign in as Candidate →
               </Link>
             )}

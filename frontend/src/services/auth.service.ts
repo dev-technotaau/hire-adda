@@ -231,8 +231,9 @@ export const authService = {
     return res.data;
   },
 
+  /** The account named as the sign-in named it: its email, or its verified mobile number */
   async mfaRecoveryRequest(
-    data: { email: string; password: string },
+    data: ({ email: string } | { mobileNumber: string }) & { password: string },
     turnstileToken?: string,
   ): Promise<ApiResponse<null>> {
     try {
@@ -250,10 +251,9 @@ export const authService = {
     }
   },
 
-  async mfaRecoveryVerify(data: {
-    email: string;
-    otp: string;
-  }): Promise<ApiResponse<BffAuthResponse>> {
+  async mfaRecoveryVerify(
+    data: ({ email: string } | { mobileNumber: string }) & { otp: string },
+  ): Promise<ApiResponse<BffAuthResponse>> {
     try {
       const res = await axios.post('/api/auth/mfa-recovery', data, { withCredentials: true });
       return res.data;

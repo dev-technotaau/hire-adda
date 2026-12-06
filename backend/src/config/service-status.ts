@@ -55,7 +55,13 @@ const SERVICE_CATEGORIES = {
   ],
   storage: ['Cloudflare R2', 'Cloudinary'],
   email: ['SMTP (Nodemailer)'],
-  notifications: ['Twilio SMS', 'WhatsApp (Meta)', 'Web Push (VAPID)', 'Job Alerts'],
+  notifications: [
+    'Twilio SMS',
+    'Twilio Verify',
+    'WhatsApp (Meta)',
+    'Web Push (VAPID)',
+    'Job Alerts',
+  ],
   cloud: ['Google Cloud Talent', 'Google Document AI', 'BigQuery', 'Geocoding', 'Nominatim (OSM)'],
   monitoring: [
     'Sentry',

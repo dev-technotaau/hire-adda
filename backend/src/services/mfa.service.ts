@@ -23,6 +23,7 @@ import { createRefreshToken } from './token.service';
 import { sessionService } from './session.service';
 import { emailQueue } from '../jobs/email.queue';
 import { mfaRecoveryOtp as mfaRecoveryOtpTemplate } from '../templates/email/security';
+import { mayNameAccount, signInLookup, type SignInIdentifier } from './sign-in-account';
 import { backupCodesRegenerated, twoFactorDisabled } from '../templates/email/security';
 import { istTime } from '../utils/ist-time';
 
@@ -680,24 +681,31 @@ export const cleanupExpiredTrustedDevices = async (): Promise<number> => {
  * Request MFA recovery via email OTP.
  * Silent return if user not found or MFA not enabled (prevent enumeration).
  */
-export const requestMfaRecovery = async (email: string): Promise<void> => {
+export const requestMfaRecovery = async (who: SignInIdentifier | string): Promise<void> => {
   // The caller has checked the password: authController.mfaRecoveryRequest.
-  const normalizedEmail = email.toLowerCase();
+  // The account is named by its email, or by a verified mobile number (5 Dec 2026)
+  const id = typeof who === 'string' ? { email: who } : who;
+  const where = signInLookup(id);
 
-  const user = await prisma.user.findUnique({
-    where: { email: normalizedEmail },
-    select: {
-      id: true,
-      email: true,
-      role: true,
-      mfaEnabled: true,
-      lockUntil: true,
-      passwordResetAt: true,
-      isWhatsappVerified: true,
-      whatsappNumber: true,
-      mobileNumber: true,
-    },
-  });
+  const found = where
+    ? await prisma.user.findUnique({
+        where,
+        select: {
+          id: true,
+          email: true,
+          role: true,
+          mfaEnabled: true,
+          lockUntil: true,
+          passwordResetAt: true,
+          isWhatsappVerified: true,
+          whatsappNumber: true,
+          mobileNumber: true,
+          isMobileVerified: true,
+        },
+      })
+    : null;
+  const user = found && mayNameAccount(id, found) ? found : null;
+  const normalizedEmail = user?.email ?? '';
 
   // Silent return — prevent enumeration
   if (!user || !user.mfaEnabled) return;
@@ -793,7 +801,7 @@ export const requestMfaRecovery = async (email: string): Promise<void> => {
  * Verify MFA recovery OTP → disable MFA → issue tokens → log user in.
  */
 export const verifyMfaRecovery = async (
-  email: string,
+  who: SignInIdentifier | string,
   otp: string,
   userAgent?: string,
   ipAddress?: string
@@ -813,9 +821,11 @@ export const verifyMfaRecovery = async (
   refreshToken: string;
   sessionId: string;
 }> => {
-  const normalizedEmail = email.toLowerCase();
-
-  const user = await prisma.user.findUnique({ where: { email: normalizedEmail } });
+  // By its email, or by a verified mobile number: the same account the request named
+  const id = typeof who === 'string' ? { email: who } : who;
+  const where = signInLookup(id);
+  const found = where ? await prisma.user.findUnique({ where }) : null;
+  const user = found && mayNameAccount(id, found) ? found : null;
   const result: CodeResult = user
     ? await checkCode({
         purpose: 'mfa-recovery',
@@ -827,7 +837,7 @@ export const verifyMfaRecovery = async (
     : 'wrong';
 
   if (!user || result !== 'ok') {
-    // Increment login attempts on the user (if found by email) to prevent brute-force
+    // Increment login attempts on the user (if found by email or number) to prevent brute-force
     if (user) {
       const newAttempts = user.loginAttempts + 1;
       const lockData: Record<string, unknown> = { loginAttempts: newAttempts };

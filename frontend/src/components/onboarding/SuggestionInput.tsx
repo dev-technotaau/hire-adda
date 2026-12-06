@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef, useEffect, useCallback } from 'react';
+import { Fragment, useState, useRef, useEffect, useCallback } from 'react';
 import { cn } from '@/lib/utils';
 import { useFieldId } from '@/hooks/use-field-id';
 import {
@@ -46,6 +46,14 @@ interface SuggestionInputProps {
   maxItemLength?: number;
   /** What one item is called in that message (default "item") */
   itemNoun?: string;
+  /**
+   * More suggestions under the field's own, each list under its heading (a
+   * location field's "More places"). The server matched them to what's
+   * typed, so they aren't filtered by it again ("Kakori Lucknow", a typo, a
+   * name in Hindi). Shown once something is typed, without the ones the
+   * field's own list already shows.
+   */
+  sections?: ReadonlyArray<{ label: string; items: readonly string[] }>;
 }
 
 export default function SuggestionInput({
@@ -67,8 +75,11 @@ export default function SuggestionInput({
   listSeparators = 'list',
   maxItemLength,
   itemNoun = 'item',
+  sections,
 }: SuggestionInputProps) {
   const { fieldId, fieldName } = useFieldId(id, label);
+  // The list the field controls, for assistive technology
+  const listboxId = `${fieldId}-options`;
   const [isOpen, setIsOpen] = useState(false);
   const [highlightIndex, setHighlightIndex] = useState(-1);
   // A new item refused as too long: shown under the field until edited
@@ -97,12 +108,32 @@ export default function SuggestionInput({
   // setIsOpen(true), undoing the close we just set.
   const skipNextFocusOpenRef = useRef(false);
 
-  const filtered =
-    value.trim().length >= 1
-      ? suggestions.filter((s) => s.toLowerCase().includes(value.toLowerCase())).slice(0, 8)
-      : (emptySuggestions ?? []).slice(0, 12);
+  const typed = value.trim().length >= 1;
+  const filtered = typed
+    ? suggestions.filter((s) => s.toLowerCase().includes(value.toLowerCase())).slice(0, 8)
+    : (emptySuggestions ?? []).slice(0, 12);
 
-  const showDropdown = isOpen && filtered.length > 0;
+  // The lists under the field's own, without what's already shown
+  const shown = new Set(filtered.map((s) => s.toLowerCase()));
+  const moreSections = typed
+    ? (sections ?? [])
+        .map((section) => ({
+          label: section.label,
+          items: section.items
+            .filter((item) => {
+              const key = item.toLowerCase();
+              if (shown.has(key)) return false;
+              shown.add(key);
+              return true;
+            })
+            .slice(0, 8),
+        }))
+        .filter((section) => section.items.length > 0)
+    : [];
+  // Every option, in the order shown: the keys move through them all
+  const options = [...filtered, ...moreSections.flatMap((section) => section.items)];
+
+  const showDropdown = isOpen && options.length > 0;
   // max-h-48 = 192px + padding; up when there's no room below, in the window
   // or the pane the field is in
   const dropdown = usePopoverPlacement(fieldBoxRef, showDropdown, 220);
@@ -118,10 +149,10 @@ export default function SuggestionInput({
     return () => document.removeEventListener('mousedown', handleClick);
   }, []);
 
-  // Scroll highlight into view
+  // Scroll highlight into view (by its option number: the headings are rows too)
   useEffect(() => {
     if (highlightIndex >= 0 && listRef.current) {
-      const item = listRef.current.children[highlightIndex] as HTMLElement;
+      const item = listRef.current.querySelector<HTMLElement>(`[data-option="${highlightIndex}"]`);
       item?.scrollIntoView({ block: 'nearest' });
     }
   }, [highlightIndex]);
@@ -151,17 +182,17 @@ export default function SuggestionInput({
 
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      setHighlightIndex((prev) => Math.min(prev + 1, filtered.length - 1));
+      setHighlightIndex((prev) => Math.min(prev + 1, options.length - 1));
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       setHighlightIndex((prev) => Math.max(prev - 1, 0));
     } else if (e.key === 'Enter' && highlightIndex >= 0) {
       e.preventDefault();
-      handleSelect(filtered[highlightIndex]);
+      handleSelect(options[highlightIndex]);
     } else if (e.key === 'Escape') {
       setIsOpen(false);
     } else if (e.key === 'Tab' && highlightIndex >= 0) {
-      handleSelect(filtered[highlightIndex]);
+      handleSelect(options[highlightIndex]);
     }
   };
 
@@ -225,6 +256,7 @@ export default function SuggestionInput({
             leftIcon && 'pl-9',
           )}
           role="combobox"
+          aria-controls={listboxId}
           aria-expanded={showDropdown}
           aria-autocomplete="list"
         />
@@ -232,6 +264,7 @@ export default function SuggestionInput({
         {showDropdown && (
           <ul
             ref={listRef}
+            id={listboxId}
             data-lenis-prevent
             className={cn(
               'scroll-inset absolute z-30 max-h-48 w-full overflow-auto overscroll-contain rounded-lg border border-[var(--border)] bg-white py-1 shadow-lg',
@@ -244,6 +277,7 @@ export default function SuggestionInput({
               <li
                 key={item}
                 role="option"
+                data-option={i}
                 aria-selected={i === highlightIndex}
                 onClick={() => handleSelect(item)}
                 onMouseEnter={() => setHighlightIndex(i)}
@@ -257,6 +291,44 @@ export default function SuggestionInput({
                 {item}
               </li>
             ))}
+            {moreSections.map((section, s) => {
+              const first =
+                filtered.length +
+                moreSections.slice(0, s).reduce((n, before) => n + before.items.length, 0);
+              return (
+                <Fragment key={section.label}>
+                  <li
+                    role="presentation"
+                    className="border-t border-[var(--border)] bg-[var(--bg-secondary)] px-3 py-1.5"
+                  >
+                    <span className="text-xs font-medium tracking-wide text-[var(--text-muted)] uppercase">
+                      {section.label}
+                    </span>
+                  </li>
+                  {section.items.map((item, i) => {
+                    const index = first + i;
+                    return (
+                      <li
+                        key={`${section.label}:${item}`}
+                        role="option"
+                        data-option={index}
+                        aria-selected={index === highlightIndex}
+                        onClick={() => handleSelect(item)}
+                        onMouseEnter={() => setHighlightIndex(index)}
+                        className={cn(
+                          'cursor-pointer px-3 py-2 text-sm transition-colors',
+                          index === highlightIndex
+                            ? 'bg-primary-light text-primary'
+                            : 'text-[var(--text)] hover:bg-[var(--bg-secondary)]',
+                        )}
+                      >
+                        {item}
+                      </li>
+                    );
+                  })}
+                </Fragment>
+              );
+            })}
           </ul>
         )}
       </div>

@@ -54,9 +54,15 @@ export const welcomeEmail = (name: string): EmailTemplate => ({
  * A new account's code, with a button that uses it. The link names the
  * account, since a code alone doesn't say whose it is. Only for a new account:
  * using this code signs it in (changing an email has `changeEmailOtp`).
+ * It also names whose sign-in it is (`role`: candidate, employer or staff), so
+ * the page's way back to sign in opens that one (5 Dec 2026).
  */
-export const verifyEmail = (otp: string, accountId: string): EmailTemplate => {
-  const link = `${BRAND.url}/auth/verify-email?token=${otp}&account=${accountId}`;
+export const verifyEmail = (
+  otp: string,
+  accountId: string,
+  role?: 'candidate' | 'employer' | 'staff'
+): EmailTemplate => {
+  const link = `${BRAND.url}/auth/verify-email?token=${otp}&account=${accountId}${role ? `&role=${role}` : ''}`;
   return {
     subject: 'Verify Your Email Address — Hire Adda',
     html: emailLayout(
