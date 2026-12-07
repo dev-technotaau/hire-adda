@@ -1,0 +1,131 @@
+# ============================================================
+# The web certificates Envoy serves, and the Argo CD server's own
+# ============================================================
+# Until 7 Dec 2026 cert-manager made these from the Ingresses' annotations
+# (ingress-shim). Written out here with the same names and Secrets when
+# ingress-nginx went (docs/ingress-replacement/RUNBOOK.md step 11), they took
+# over the existing certificates without re-issuing them. DNS-01 through
+# Cloudflare (ClusterIssuer letsencrypt-prod), ECDSA P-256 keys (decision D6),
+# renewed 30 days before they expire (cert-manager's default). Envoy picks up a
+# renewed Secret by itself.
+# The website (and mta-sts, its policy file)
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: frontend-hireadda-tls
+  namespace: hire-adda
+  labels:
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  secretName: frontend-hireadda-tls
+  dnsNames:
+    - hireadda.in
+    - www.hireadda.in
+    - mta-sts.hireadda.in
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: letsencrypt-prod
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  usages:
+    - digital signature
+    - key encipherment
+---
+# The API
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: api-hireadda-tls
+  namespace: hire-adda
+  labels:
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  secretName: api-hireadda-tls
+  dnsNames:
+    - api.hireadda.in
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: letsencrypt-prod
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  usages:
+    - digital signature
+    - key encipherment
+---
+# Webmail (the mail server has its own, infra/k8s/mail-tls)
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: mail-hireadda-tls
+  namespace: hire-adda
+  labels:
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  secretName: mail-hireadda-tls
+  dnsNames:
+    - mail.hireadda.in
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: letsencrypt-prod
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  usages:
+    - digital signature
+    - key encipherment
+---
+# Grafana
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: grafana-hireadda-tls
+  namespace: hire-adda
+  labels:
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  secretName: grafana-hireadda-tls
+  dnsNames:
+    - grafana.hireadda.in
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: letsencrypt-prod
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  usages:
+    - digital signature
+    - key encipherment
+---
+# OpenSearch Dashboards
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: logs-hireadda-tls
+  namespace: hire-adda
+  labels:
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  secretName: logs-hireadda-tls
+  dnsNames:
+    - logs.hireadda.in
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: letsencrypt-prod
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  usages:
+    - digital signature
+    - key encipherment
