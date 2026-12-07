@@ -61,7 +61,6 @@
         cmd: 'helm repo add {{ item.name }} {{ item.url }}'
       loop:
         - { name: jetstack, url: 'https://charts.jetstack.io' }
-        - { name: ingress-nginx, url: 'https://kubernetes.github.io/ingress-nginx' }
         - { name: prometheus-community, url: 'https://prometheus-community.github.io/helm-charts' }
         - { name: fluent, url: 'https://fluent.github.io/helm-charts' }
         - { name: argo, url: 'https://argoproj.github.io/argo-helm' }
@@ -155,65 +154,10 @@
       register: cert_manager_install
       changed_when: "'has been upgraded' in cert_manager_install.stdout or 'has been installed' in cert_manager_install.stdout"
 
-    - name: Install ingress-nginx
+    - name: Install Envoy Gateway (the front door)
       ansible.builtin.shell: |
-        # These flags reproduce the live release (Helm revision 6, chart 4.15.1, checked
-        # 2026-11-16). Keep them in step with any helm upgrade made on the server.
-        #
-        # Real visitor IP: both hosts sit behind Cloudflare, so trust its
-        # CF-Connecting-IP header, but only on connections from Cloudflare's own
-        # ranges (www.cloudflare.com/ips, as of 2026-10-09; update if they change).
-        #
-        # ModSecurity + OWASP CRS inspect every host but only log (the controller's
-        # default engine is DetectionOnly). Blocking is per ingress: api-ingress turns
-        # the engine on in its modsecurity-snippet annotation, with exemptions for the
-        # provider webhooks and the PostHog cookie (infra/k8s/ingress/ingress.yaml).
-        # Snippet annotations (api, frontend, grafana, logs, mail ingresses) need
-        # allowSnippetAnnotations and risk level Critical. Never add a global
-        # modsecurity-snippet with "SecRuleEngine On": it would block on every host,
-        # public pages and crawlers included, without those exemptions.
-        #
-        # Memory 512Mi request / 2Gi limit since 2026-11-17 (the 32 GB node). It uses
-        # ~190-270Mi (its 8 nginx workers share one copy of the WAF rules); the room
-        # is for bursts: on 2026-11-16, at a 256Mi limit, a burst of slow page requests
-        # filled the controller and every site stopped answering until it was OOM-killed.
-        #
-        # Prometheus scrapes the controller through a ServiceMonitor, whose CRD comes
-        # with kube-prometheus-stack (installed below). On a fresh cluster the
-        # ServiceMonitor is switched on later by "Enable the ingress-nginx ServiceMonitor".
-        if k3s kubectl get crd servicemonitors.monitoring.coreos.com >/dev/null 2>&1; then
-          SERVICE_MONITOR=true
-        else
-          SERVICE_MONITOR=false
-          echo "servicemonitor-deferred"
-        fi
-        helm upgrade --install ingress-nginx ingress-nginx/ingress-nginx \
-          --version 4.15.1 \
-          --namespace ingress-nginx \
-          --create-namespace \
-          --set controller.hostNetwork=true \
-          --set controller.kind=DaemonSet \
-          --set controller.service.enabled=false \
-          --set controller.metrics.enabled=true \
-          --set controller.metrics.serviceMonitor.enabled=$SERVICE_MONITOR \
-          --set controller.metrics.serviceMonitor.additionalLabels.release=kube-prometheus-stack \
-          --set controller.allowSnippetAnnotations=true \
-          --set-string controller.config.annotations-risk-level=Critical \
-          --set controller.config.enable-modsecurity=true \
-          --set controller.config.enable-owasp-modsecurity-crs=true \
-          --set-string controller.config.enable-real-ip=true \
-          --set-string controller.config.forwarded-for-header=CF-Connecting-IP \
-          --set-string 'controller.config.proxy-real-ip-cidr=173.245.48.0/20\,103.21.244.0/22\,103.22.200.0/22\,103.31.4.0/22\,141.101.64.0/18\,108.162.192.0/18\,190.93.240.0/20\,188.114.96.0/20\,197.234.240.0/22\,198.41.128.0/17\,162.158.0.0/15\,104.16.0.0/13\,104.24.0.0/14\,172.64.0.0/13\,131.0.72.0/22\,2400:cb00::/32\,2606:4700::/32\,2803:f800::/32\,2405:b500::/32\,2405:8100::/32\,2a06:98c0::/29\,2c0f:f248::/32' \
-          --set controller.resources.requests.memory=512Mi \
-          --set controller.resources.limits.memory=2Gi \
-          --wait --timeout 5m
-      register: ingress_install
-      changed_when: "'has been upgraded' in ingress_install.stdout or 'has been installed' in ingress_install.stdout"
-
-    - name: Install Envoy Gateway (the new front door)
-      ansible.builtin.shell: |
-        # Replaces ingress-nginx (retired upstream on 24 Mar 2026) site by site:
-        # docs/ingress-replacement/PLAN.md and RUNBOOK.md. The chart brings the
+        # Every site's front door since 7 Dec 2026, when it replaced ingress-nginx
+        # (retired upstream on 24 Mar 2026): docs/ingress-replacement. The chart brings the
         # Envoy Gateway and Gateway API CRDs; the proxy, routes, policies and
         # firewall are in infra/k8s/gateway (Argo CD app hire-adda-gateway).
         # Keep the version in step with any helm upgrade made on the server.
@@ -245,19 +189,6 @@
           --wait --timeout 10m
       register: prometheus_install
       changed_when: "'has been upgraded' in prometheus_install.stdout or 'has been installed' in prometheus_install.stdout"
-
-    - name: Enable the ingress-nginx ServiceMonitor
-      # Fresh cluster only: "Install ingress-nginx" ran before the ServiceMonitor CRD existed
-      ansible.builtin.shell: |
-        helm upgrade ingress-nginx ingress-nginx/ingress-nginx \
-          --version 4.15.1 \
-          --namespace ingress-nginx \
-          --reuse-values \
-          --set controller.metrics.serviceMonitor.enabled=true \
-          --wait --timeout 5m
-      when: "'servicemonitor-deferred' in ingress_install.stdout"
-      register: ingress_monitor_install
-      changed_when: "'has been upgraded' in ingress_monitor_install.stdout"
 
     - name: Install fluent-bit
       ansible.builtin.shell: |

@@ -1,6 +1,6 @@
 # ============================================================
 # Frontend — Network Policy
-# Allows: ingress from ingress-nginx and Envoy Gateway (the front doors),
+# Allows: ingress from Envoy Gateway (the front door),
 #         the nginx reverse proxy, Prometheus
 #         and the blackbox exporter (monitoring)
 # Allows: egress to nginx (BFF), Redis (the shared data cache), the OTel
@@ -19,18 +19,10 @@ spec:
     - Ingress
     - Egress
   ingress:
-    # From ingress-nginx controller (external traffic)
-    - from:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: ingress-nginx
-      ports:
-        - port: 3000
-          protocol: TCP
-    # From the new front door, Envoy Gateway (docs/ingress-replacement). Both
-    # front doors run on the node's own network, whose traffic to local pods
-    # the policy engine always lets through; these rules record the intent
-    # and keep working if either ever moves to the pod network.
+    # From the front door, Envoy Gateway (docs/ingress-replacement). It runs on
+    # the node's own network, whose traffic to local pods the policy engine
+    # always lets through; this rule records the intent and keeps working if
+    # it ever moves to the pod network. (ingress-nginx's rule went with it.)
     - from:
         - namespaceSelector:
             matchLabels:

@@ -1,6 +1,6 @@
 # ============================================================
 # Nginx Reverse Proxy — Network Policy
-# Allows: ingress from ingress-nginx and Envoy Gateway (the front doors)
+# Allows: ingress from Envoy Gateway (the front door)
 #         and the frontend (BFF)
 # Allows: egress to backend, frontend, roundcube, Grafana, OTel collector, OpenSearch Dashboards, DNS
 # ============================================================
@@ -17,17 +17,7 @@ spec:
     - Ingress
     - Egress
   ingress:
-    # From ingress-nginx controller (external traffic)
-    - from:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: ingress-nginx
-      ports:
-        - port: 80
-          protocol: TCP
-        - port: 8080
-          protocol: TCP
-    # From the new front door, Envoy Gateway (see frontend-policy.yaml)
+    # From the front door, Envoy Gateway (see frontend-policy.yaml)
     - from:
         - namespaceSelector:
             matchLabels:

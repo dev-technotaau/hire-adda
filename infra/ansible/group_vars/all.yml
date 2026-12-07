@@ -37,7 +37,6 @@ k8s_namespaces:
   - logging
   - argocd
   - cert-manager
-  - ingress-nginx
   - envoy-gateway-system
   - velero
 
@@ -45,21 +44,23 @@ k8s_namespaces:
 envoy_gateway_chart_version: 'v1.9.4'
 argo_rollouts_chart_version: '2.40.9'
 
-# ── The new front door (Envoy Gateway; docs/ingress-replacement/RUNBOOK.md) ──
-# Envoy listens on these ports on the server itself (ingress-nginx keeps 443/80
-# until the port swap).
+# ── The front door (Envoy Gateway; docs/ingress-replacement/RUNBOOK.md) ──
+# Envoy listens on these ports on the server itself; the server redirects 443
+# and 80 to them (edge_stage 'swapped'). Nothing else listens on 443/80 since
+# ingress-nginx was removed (7 Dec 2026).
 edge_https_port: 10443
 edge_http_port: 10080
 # Where the move stands. RUNBOOK.md says when to change it (and commit):
-#   off         ingress-nginx only; nothing is opened for Envoy's ports
+#   off         nothing is opened for Envoy's ports (before the move; with
+#               ingress-nginx gone, no site would answer)
 #   cloudflare  10443/10080 open to Cloudflare's ranges only, while proxied
 #               sites move one by one with Cloudflare Origin Rules
 #   swapped     443 -> 10443 and 80 -> 10080 redirected on the server (IPv4
 #               and IPv6), and Envoy's ports open to everyone
 edge_stage: 'swapped' # since 7 Dec 2026 12:24 UTC (RUNBOOK step 9)
 # Cloudflare's published ranges (www.cloudflare.com/ips, checked 7 Dec 2026).
-# The same list is in ingress-nginx's proxy-real-ip-cidr (03-post-install.yml)
-# and infra/k8s/gateway (gateway.yaml, firewall.yaml): update all together.
+# The same list is in infra/k8s/gateway (gateway.yaml, firewall.yaml): update
+# them together.
 cloudflare_ipv4:
   - 173.245.48.0/20
   - 103.21.244.0/22

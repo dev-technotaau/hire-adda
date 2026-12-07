@@ -67,28 +67,20 @@ metadata:
     pod-security.kubernetes.io/audit: baseline
     pod-security.kubernetes.io/warn: baseline
 ---
-# Created by their own Helm charts (ingress-nginx, cert-manager, Argo
-# Rollouts); listed here for the label only. Prometheus loads ServiceMonitors
-# and PodMonitors only from namespaces labelled part-of=hire-adda, so without
-# it the ingress-nginx chart's ServiceMonitor was ignored: no edge metrics, an
-# empty nginx-ingress dashboard and frontend canary checks that read nothing
-# (until Oct 2026). NetworkPolicies select namespaces by
-# kubernetes.io/metadata.name, so the label grants no network access.
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: ingress-nginx
-  labels:
-    app.kubernetes.io/part-of: hire-adda
----
+# Created by their own Helm charts (Envoy Gateway, cert-manager, Argo
+# Rollouts); listed here for the labels. Prometheus loads ServiceMonitors and
+# PodMonitors only from namespaces labelled part-of=hire-adda (without it the
+# old ingress-nginx chart's ServiceMonitor was ignored until Oct 2026).
+# NetworkPolicies select namespaces by kubernetes.io/metadata.name, so the label
+# grants no network access. ingress-nginx's namespace went with it (7 Dec 2026).
 apiVersion: v1
 kind: Namespace
 metadata:
   name: envoy-gateway-system
   labels:
     app.kubernetes.io/part-of: hire-adda
-    # The new front door (docs/ingress-replacement). `privileged` because its
-    # Envoy DaemonSet uses the node's own network, as ingress-nginx does
+    # The front door (docs/ingress-replacement). `privileged` because its
+    # Envoy DaemonSet uses the node's own network, as ingress-nginx's did
     # (`baseline` forbids hostNetwork). Created by the Envoy Gateway Helm
     # chart; listed here for the labels.
     pod-security.kubernetes.io/enforce: privileged

@@ -1,23 +1,18 @@
 # ============================================================
 # ModSecurity WAF — Custom Rules (REFERENCE ONLY)
 # ============================================================
-# NOTE: This ConfigMap is NOT used by nginx-ingress globally.
-# The real global ModSecurity rules live in the main
-# `ingress-nginx-controller` ConfigMap under the key
-# `modsecurity-snippet`, which is set by Helm in
-# `infra/ansible/playbooks/03-post-install.yml`.
-#
-# This file is kept as a template/reference for the custom rules
-# we'd want to inject. If you change it, also update the Helm
-# --set-string 'controller.config.modsecurity-snippet=...' in
-# 03-post-install.yml, or patch the live ConfigMap with:
-#   kubectl patch configmap ingress-nginx-controller -n ingress-nginx
+# NOTE: Nothing loads this ConfigMap, and nothing ever did: ingress-nginx
+# took its rules from its own ConfigMap and its Ingresses' annotations, and
+# the firewall in front of the API today is infra/k8s/gateway/firewall.yaml.
+# It is kept as a reference for those rules (owner's decision D8,
+# docs/ingress-replacement/PLAN.md). It lived in the ingress-nginx namespace
+# until ingress-nginx was removed (7 Dec 2026); now it sits in hire-adda.
 # ============================================================
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: modsecurity-custom-rules
-  namespace: ingress-nginx
+  namespace: hire-adda
 data:
   modsecurity.conf: |
     # Enable ModSecurity

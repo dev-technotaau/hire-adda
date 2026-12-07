@@ -1,6 +1,6 @@
 # ============================================================
 # Platform Alert Rules
-# Certificates (cert-manager + the ingress controller), GitOps (Argo CD),
+# Certificates (cert-manager; what Envoy serves: edge-alerts.yaml), GitOps (Argo CD),
 # progressive delivery (Argo Rollouts) and backups (Velero).
 # Scraped by servicemonitors/platform-monitors.yaml.
 # ============================================================
@@ -54,20 +54,6 @@ spec:
             summary: 'Certificate {{ $labels.namespace }}/{{ $labels.name }} expires in {{ $value | humanizeDuration }}'
             description: 'Browsers and mail clients reject it once it expires. Renew it by hand if cert-manager still cannot.'
             runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#certificateexpirycritical'
-
-        # What the ingress controller is actually serving, whoever issued it.
-        # host "_" is the controller's self-signed fallback, not a real site.
-        - alert: IngressCertificateExpiringSoon
-          expr: |
-            (min by (host) (nginx_ingress_controller_ssl_expire_time_seconds{host!="_"}) - time()) < 14 * 86400
-          for: 1h
-          labels:
-            severity: warning
-            team: infra
-          annotations:
-            summary: 'The certificate ingress-nginx serves for {{ $labels.host }} expires in {{ $value | humanizeDuration }}'
-            description: 'The origin certificate behind Cloudflare is about to lapse. Once it does, Cloudflare in Full (strict) mode answers with error 526.'
-            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#ingresscertificateexpiringsoon'
 
         - alert: CertManagerDown
           expr: |

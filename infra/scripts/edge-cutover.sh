@@ -2,13 +2,13 @@
 # ============================================================
 # edge-cutover.sh — the server side of moving to the new front door
 # ============================================================
-# docs/ingress-replacement/RUNBOOK.md. The new front door (Envoy Gateway) runs
-# on the server's own network on 10443 (HTTPS) and 10080 (HTTP), beside
-# ingress-nginx on 443/80. This tool opens those ports in the firewall and, at
-# the port swap, redirects 443 -> 10443 and 80 -> 10080 for every address the
-# server owns (IPv4 and IPv6). New connections then reach Envoy at once; open
-# ones finish on ingress-nginx. Removing the redirect is the rollback, and is
-# just as immediate.
+# docs/ingress-replacement/RUNBOOK.md. The front door (Envoy Gateway) runs on
+# the server's own network on 10443 (HTTPS) and 10080 (HTTP). This tool opens
+# those ports in the firewall and, at the port swap, redirected 443 -> 10443 and
+# 80 -> 10080 for every address the server owns (IPv4 and IPv6). Since 7 Dec 2026
+# the redirect is the only way in: ingress-nginx, which listened on 443/80 and
+# made removing the redirect a rollback, is gone. unswap and close refuse while
+# nothing else listens there.
 #
 # Run on the server as root (sudo). Commands that change anything ask for
 # --yes. Keep infra/ansible/group_vars/all.yml (edge_stage) in step:
@@ -19,9 +19,11 @@
 #   swap              check Envoy answers, then redirect 443/80 to it, open
 #                     10443/10080 to everyone, and keep the redirect across
 #                     reboots (edge_stage: swapped)
-#   unswap            the rollback: remove the redirect and the open-to-all
-#                     rules (back to edge_stage: cloudflare)
-#   close             remove every rule this tool added (edge_stage: off)
+#   unswap            remove the redirect and the open-to-all rules (back to
+#                     edge_stage: cloudflare); only while something else
+#                     listens on 443/80
+#   close             remove every rule this tool added (edge_stage: off);
+#                     the same condition
 #   persist           the redirect and its boot-time unit, without the checks
 #                     (Ansible on a rebuilt server, before Envoy is running)
 #   redirect-on|off   the redirect alone (used by the boot-time unit)
@@ -76,7 +78,7 @@ redirect_off() {
     "$ipt" -t nat -F "$CHAIN" 2>/dev/null || true
     "$ipt" -t nat -X "$CHAIN" 2>/dev/null || true
   done
-  echo "redirect off: 443/80 reach whatever listens on them (ingress-nginx)"
+  echo "redirect off: 443/80 reach whatever listens on them"
 }
 
 # Envoy must be listening and answering before anything is sent to it.
@@ -153,8 +155,18 @@ ufw_everyone() {
   done
 }
 
+# Without the redirect, 443/80 reach only what listens on them. Since ingress-nginx
+# went (7 Dec 2026) nothing does, so removing it would take every site down.
+need_other_listener() {
+  local port
+  for port in 443 80; do
+    ss -Hltn "sport = :$port" | grep -q . ||
+      die "nothing but the redirect serves $port (ingress-nginx is gone): removing it would take every site down"
+  done
+}
+
 status() {
-  echo "== Listening (80, 443: ingress-nginx; $HTTP_PORT, $HTTPS_PORT: Envoy)"
+  echo "== Listening ($HTTP_PORT, $HTTPS_PORT: Envoy; 80, 443: nothing since ingress-nginx went)"
   ss -Hltn '( sport = :80 or sport = :443 or sport = :'"$HTTP_PORT"' or sport = :'"$HTTPS_PORT"' )' | awk '{print "  " $4}' | sort -u
   echo "== Redirect"
   local ipt
@@ -193,6 +205,7 @@ case "$cmd" in
     ;;
   unswap)
     need_root; need_yes
+    need_other_listener
     redirect_off
     remove_unit
     ufw_everyone delete
@@ -200,6 +213,7 @@ case "$cmd" in
     ;;
   close)
     need_root; need_yes
+    need_other_listener
     redirect_off
     remove_unit
     ufw_everyone delete
