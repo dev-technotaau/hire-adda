@@ -404,6 +404,9 @@ spec:
                 value: '443'
             remove:
               - Proxy
+              # Only the website's own page-cache fills may carry it (they
+              # never pass here); its request metrics trust it as one.
+              - x-page-cache-fill
         # The website sets its other headers itself (Next.js: CSP,
         # X-XSS-Protection: 0, Permissions-Policy).
         - type: ResponseHeaderModifier
@@ -518,6 +521,7 @@ spec:
                 value: '443'
             remove:
               - Proxy
+              - x-page-cache-fill # as on the website route
         - type: ResponseHeaderModifier
           responseHeaderModifier:
             set:

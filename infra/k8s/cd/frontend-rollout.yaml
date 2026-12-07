@@ -66,6 +66,11 @@ spec:
                 secretKeyRef:
                   name: backend-secrets
                   key: BFF_SECRET
+            - name: INDEXNOW_PING_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: backend-secrets
+                  key: INDEXNOW_PING_TOKEN
             - name: COOKIE_ACCESS_MAX_AGE_DAYS
               value: '7'
             - name: COOKIE_REFRESH_MAX_AGE_DAYS
@@ -85,6 +90,13 @@ spec:
                   name: backend-config
                   key: REDIS_URL
                   optional: true
+            # The page cache, as in apps/frontend/deployment.yaml (explained there).
+            - name: PAGE_CACHE_ENABLED
+              value: 'true'
+            - name: PAGE_CACHE_GROUPS
+              value: 'home,jobs'
+            - name: PAGE_CACHE_MAX_MB
+              value: '128'
           # Same as apps/frontend/deployment.yaml (sized there).
           resources:
             requests:

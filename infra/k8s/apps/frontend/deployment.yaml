@@ -139,13 +139,14 @@ spec:
                   optional: true
             # Page cache inside the website (lib/page-cache; docs/ingress-replacement,
             # Phase 2): public pages rendered once and served to later visitors
-            # with a fresh CSP nonce each. Off until switched on: set ENABLED to
-            # 'true', then widen GROUPS one step at a time (home,jobs → companies
-            # → static, or 'all'), watching frontend_page_cache_events. Pages are
-            # Buffers outside the JS heap, capped at MAX_MB per copy (the 4Gi limit
-            # leaves ~0.8Gi above the heap, see below).
+            # with a fresh CSP nonce each. On since 7 Dec 2026 for home and jobs;
+            # widen GROUPS one step at a time (→ companies → static, or 'all'),
+            # watching frontend_page_cache_events, after
+            # infra/tests/page-cache/render-twice.mjs passes (28 of 28 pages on
+            # 7 Dec). Pages are Buffers outside the JS heap, capped at MAX_MB per
+            # copy (the 4Gi limit leaves ~0.8Gi above the heap, see below).
             - name: PAGE_CACHE_ENABLED
-              value: 'false'
+              value: 'true'
             - name: PAGE_CACHE_GROUPS
               value: 'home,jobs'
             - name: PAGE_CACHE_MAX_MB
