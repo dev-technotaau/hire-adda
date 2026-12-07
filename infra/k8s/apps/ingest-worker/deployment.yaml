@@ -51,7 +51,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: ingest-worker
-          image: ghcr.io/dev-technotaau/hire-adda-backend:6c0150fa02f0d0b3394d4db9215dc0aa27270aef
+          image: ghcr.io/dev-technotaau/hire-adda-backend:2881cddc82c9f2e87b149c48224d711880234488
           imagePullPolicy: Always
           command: ['node', 'dist/ingest-worker.js']
           ports:
