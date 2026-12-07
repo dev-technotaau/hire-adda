@@ -22,6 +22,11 @@
 #
 # Timeouts, limits, sticky cookies: traffic-policies.yaml. Firewall:
 # firewall.yaml.
+#
+# References spell out what the API server would fill in (group, kind,
+# weight 1). Argo CD copies live canary weights back into what it applies
+# (RespectIgnoreDifferences), which brought those defaults with them and left a
+# route OutOfSync for good (7 Dec 2026). Keep them written out in new routes.
 # ============================================================
 
 # ── api.hireadda.in: firewall blocking (E22) ──
@@ -34,7 +39,9 @@ metadata:
     app.kubernetes.io/part-of: hire-adda
 spec:
   parentRefs:
-    - name: edge
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: edge
       sectionName: https
   hostnames:
     - api.hireadda.in
@@ -90,10 +97,14 @@ spec:
               - name: Permissions-Policy
                 value: camera=(), microphone=(self), geolocation=(self), interest-cohort=()
       backendRefs:
-        - name: backend
+        - group: ''
+          kind: Service
+          name: backend
           port: 5000
           weight: 100
-        - name: backend-canary
+        - group: ''
+          kind: Service
+          name: backend-canary
           port: 5000
           weight: 0
 ---
@@ -114,7 +125,9 @@ metadata:
     app.kubernetes.io/part-of: hire-adda
 spec:
   parentRefs:
-    - name: edge
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: edge
       sectionName: https
   hostnames:
     - api.hireadda.in
@@ -156,10 +169,14 @@ spec:
               - name: Permissions-Policy
                 value: camera=(), microphone=(self), geolocation=(self), interest-cohort=()
       backendRefs:
-        - name: backend
+        - group: ''
+          kind: Service
+          name: backend
           port: 5000
           weight: 100
-        - name: backend-canary
+        - group: ''
+          kind: Service
+          name: backend-canary
           port: 5000
           weight: 0
     - name: webhooks
@@ -199,10 +216,14 @@ spec:
               - name: Permissions-Policy
                 value: camera=(), microphone=(self), geolocation=(self), interest-cohort=()
       backendRefs:
-        - name: backend
+        - group: ''
+          kind: Service
+          name: backend
           port: 5000
           weight: 100
-        - name: backend-canary
+        - group: ''
+          kind: Service
+          name: backend-canary
           port: 5000
           weight: 0
     - name: partner
@@ -242,10 +263,14 @@ spec:
               - name: Permissions-Policy
                 value: camera=(), microphone=(self), geolocation=(self), interest-cohort=()
       backendRefs:
-        - name: backend
+        - group: ''
+          kind: Service
+          name: backend
           port: 5000
           weight: 100
-        - name: backend-canary
+        - group: ''
+          kind: Service
+          name: backend-canary
           port: 5000
           weight: 0
 ---
@@ -259,7 +284,9 @@ metadata:
     app.kubernetes.io/part-of: hire-adda
 spec:
   parentRefs:
-    - name: edge
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: edge
       sectionName: https
   hostnames:
     - api.hireadda.in
@@ -304,10 +331,14 @@ spec:
               - name: Permissions-Policy
                 value: camera=(), microphone=(self), geolocation=(self), interest-cohort=()
       backendRefs:
-        - name: backend
+        - group: ''
+          kind: Service
+          name: backend
           port: 5000
           weight: 100
-        - name: backend-canary
+        - group: ''
+          kind: Service
+          name: backend-canary
           port: 5000
           weight: 0
 ---
@@ -321,7 +352,9 @@ metadata:
     app.kubernetes.io/part-of: hire-adda
 spec:
   parentRefs:
-    - name: edge
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: edge
       sectionName: https
   hostnames:
     - hireadda.in
@@ -362,10 +395,14 @@ spec:
               - name: Referrer-Policy
                 value: strict-origin-when-cross-origin
       backendRefs:
-        - name: frontend
+        - group: ''
+          kind: Service
+          name: frontend
           port: 3000
           weight: 100
-        - name: frontend-canary
+        - group: ''
+          kind: Service
+          name: frontend-canary
           port: 3000
           weight: 0
 ---
@@ -379,7 +416,9 @@ metadata:
     app.kubernetes.io/part-of: hire-adda
 spec:
   parentRefs:
-    - name: edge
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: edge
       sectionName: https
   hostnames:
     - hireadda.in
@@ -410,8 +449,11 @@ spec:
             remove:
               - Proxy
       backendRefs:
-        - name: nginx
+        - group: ''
+          kind: Service
+          name: nginx
           port: 80
+          weight: 1
 ---
 # ── mta-sts.hireadda.in: the policy file only (E26) ──
 # Exactly one URL, never a redirect (RFC 8461 §3.3: senders don't follow 3xx);
@@ -425,7 +467,9 @@ metadata:
     app.kubernetes.io/part-of: hire-adda
 spec:
   parentRefs:
-    - name: edge
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: edge
       sectionName: https
   hostnames:
     - mta-sts.hireadda.in
@@ -463,10 +507,14 @@ spec:
               - name: Referrer-Policy
                 value: strict-origin-when-cross-origin
       backendRefs:
-        - name: frontend
+        - group: ''
+          kind: Service
+          name: frontend
           port: 3000
           weight: 100
-        - name: frontend-canary
+        - group: ''
+          kind: Service
+          name: frontend-canary
           port: 3000
           weight: 0
 ---
@@ -480,7 +528,9 @@ metadata:
     app.kubernetes.io/part-of: hire-adda
 spec:
   parentRefs:
-    - name: edge
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: edge
       sectionName: https
   hostnames:
     - mail.hireadda.in
@@ -518,8 +568,11 @@ spec:
               - name: Referrer-Policy
                 value: strict-origin-when-cross-origin
       backendRefs:
-        - name: nginx
+        - group: ''
+          kind: Service
+          name: nginx
           port: 80
+          weight: 1
 ---
 # ── grafana.hireadda.in, through our nginx ──
 apiVersion: gateway.networking.k8s.io/v1
@@ -531,7 +584,9 @@ metadata:
     app.kubernetes.io/part-of: hire-adda
 spec:
   parentRefs:
-    - name: edge
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: edge
       sectionName: https
   hostnames:
     - grafana.hireadda.in
@@ -567,8 +622,11 @@ spec:
               - name: X-Frame-Options
                 value: DENY
       backendRefs:
-        - name: nginx
+        - group: ''
+          kind: Service
+          name: nginx
           port: 80
+          weight: 1
 ---
 # ── logs.hireadda.in, through our nginx ──
 apiVersion: gateway.networking.k8s.io/v1
@@ -580,7 +638,9 @@ metadata:
     app.kubernetes.io/part-of: hire-adda
 spec:
   parentRefs:
-    - name: edge
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: edge
       sectionName: https
   hostnames:
     - logs.hireadda.in
@@ -616,8 +676,11 @@ spec:
               - name: X-Frame-Options
                 value: DENY
       backendRefs:
-        - name: nginx
+        - group: ''
+          kind: Service
+          name: nginx
           port: 80
+          weight: 1
 ---
 # ── argocd.hireadda.in: the Argo CD server, over HTTPS (E38) ──
 # ingress-nginx reaches it over HTTPS without checking its certificate. Here
@@ -632,7 +695,9 @@ metadata:
     app.kubernetes.io/part-of: hire-adda
 spec:
   parentRefs:
-    - name: edge
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: edge
       sectionName: https
   hostnames:
     - argocd.hireadda.in
@@ -663,9 +728,12 @@ spec:
             remove:
               - Proxy
       backendRefs:
-        - name: argocd-server
+        - group: ''
+          kind: Service
+          name: argocd-server
           namespace: argocd # ReferenceGrant in gateway.yaml
           port: 443
+          weight: 1
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: BackendTLSPolicy
@@ -695,7 +763,9 @@ metadata:
     app.kubernetes.io/part-of: hire-adda
 spec:
   parentRefs:
-    - name: edge
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: edge
       sectionName: https
   hostnames:
     - autoconfig.hireadda.in
@@ -726,7 +796,9 @@ metadata:
     app.kubernetes.io/part-of: hire-adda
 spec:
   parentRefs:
-    - name: edge
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: edge
       sectionName: https
   hostnames:
     - autodiscover.hireadda.in
@@ -756,7 +828,9 @@ metadata:
     app.kubernetes.io/part-of: hire-adda
 spec:
   parentRefs:
-    - name: edge
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: edge
       sectionName: https
   hostnames:
     - edge-test.hireadda.in
@@ -811,8 +885,11 @@ spec:
               - Access-Control-Allow-Origin
               - Access-Control-Allow-Credentials
       backendRefs:
-        - name: edge-echo
+        - group: ''
+          kind: Service
+          name: edge-echo
           port: 8080
+          weight: 1
 ---
 # ── Plain HTTP: every known site redirects to HTTPS with a 308 (E4) ──
 # Unknown names get a 404. Certificates no longer need port 80 (DNS-01).
@@ -825,7 +902,9 @@ metadata:
     app.kubernetes.io/part-of: hire-adda
 spec:
   parentRefs:
-    - name: edge
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: edge
       sectionName: http
   hostnames:
     - hireadda.in

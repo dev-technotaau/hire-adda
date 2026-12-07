@@ -284,11 +284,15 @@ spec:
             periodSeconds: 2
             failureThreshold: 30
           # Through ModSecurity, so a pod that can't check requests takes
-          # itself out of service.
+          # itself out of service. With a name as the Host: the kubelet would
+          # send the pod's IP, which rule 920350 logs on every probe.
           readinessProbe:
             httpGet:
               path: /
               port: http
+              httpHeaders:
+                - name: Host
+                  value: localhost
             periodSeconds: 5
             timeoutSeconds: 3
             failureThreshold: 2

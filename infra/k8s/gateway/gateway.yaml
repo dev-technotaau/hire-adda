@@ -122,6 +122,17 @@ spec:
         # Envoy Gateway always makes one. ClusterIP gives the Gateway an
         # address (a LoadBalancer would stay pending without ServiceLB).
         type: ClusterIP
+        # IPv4 only. The proxy itself listens on IPv4 and IPv6 on the node
+        # (ipFamily above), but the cluster's Service network is IPv4 only
+        # (10.43.0.0/16). Without this Envoy Gateway asks for both, Kubernetes
+        # refuses the Service, and the Gateway reports AddressNotAssigned.
+        patch:
+          type: StrategicMerge
+          value:
+            spec:
+              ipFamilyPolicy: SingleStack
+              ipFamilies:
+                - IPv4
 ---
 # ── The class: Envoy Gateway's controller, with the settings above ──
 apiVersion: gateway.networking.k8s.io/v1
