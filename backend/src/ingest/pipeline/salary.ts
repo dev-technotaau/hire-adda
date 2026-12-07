@@ -25,13 +25,47 @@ export interface SalaryResult {
 }
 
 const CURRENCY_SIGNS: Array<[RegExp, string]> = [
-  [/₹|\binr\b|\brs\.?(?=\s|\d)|\brupees?\b/i, 'INR'],
+  [/₹|\binr\b|\brs\.?(?=\s|\d|$)|\brupees?\b/i, 'INR'],
   [/\$|\busd\b/i, 'USD'],
   [/€|\beur\b/i, 'EUR'],
   [/£|\bgbp\b/i, 'GBP'],
   [/\baed\b/i, 'AED'],
   [/\bsgd\b/i, 'SGD'],
 ];
+
+/** ISO 4217 codes the runtime knows (Node lists them all). */
+const ISO_CURRENCIES: ReadonlySet<string> = new Set(
+  typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('currency') : []
+);
+
+/** "&#8377;", "&#x20B9;", "&amp;": feeds send currency fields HTML-escaped. */
+function decodeEntities(value: string): string {
+  const char = (code: number, raw: string) =>
+    Number.isInteger(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : raw;
+  return value
+    .replace(/&#x([0-9a-f]{1,6});?/gi, (raw, hex: string) => char(parseInt(hex, 16), raw))
+    .replace(/&#(\d{1,7});?/g, (raw, dec: string) => char(Number(dec), raw))
+    .replace(/&amp;?/gi, '&')
+    .replace(/&nbsp;?/gi, ' ');
+}
+
+/**
+ * A source's currency field as an ISO 4217 code: a code in any case, a sign or a
+ * word ("₹", "Rs.", "rupees", "$"), escaped or not. `undefined` when the source
+ * states none; `null` when it states one that can't be read. The first three
+ * characters of the field used to be stored as the code: "&AM", from an escaped
+ * "&amp;…", made every page that showed the job's salary fail (7 Dec 2026).
+ */
+export function readCurrency(raw: string | null | undefined): string | null | undefined {
+  if (raw === null || raw === undefined) return undefined;
+  const value = decodeEntities(raw).trim();
+  if (!value) return undefined;
+  const code = value.toUpperCase();
+  if (/^[A-Z]{3}$/.test(code) && (ISO_CURRENCIES.size === 0 || ISO_CURRENCIES.has(code))) {
+    return code;
+  }
+  return CURRENCY_SIGNS.find(([re]) => re.test(value))?.[1] ?? null;
+}
 
 function periodOf(text: string | null | undefined): SalaryType | 'DAY' | 'WEEK' | null {
   if (!text) return null;
@@ -179,10 +213,19 @@ export function parseSalary(input: {
     if (period === 'DAY' || period === 'WEEK') {
       return { salary: null, flags: [`SALARY_${period}_RATE`] };
     }
+    // No currency stated means rupees, as before. One stated but unreadable is
+    // looked for in the salary text; failing that the figures alone would be a
+    // guess, so the salary is left out and flagged.
+    const stated = readCurrency(input.currency);
+    const currency =
+      stated === undefined
+        ? 'INR'
+        : (stated ?? CURRENCY_SIGNS.find(([re]) => re.test(input.text ?? ''))?.[1] ?? null);
+    if (currency === null) return { salary: null, flags: ['SALARY_CURRENCY_UNREADABLE'] };
     return finalise({
       min: typeof input.min === 'number' ? input.min : null,
       max: typeof input.max === 'number' ? input.max : null,
-      currency: (input.currency ?? 'INR').toUpperCase().slice(0, 3),
+      currency,
       period: period,
     });
   }

@@ -4,6 +4,23 @@
  */
 
 /**
+ * The code itself when Intl can format money in it, else null. Codes come from
+ * job sources, plans and settings, and Intl throws on a malformed one: a job
+ * imported with currency "&AM" took down the whole job list that showed its
+ * salary (7 Dec 2026).
+ */
+export function formattableCurrency(code: string | null | undefined): string | null {
+  const upper = code?.trim().toUpperCase();
+  if (!upper || !/^[A-Z]{3}$/.test(upper)) return null;
+  try {
+    new Intl.NumberFormat('en', { style: 'currency', currency: upper });
+    return upper;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Compact human display for large money values — "₹50 Cr" (en-IN
  * digit grouping/units for INR), "$50M", "€2.5M". Used as the
  * dual-written display string for Total Funding Raised so every legacy

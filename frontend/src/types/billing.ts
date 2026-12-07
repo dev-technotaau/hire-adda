@@ -3,6 +3,7 @@
  * Prisma enums. Kept in sync by hand. When backend types change, update
  * here and run `npm run type-check` on both sides.
  */
+import { formattableCurrency } from '@/lib/currency';
 
 export type PlanCategory =
   | 'CANDIDATE_PREMIUM'
@@ -167,9 +168,14 @@ export function renewalLabel(plan: CyclePlan): string | null {
 /** Format paise as Indian currency (₹X,YYY). */
 export function formatPaise(paise: number, currency = 'INR'): string {
   if (currency !== 'INR') {
+    // The billing API checks only that a code has 3 characters
+    const code = formattableCurrency(currency);
+    if (!code) {
+      return `${currency} ${(paise / 100).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
+    }
     return new Intl.NumberFormat('en-IN', {
       style: 'currency',
-      currency,
+      currency: code,
       minimumFractionDigits: 2,
     }).format(paise / 100);
   }

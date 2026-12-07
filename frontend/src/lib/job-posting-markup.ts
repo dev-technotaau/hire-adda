@@ -17,6 +17,7 @@ import {
   type JobLocation,
   type JobPostingInput,
 } from '@/lib/json-ld';
+import { formattableCurrency } from '@/lib/currency';
 import { jobPostedAt } from '@/lib/utils';
 import type { PublicJobDetailResult } from '@/services/public-jobs.service';
 import { alsoAtCompany, benefitName, jobOwnBenefitItems } from '@/lib/benefits-catalog';
@@ -94,8 +95,11 @@ function salaryOf(job: PublicJob): JobPostingInput['baseSalary'] {
   const min = amount(job.salaryMin);
   const max = amount(job.salaryMax);
   if (min === undefined && max === undefined) return undefined;
+  // A currency that isn't a real code would make the markup invalid: no salary then
+  const currency = job.currency ? formattableCurrency(job.currency) : 'INR';
+  if (!currency) return undefined;
   return {
-    currency: job.currency ?? 'INR',
+    currency,
     min,
     max,
     unitText: UNIT_OF[job.salaryType ?? ''] ?? 'YEAR',

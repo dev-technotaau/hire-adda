@@ -94,7 +94,7 @@ spec:
             - name: PAGE_CACHE_ENABLED
               value: 'true'
             - name: PAGE_CACHE_GROUPS
-              value: 'home,jobs'
+              value: 'all'
             - name: PAGE_CACHE_MAX_MB
               value: '128'
           # Same as apps/frontend/deployment.yaml (sized there).

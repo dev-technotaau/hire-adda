@@ -112,6 +112,17 @@ describe('a job posted here', () => {
       jobPostingInputFor(native({ salaryMin: '25000', salaryNotDisclosed: true }), url)!.baseSalary,
     ).toBeUndefined();
   });
+
+  // An imported job carried currency "&AM" (7 Dec 2026): invalid markup, so no salary
+  it('leaves out a salary whose currency is not a real code', () => {
+    expect(
+      jobPostingInputFor(native({ salaryMin: '25000', currency: '&AM' }), url)!.baseSalary,
+    ).toBeUndefined();
+    expect(
+      jobPostingInputFor(native({ salaryMin: '25000', currency: 'usd' }), url)!.baseSalary
+        ?.currency,
+    ).toBe('USD');
+  });
 });
 
 describe('where the job is', () => {

@@ -1,6 +1,7 @@
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { format, formatDistanceToNow, parseISO } from 'date-fns';
+import { formattableCurrency } from './currency';
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -74,10 +75,16 @@ export function jobPostedAt(job: {
   );
 }
 
-export function formatCurrency(amount: number, currency: string = 'INR'): string {
+/**
+ * Money with its currency sign. No currency means rupees; one that can't be
+ * formatted shows the bare figure rather than failing the page (7 Dec 2026).
+ */
+export function formatCurrency(amount: number, currency: string | null = 'INR'): string {
+  const code = currency ? formattableCurrency(currency) : 'INR';
+  if (!code) return amount.toLocaleString('en-IN', { maximumFractionDigits: 0 });
   return new Intl.NumberFormat('en-IN', {
     style: 'currency',
-    currency,
+    currency: code,
     minimumFractionDigits: 0,
     maximumFractionDigits: 0,
   }).format(amount);
@@ -86,7 +93,7 @@ export function formatCurrency(amount: number, currency: string = 'INR'): string
 export function formatSalaryRange(
   min?: number | null,
   max?: number | null,
-  currency: string = 'INR',
+  currency: string | null = 'INR',
 ): string {
   if (!min && !max) return 'Not Disclosed';
   if (min && max) return `${formatCurrency(min, currency)} - ${formatCurrency(max, currency)}`;

@@ -4,7 +4,7 @@
  * period only when the source gives none; day and week rates aren't stored.
  */
 import { SalaryType } from '@prisma/client';
-import { parseSalary, parseSalaryText } from '../salary';
+import { parseSalary, parseSalaryText, readCurrency } from '../salary';
 
 describe('parseSalaryText', () => {
   it.each([
@@ -103,5 +103,62 @@ describe('parseSalary', () => {
       type: SalaryType.ANNUAL,
       currency: 'INR',
     });
+  });
+});
+
+// A currency field holds a code, a sign or a word, sometimes HTML-escaped. Its first
+// three characters used to be stored as the code: "&AM" from "&amp;…" (7 Dec 2026).
+describe('readCurrency', () => {
+  it.each([
+    ['INR', 'INR'],
+    ['inr', 'INR'],
+    [' usd ', 'USD'],
+    ['JPY', 'JPY'],
+    ['₹', 'INR'],
+    ['Rs.', 'INR'],
+    ['Rs', 'INR'],
+    ['rupees', 'INR'],
+    ['$', 'USD'],
+    ['€', 'EUR'],
+    ['&#8377;', 'INR'],
+    ['&#x20B9;', 'INR'],
+  ])('reads %p as %p', (raw, code) => {
+    expect(readCurrency(raw)).toBe(code);
+  });
+
+  it.each([['&amp;'], ['&AM'], ['LPA'], ['per month'], ['XX1']])('cannot read %p', (raw) => {
+    expect(readCurrency(raw)).toBeNull();
+  });
+
+  it.each([[null], [undefined], [''], ['   ']])('finds no currency stated in %p', (raw) => {
+    expect(readCurrency(raw)).toBeUndefined();
+  });
+});
+
+describe('parseSalary: the stated currency', () => {
+  it('means rupees when the source states none', () => {
+    expect(parseSalary({ min: 300_000, max: 500_000, period: 'yearly' }).salary?.currency).toBe(
+      'INR'
+    );
+  });
+
+  it('reads an escaped sign', () => {
+    expect(
+      parseSalary({ min: 300_000, max: 500_000, currency: '&#8377;', period: 'yearly' }).salary
+        ?.currency
+    ).toBe('INR');
+  });
+
+  it('looks in the salary text when the field cannot be read', () => {
+    expect(
+      parseSalary({ min: 120_000, max: 140_000, currency: '&amp;', text: '$120,000 - $140,000' })
+        .salary?.currency
+    ).toBe('USD');
+  });
+
+  it('leaves the salary out, flagged, rather than guess a currency', () => {
+    expect(parseSalary({ min: 20_000, max: 30_000, currency: '&amp;', period: 'monthly' })).toEqual(
+      { salary: null, flags: ['SALARY_CURRENCY_UNREADABLE'] }
+    );
   });
 });
