@@ -129,3 +129,51 @@ spec:
   usages:
     - digital signature
     - key encipherment
+---
+# Argo CD, as Envoy serves it (Gateway listener, ReferenceGrant in gateway.yaml)
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: argocd-tls
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  secretName: argocd-tls
+  dnsNames:
+    - argocd.hireadda.in
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: letsencrypt-prod
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  usages:
+    - digital signature
+    - key encipherment
+---
+# The Argo CD server's own: Envoy checks it (BackendTLSPolicy argocd-server)
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: argocd-server-tls
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  secretName: argocd-server-tls
+  dnsNames:
+    - argocd.hireadda.in
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: letsencrypt-prod
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  usages:
+    - digital signature
+    - key encipherment
