@@ -24,23 +24,13 @@ server:
   # The full health check also asks the repo server, so it fails with it (below)
   livenessProbe:
     timeoutSeconds: 5
+  # Off since 7 Dec 2026, with ingress-nginx: Envoy Gateway serves
+  # argocd.hireadda.in (infra/k8s/gateway/routes.yaml, route argocd), and the
+  # two certificates this Ingress used to get from cert-manager, argocd-tls
+  # (Envoy's) and argocd-server-tls (the server's own, which Envoy checks), are
+  # Certificates in infra/k8s/gateway/certificates.yaml.
   ingress:
-    enabled: true
-    ingressClassName: nginx
-    annotations:
-      cert-manager.io/cluster-issuer: letsencrypt-prod
-      # ECDSA P-256 keys (owner's decision D6, 7 Dec 2026); takes effect on the
-      # next `helm upgrade argocd` (docs/ingress-replacement/RUNBOOK.md).
-      cert-manager.io/private-key-algorithm: ECDSA
-      cert-manager.io/private-key-size: '256'
-      nginx.ingress.kubernetes.io/ssl-redirect: 'true'
-      nginx.ingress.kubernetes.io/backend-protocol: 'HTTPS'
-    hostname: argocd.hireadda.in
-    tls: true
-    extraTls:
-      - secretName: argocd-tls
-        hosts:
-          - argocd.hireadda.in
+    enabled: false
 
 # ── Controller ──
 controller:
