@@ -27,12 +27,9 @@ spec:
       maxSurge: 1
       maxUnavailable: 1
       scaleDownDelaySeconds: 30
-      # Both front doors split canary traffic while sites move between them
-      # (docs/ingress-replacement): ingress-nginx through its canary Ingress, Envoy
-      # Gateway through these routes' weights (Gateway API plugin).
+      # The canary's share of traffic is set on Envoy Gateway's routes (Gateway
+      # API plugin; docs/ingress-replacement). ingress-nginx is gone (7 Dec 2026).
       trafficRouting:
-        nginx:
-          stableIngress: api-ingress
         plugins:
           argoproj-labs/gatewayAPI:
             namespace: hire-adda
