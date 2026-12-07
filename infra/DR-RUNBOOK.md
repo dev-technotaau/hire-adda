@@ -135,6 +135,14 @@
    helm install kube-prometheus-stack prometheus-community/kube-prometheus-stack -n monitoring --version 82.13.6 -f infra/k8s/monitoring/kube-prometheus-values.yaml
    helm install argocd argo/argo-cd --namespace argocd -f ...
    ```
+   The new front door (Envoy Gateway, docs/ingress-replacement) once installed: the Ansible
+   playbooks reinstall it (`Install Envoy Gateway`, then the Argo CD app `hire-adda-gateway`).
+   If `edge_stage` in `infra/ansible/group_vars/all.yml` is `swapped`, `01-harden.yml` also puts
+   back the 443 → 10443 and 80 → 10080 redirect; by hand: `sudo hireadda-edge-cutover swap --yes`.
+   ```bash
+   helm upgrade --install eg oci://docker.io/envoyproxy/gateway-helm --version v1.9.4 \
+     -n envoy-gateway-system --create-namespace -f infra/k8s/gateway/envoy-gateway-values.yaml
+   ```
 7. **Restore mail server:**
    ```bash
    cd infra/mail

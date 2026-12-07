@@ -1,0 +1,33 @@
+# ============================================================
+# Front door test host (edge-test.hireadda.in echo app) — Network Policy
+# infra/k8s/gateway/edge-test.yaml
+# Allows: ingress on 8080 from the new front door (see waf-policy.yaml).
+# Allows: egress to DNS only.
+# ============================================================
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: edge-echo-netpol
+  namespace: hire-adda
+spec:
+  podSelector:
+    matchLabels:
+      app: edge-echo
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: envoy-gateway-system
+      ports:
+        - port: 8080
+          protocol: TCP
+  egress:
+    - to: []
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP

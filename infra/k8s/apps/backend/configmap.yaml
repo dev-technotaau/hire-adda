@@ -34,6 +34,11 @@ data:
   DATABASE_POOL_SIZE: '10'
   DATABASE_POOL_TIMEOUT: '10'
   DATABASE_SSL_MODE: 'disable'
+  # PgBouncer (apps/pgbouncer), for the API and the ingest worker (it reads
+  # this ConfigMap too). Each process checks it before using it and goes back
+  # to DATABASE_URL's postgres:5432 by itself if it stops answering. Delete the
+  # line to switch it off. Kubernetes only: infra/docker/.env leaves it unset.
+  DATABASE_POOLER_HOST: 'pgbouncer:6432'
 
   # ── Redis (LOCAL — Phase 2 override, shadows SealedSecret cloud values) ──
   REDIS_HOST: 'redis'

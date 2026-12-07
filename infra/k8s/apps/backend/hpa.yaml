@@ -1,8 +1,19 @@
 # ============================================================
 # Backend API — Horizontal Pod Autoscaler
-# On 16GB VPS: max 2 replicas. A canary keeps every stable pod and adds
-# new ones; at 3 the second new pod found no room and the 28 Oct 2026
-# rollout stuck at 50% while the node thrashed.
+# 2 to 3 copies (7 Dec 2026, docs/scaling/PLAN.md step 1; was 2/2 from the
+# 16 GB server, where a third copy left a canary no room). Node.js runs
+# requests on one thread, so each copy uses about one core: a third copy
+# lets the API use more of the 8-core server when it's busy.
+#
+# Scales on CPU only, as an absolute value: a copy is added when the average
+# passes 700m (of its 2-core limit). Memory isn't a target: a Node.js copy
+# doesn't give memory back after scaling out, so it held the old autoscaler
+# at its maximum.
+#
+# Each copy keeps its reservation (500m CPU, 2Gi), as the owner asked. Both
+# apps at 3 copies reserve 6.05 of 7 cores and 23.8 of 27.1 GiB; a deploy
+# then adds one new pod per app, and the second may wait a moment for the
+# first's old pod to go before it starts. The rollout carries on by itself.
 # ============================================================
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
@@ -17,30 +28,24 @@ spec:
     kind: Rollout
     name: backend
   minReplicas: 2
-  maxReplicas: 2
+  maxReplicas: 3
   metrics:
     - type: Resource
       resource:
         name: cpu
         target:
-          type: Utilization
-          averageUtilization: 70
-    - type: Resource
-      resource:
-        name: memory
-        target:
-          type: Utilization
-          averageUtilization: 80
+          type: AverageValue
+          averageValue: 700m
   behavior:
-    scaleDown:
-      stabilizationWindowSeconds: 300
-      policies:
-        - type: Pods
-          value: 1
-          periodSeconds: 300
     scaleUp:
       stabilizationWindowSeconds: 60
       policies:
         - type: Pods
           value: 1
           periodSeconds: 60
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+        - type: Pods
+          value: 1
+          periodSeconds: 300

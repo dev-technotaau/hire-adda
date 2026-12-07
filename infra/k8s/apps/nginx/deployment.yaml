@@ -1,5 +1,10 @@
 # ============================================================
 # Nginx — Deployment (reverse proxy, matches Docker nginx)
+# Two copies (hpa.yaml keeps the count: Argo CD ignores Deployment replicas),
+# never both down (pdb.yaml), each replaced only after its successor is Ready.
+# Rate limits are counted per copy (decision D9, docs/ingress-replacement):
+# a visitor's budget can reach twice one copy's; the API's own Redis-backed
+# limiters stay the authoritative ones.
 # ============================================================
 apiVersion: apps/v1
 kind: Deployment
@@ -13,7 +18,8 @@ metadata:
     app.kubernetes.io/component: proxy
     app.kubernetes.io/part-of: hire-adda
 spec:
-  replicas: 1
+  # Fresh clusters only; nginx-hpa owns the count afterwards.
+  replicas: 2
   revisionHistoryLimit: 5
   strategy:
     type: RollingUpdate
@@ -45,7 +51,10 @@ spec:
           type: RuntimeDefault
       containers:
         - name: nginx
-          image: nginx:1.27-alpine
+          # 1.30 stable branch, pinned (multi-arch index digest, 25 Nov 2026).
+          # The 1.27 branch stopped getting fixes in April 2025. CI runs
+          # `nginx -t` on configmap.yaml with this image (.github/workflows/ci.yml).
+          image: nginx:1.30.8-alpine@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3
           ports:
             - name: http
               containerPort: 80
@@ -76,6 +85,12 @@ spec:
             periodSeconds: 5
             timeoutSeconds: 3
             failureThreshold: 3
+          # The Service drops this copy before nginx stops; the image's stop
+          # signal (SIGQUIT) then lets nginx finish the requests it holds.
+          lifecycle:
+            preStop:
+              exec:
+                command: ['/bin/sh', '-c', 'sleep 5']
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
@@ -128,4 +143,5 @@ spec:
         - name: run
           emptyDir:
             sizeLimit: 1Mi
-      terminationGracePeriodSeconds: 10
+      # preStop (5 s) + graceful quit; Grafana's WebSockets reconnect by themselves.
+      terminationGracePeriodSeconds: 60

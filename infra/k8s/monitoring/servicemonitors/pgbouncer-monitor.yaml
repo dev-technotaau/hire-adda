@@ -1,0 +1,26 @@
+# ============================================================
+# PgBouncer — ServiceMonitor (pgbouncer-exporter, a sidecar in each copy)
+# Each copy is scraped on its own: pools and waits are per copy.
+# Alerts: alerting-rules/datastore-alerts.yaml (PgBouncerDown,
+# PgBouncerClientsWaiting, DatabasePoolerBypassed).
+# ============================================================
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: pgbouncer-monitor
+  namespace: monitoring
+  labels:
+    app: pgbouncer
+    release: kube-prometheus-stack
+spec:
+  namespaceSelector:
+    matchNames:
+      - hire-adda
+  selector:
+    matchLabels:
+      app: pgbouncer
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 30s
+      scrapeTimeout: 10s

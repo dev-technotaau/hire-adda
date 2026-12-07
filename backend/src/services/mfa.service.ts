@@ -16,7 +16,7 @@ import {
 import { AuditService } from './audit.service';
 import { AppError } from '../middleware/error';
 import logger from '../config/logger';
-import bcrypt from 'bcryptjs';
+import { verifyPassword } from '../utils/password';
 import type { TokenPayload } from '../utils/jwt';
 import { signAccessToken } from '../utils/jwt';
 import { createRefreshToken } from './token.service';
@@ -184,7 +184,7 @@ export const enableMfa = async (
 
   // Verify password before enabling MFA (skipped for privileged super-admin operations)
   if (password) {
-    if (!user.password || !(await bcrypt.compare(password, user.password))) {
+    if (!user.password || !(await verifyPassword(password, user.password))) {
       return { success: false, error: 'Invalid password.' };
     }
   }
@@ -309,7 +309,7 @@ export const disableMfa = async (
     return { success: false, error: 'Account uses social login (no password set).' };
   }
 
-  const isPasswordValid = await bcrypt.compare(password, user.password);
+  const isPasswordValid = await verifyPassword(password, user.password);
   if (!isPasswordValid) {
     return { success: false, error: 'Invalid password.' };
   }
@@ -533,7 +533,7 @@ export const regenerateBackupCodes = async (
     return { success: false, error: 'Account uses social login (no password set).' };
   }
 
-  const isPasswordValid = await bcrypt.compare(password, user.password);
+  const isPasswordValid = await verifyPassword(password, user.password);
   if (!isPasswordValid) {
     return { success: false, error: 'Invalid password.' };
   }

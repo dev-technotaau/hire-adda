@@ -1,0 +1,63 @@
+# ============================================================
+# Network Policy — PgBouncer (apps/pgbouncer)
+# In: the API and the ingest worker on 6432, Prometheus on 9127 (exporter).
+# Out: Postgres on 5432, and DNS. Nothing else.
+# Until this policy and the matching rules in backend-, ingest-worker- and
+# postgres-policy are applied, the app's check of the pooler fails and it
+# keeps connecting to Postgres directly.
+# ============================================================
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: pgbouncer-netpol
+  namespace: hire-adda
+spec:
+  podSelector:
+    matchLabels:
+      app: pgbouncer
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    # The API (and its migrate pods, which carry app=backend but connect
+    # directly through DIRECT_URL)
+    - from:
+        - podSelector:
+            matchLabels:
+              app: backend
+      ports:
+        - port: 6432
+          protocol: TCP
+    # The external jobs engine's worker
+    - from:
+        - podSelector:
+            matchLabels:
+              app: ingest-worker
+      ports:
+        - port: 6432
+          protocol: TCP
+    # Prometheus scrapes pgbouncer-exporter
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - port: 9127
+          protocol: TCP
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app: postgres
+      ports:
+        - port: 5432
+          protocol: TCP
+    - to: []
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP

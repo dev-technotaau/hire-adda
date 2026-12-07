@@ -10,7 +10,7 @@
 # ArgoCD excludes *.json files (not K8s resources) and this file
 # is just a reference — not applied as a K8s resource.
 #
-# Dashboard JSON source files (9 total):
+# Dashboard JSON source files (10 total):
 #   1. hire-adda-overview.json — HTTP rates, latency, errors, queues
 #   2. node-resources.json — CPU, memory, disk, network
 #   3. redis-dashboard.json — Memory, hit rate, ops/s, evictions
@@ -24,6 +24,9 @@
 #   9. platform-health.json — synthetic probes, certificates, Argo CD and
 #      Rollouts, Velero, PostgreSQL, BullMQ jobs, Node.js heaps, and the
 #      tracing/logging pipeline
+#  10. edge-envoy.json — the new front door (Envoy Gateway): answers by class,
+#      latency, each route's traffic and 5xx, firewall checks, rate limiting,
+#      certificates, memory (docs/ingress-replacement)
 #
 # Manual provisioning (the same as the deploy step), from this directory:
 #   for f in *.json; do

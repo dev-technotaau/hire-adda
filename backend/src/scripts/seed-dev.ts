@@ -25,16 +25,12 @@ import {
   NotificationType,
 } from '@prisma/client';
 import prisma from '../config/prisma';
-import bcrypt from 'bcryptjs';
+import { hashPassword } from '../utils/password';
 import dotenv from 'dotenv';
 
 dotenv.config();
 
 const DEFAULT_PASSWORD = 'Test@12345';
-
-async function hashPassword(password: string): Promise<string> {
-  return bcrypt.hash(password, 12);
-}
 
 async function seed() {
   console.log('Seeding development database...\n');

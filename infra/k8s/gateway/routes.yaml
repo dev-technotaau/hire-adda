@@ -1,0 +1,946 @@
+# ============================================================
+# The new front door's routes (docs/ingress-replacement/PLAN.md §2.3)
+# ============================================================
+# The same sites and paths as infra/k8s/ingress/ingress.yaml, plus mail
+# auto-setup (owner's decision D5) and a test host.
+#
+# Every rule that reaches an app sets what ingress-nginx sent it (E8, E10):
+#   X-Real-IP and X-Forwarded-For: the visitor's address only, as Envoy
+#     determined it (gateway.yaml: from Cloudflare's X-Forwarded-For on
+#     connections from Cloudflare, else the connection's own address).
+#     Whatever a client sent in these headers is replaced. The website's BFF
+#     reads X-Real-IP first; the API trusts private hops only (app.ts).
+#   X-Forwarded-Proto/-Scheme, X-Scheme: https. X-Forwarded-Host: the Host.
+#   X-Forwarded-Port: 443 (Envoy itself listens on 10443).
+#   Proxy: removed (httpoxy), as ingress-nginx does.
+# Each site's security headers (E6) are set on its rules; HSTS and nosniff are
+# added to every HTTPS answer in gateway.yaml.
+#
+# Canary deploys: the website and API rules list the canary Service at weight
+# 0. Argo Rollouts' Gateway API plugin moves the weights during a canary
+# (RUNBOOK.md step 7); Argo CD ignores the weights (hire-adda-gateway).
+#
+# Timeouts, limits, sticky cookies: traffic-policies.yaml. Firewall:
+# firewall.yaml.
+# ============================================================
+
+# ── api.hireadda.in: firewall blocking (E22) ──
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: api
+  namespace: hire-adda
+  labels:
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  parentRefs:
+    - name: edge
+      sectionName: https
+  hostnames:
+    - api.hireadda.in
+  rules:
+    # E25: /metrics (Prometheus) and /api/v1/internal/* (Alertmanager) are for
+    # callers inside the cluster only. Any case, any depth, dot segments
+    # resolved first. Regular expressions outrank every prefix rule.
+    - name: cluster-only
+      matches:
+        - path:
+            type: RegularExpression
+            value: '(?i)^/(metrics|api/v1/internal)(/.*)?$'
+      filters:
+        - type: ExtensionRef
+          extensionRef:
+            group: gateway.envoyproxy.io
+            kind: HTTPRouteFilter
+            name: not-found
+    - name: app
+      matches:
+        - path:
+            type: PathPrefix
+            value: /
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - name: X-Real-IP
+                value: '%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%'
+              - name: X-Forwarded-For
+                value: '%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%'
+              - name: X-Forwarded-Proto
+                value: https
+              - name: X-Forwarded-Scheme
+                value: https
+              - name: X-Scheme
+                value: https
+              - name: X-Forwarded-Host
+                value: '%REQ(:AUTHORITY)%'
+              - name: X-Forwarded-Port
+                value: '443'
+            remove:
+              - Proxy
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set:
+              - name: X-Frame-Options
+                value: SAMEORIGIN
+              - name: X-XSS-Protection
+                value: 1; mode=block
+              - name: Referrer-Policy
+                value: strict-origin-when-cross-origin
+              - name: Permissions-Policy
+                value: camera=(), microphone=(self), geolocation=(self), interest-cohort=()
+      backendRefs:
+        - name: backend
+          port: 5000
+          weight: 100
+        - name: backend-canary
+          port: 5000
+          weight: 0
+---
+# ── api.hireadda.in: paths the firewall never inspects ──
+# ingress-nginx turns ModSecurity off for these (rules 1010, 1012, 1014): the
+# Socket.IO connection (and its long-polling fallback), provider webhooks
+# (signed, IP-checked, rate-limited by the API) and the partner push API
+# (keyed, allow-listed, up to 5 MB of job HTML). Rule 1011 (any request with
+# "Upgrade: websocket") is not carried over: Socket.IO is the API's only
+# WebSocket and is covered by its path, and on any other path the header would
+# only switch the firewall off.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: api-exempt
+  namespace: hire-adda
+  labels:
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  parentRefs:
+    - name: edge
+      sectionName: https
+  hostnames:
+    - api.hireadda.in
+  rules:
+    - name: socket-io
+      matches:
+        - path:
+            type: PathPrefix
+            value: /socket.io/
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - name: X-Real-IP
+                value: '%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%'
+              - name: X-Forwarded-For
+                value: '%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%'
+              - name: X-Forwarded-Proto
+                value: https
+              - name: X-Forwarded-Scheme
+                value: https
+              - name: X-Scheme
+                value: https
+              - name: X-Forwarded-Host
+                value: '%REQ(:AUTHORITY)%'
+              - name: X-Forwarded-Port
+                value: '443'
+            remove:
+              - Proxy
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set:
+              - name: X-Frame-Options
+                value: SAMEORIGIN
+              - name: X-XSS-Protection
+                value: 1; mode=block
+              - name: Referrer-Policy
+                value: strict-origin-when-cross-origin
+              - name: Permissions-Policy
+                value: camera=(), microphone=(self), geolocation=(self), interest-cohort=()
+      backendRefs:
+        - name: backend
+          port: 5000
+          weight: 100
+        - name: backend-canary
+          port: 5000
+          weight: 0
+    - name: webhooks
+      matches:
+        - path:
+            type: PathPrefix
+            value: /api/v1/webhooks/
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - name: X-Real-IP
+                value: '%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%'
+              - name: X-Forwarded-For
+                value: '%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%'
+              - name: X-Forwarded-Proto
+                value: https
+              - name: X-Forwarded-Scheme
+                value: https
+              - name: X-Scheme
+                value: https
+              - name: X-Forwarded-Host
+                value: '%REQ(:AUTHORITY)%'
+              - name: X-Forwarded-Port
+                value: '443'
+            remove:
+              - Proxy
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set:
+              - name: X-Frame-Options
+                value: SAMEORIGIN
+              - name: X-XSS-Protection
+                value: 1; mode=block
+              - name: Referrer-Policy
+                value: strict-origin-when-cross-origin
+              - name: Permissions-Policy
+                value: camera=(), microphone=(self), geolocation=(self), interest-cohort=()
+      backendRefs:
+        - name: backend
+          port: 5000
+          weight: 100
+        - name: backend-canary
+          port: 5000
+          weight: 0
+    - name: partner
+      matches:
+        - path:
+            type: PathPrefix
+            value: /api/v1/partner/
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - name: X-Real-IP
+                value: '%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%'
+              - name: X-Forwarded-For
+                value: '%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%'
+              - name: X-Forwarded-Proto
+                value: https
+              - name: X-Forwarded-Scheme
+                value: https
+              - name: X-Scheme
+                value: https
+              - name: X-Forwarded-Host
+                value: '%REQ(:AUTHORITY)%'
+              - name: X-Forwarded-Port
+                value: '443'
+            remove:
+              - Proxy
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set:
+              - name: X-Frame-Options
+                value: SAMEORIGIN
+              - name: X-XSS-Protection
+                value: 1; mode=block
+              - name: Referrer-Policy
+                value: strict-origin-when-cross-origin
+              - name: Permissions-Policy
+                value: camera=(), microphone=(self), geolocation=(self), interest-cohort=()
+      backendRefs:
+        - name: backend
+          port: 5000
+          weight: 100
+        - name: backend-canary
+          port: 5000
+          weight: 0
+---
+# ── api.hireadda.in sign-in and sign-up: stricter limits (E12), blocking (D3) ──
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: api-auth
+  namespace: hire-adda
+  labels:
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  parentRefs:
+    - name: edge
+      sectionName: https
+  hostnames:
+    - api.hireadda.in
+  rules:
+    - name: login-register
+      matches:
+        - path:
+            type: Exact
+            value: /api/v1/auth/login
+        - path:
+            type: Exact
+            value: /api/v1/auth/register
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - name: X-Real-IP
+                value: '%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%'
+              - name: X-Forwarded-For
+                value: '%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%'
+              - name: X-Forwarded-Proto
+                value: https
+              - name: X-Forwarded-Scheme
+                value: https
+              - name: X-Scheme
+                value: https
+              - name: X-Forwarded-Host
+                value: '%REQ(:AUTHORITY)%'
+              - name: X-Forwarded-Port
+                value: '443'
+            remove:
+              - Proxy
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set:
+              - name: X-Frame-Options
+                value: SAMEORIGIN
+              - name: X-XSS-Protection
+                value: 1; mode=block
+              - name: Referrer-Policy
+                value: strict-origin-when-cross-origin
+              - name: Permissions-Policy
+                value: camera=(), microphone=(self), geolocation=(self), interest-cohort=()
+      backendRefs:
+        - name: backend
+          port: 5000
+          weight: 100
+        - name: backend-canary
+          port: 5000
+          weight: 0
+---
+# ── hireadda.in, www.hireadda.in: the website ──
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: website
+  namespace: hire-adda
+  labels:
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  parentRefs:
+    - name: edge
+      sectionName: https
+  hostnames:
+    - hireadda.in
+    - www.hireadda.in
+  rules:
+    - name: app
+      matches:
+        - path:
+            type: PathPrefix
+            value: /
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - name: X-Real-IP
+                value: '%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%'
+              - name: X-Forwarded-For
+                value: '%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%'
+              - name: X-Forwarded-Proto
+                value: https
+              - name: X-Forwarded-Scheme
+                value: https
+              - name: X-Scheme
+                value: https
+              - name: X-Forwarded-Host
+                value: '%REQ(:AUTHORITY)%'
+              - name: X-Forwarded-Port
+                value: '443'
+            remove:
+              - Proxy
+        # The website sets its other headers itself (Next.js: CSP,
+        # X-XSS-Protection: 0, Permissions-Policy).
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set:
+              - name: X-Frame-Options
+                value: SAMEORIGIN
+              - name: Referrer-Policy
+                value: strict-origin-when-cross-origin
+      backendRefs:
+        - name: frontend
+          port: 3000
+          weight: 100
+        - name: frontend-canary
+          port: 3000
+          weight: 0
+---
+# ── hireadda.in/otel/: browser traces, through our nginx to the collector ──
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: website-otel
+  namespace: hire-adda
+  labels:
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  parentRefs:
+    - name: edge
+      sectionName: https
+  hostnames:
+    - hireadda.in
+  rules:
+    - name: otel
+      matches:
+        - path:
+            type: PathPrefix
+            value: /otel/
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - name: X-Real-IP
+                value: '%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%'
+              - name: X-Forwarded-For
+                value: '%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%'
+              - name: X-Forwarded-Proto
+                value: https
+              - name: X-Forwarded-Scheme
+                value: https
+              - name: X-Scheme
+                value: https
+              - name: X-Forwarded-Host
+                value: '%REQ(:AUTHORITY)%'
+              - name: X-Forwarded-Port
+                value: '443'
+            remove:
+              - Proxy
+      backendRefs:
+        - name: nginx
+          port: 80
+---
+# ── mta-sts.hireadda.in: the policy file only (E26) ──
+# Exactly one URL, never a redirect (RFC 8461 §3.3: senders don't follow 3xx);
+# every other path is a 404 (no route). See ingress.yaml for why.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: mta-sts
+  namespace: hire-adda
+  labels:
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  parentRefs:
+    - name: edge
+      sectionName: https
+  hostnames:
+    - mta-sts.hireadda.in
+  rules:
+    - name: policy
+      matches:
+        - path:
+            type: Exact
+            value: /.well-known/mta-sts.txt
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - name: X-Real-IP
+                value: '%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%'
+              - name: X-Forwarded-For
+                value: '%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%'
+              - name: X-Forwarded-Proto
+                value: https
+              - name: X-Forwarded-Scheme
+                value: https
+              - name: X-Scheme
+                value: https
+              - name: X-Forwarded-Host
+                value: '%REQ(:AUTHORITY)%'
+              - name: X-Forwarded-Port
+                value: '443'
+            remove:
+              - Proxy
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set:
+              - name: X-Frame-Options
+                value: SAMEORIGIN
+              - name: Referrer-Policy
+                value: strict-origin-when-cross-origin
+      backendRefs:
+        - name: frontend
+          port: 3000
+          weight: 100
+        - name: frontend-canary
+          port: 3000
+          weight: 0
+---
+# ── mail.hireadda.in: webmail, through our nginx (reached directly, no Cloudflare) ──
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: mail
+  namespace: hire-adda
+  labels:
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  parentRefs:
+    - name: edge
+      sectionName: https
+  hostnames:
+    - mail.hireadda.in
+  rules:
+    - name: webmail
+      matches:
+        - path:
+            type: PathPrefix
+            value: /
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - name: X-Real-IP
+                value: '%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%'
+              - name: X-Forwarded-For
+                value: '%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%'
+              - name: X-Forwarded-Proto
+                value: https
+              - name: X-Forwarded-Scheme
+                value: https
+              - name: X-Scheme
+                value: https
+              - name: X-Forwarded-Host
+                value: '%REQ(:AUTHORITY)%'
+              - name: X-Forwarded-Port
+                value: '443'
+            remove:
+              - Proxy
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set:
+              - name: X-Frame-Options
+                value: SAMEORIGIN
+              - name: Referrer-Policy
+                value: strict-origin-when-cross-origin
+      backendRefs:
+        - name: nginx
+          port: 80
+---
+# ── grafana.hireadda.in, through our nginx ──
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: grafana
+  namespace: hire-adda
+  labels:
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  parentRefs:
+    - name: edge
+      sectionName: https
+  hostnames:
+    - grafana.hireadda.in
+  rules:
+    - name: grafana
+      matches:
+        - path:
+            type: PathPrefix
+            value: /
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - name: X-Real-IP
+                value: '%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%'
+              - name: X-Forwarded-For
+                value: '%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%'
+              - name: X-Forwarded-Proto
+                value: https
+              - name: X-Forwarded-Scheme
+                value: https
+              - name: X-Scheme
+                value: https
+              - name: X-Forwarded-Host
+                value: '%REQ(:AUTHORITY)%'
+              - name: X-Forwarded-Port
+                value: '443'
+            remove:
+              - Proxy
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set:
+              - name: X-Frame-Options
+                value: DENY
+      backendRefs:
+        - name: nginx
+          port: 80
+---
+# ── logs.hireadda.in, through our nginx ──
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: logs
+  namespace: hire-adda
+  labels:
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  parentRefs:
+    - name: edge
+      sectionName: https
+  hostnames:
+    - logs.hireadda.in
+  rules:
+    - name: dashboards
+      matches:
+        - path:
+            type: PathPrefix
+            value: /
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - name: X-Real-IP
+                value: '%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%'
+              - name: X-Forwarded-For
+                value: '%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%'
+              - name: X-Forwarded-Proto
+                value: https
+              - name: X-Forwarded-Scheme
+                value: https
+              - name: X-Scheme
+                value: https
+              - name: X-Forwarded-Host
+                value: '%REQ(:AUTHORITY)%'
+              - name: X-Forwarded-Port
+                value: '443'
+            remove:
+              - Proxy
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set:
+              - name: X-Frame-Options
+                value: DENY
+      backendRefs:
+        - name: nginx
+          port: 80
+---
+# ── argocd.hireadda.in: the Argo CD server, over HTTPS (E38) ──
+# ingress-nginx reaches it over HTTPS without checking its certificate. Here
+# the certificate is checked: the server presents argocd-server-tls, a Let's
+# Encrypt certificate for argocd.hireadda.in (BackendTLSPolicy below).
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: argocd
+  namespace: hire-adda
+  labels:
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  parentRefs:
+    - name: edge
+      sectionName: https
+  hostnames:
+    - argocd.hireadda.in
+  rules:
+    - name: server
+      matches:
+        - path:
+            type: PathPrefix
+            value: /
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - name: X-Real-IP
+                value: '%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%'
+              - name: X-Forwarded-For
+                value: '%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%'
+              - name: X-Forwarded-Proto
+                value: https
+              - name: X-Forwarded-Scheme
+                value: https
+              - name: X-Scheme
+                value: https
+              - name: X-Forwarded-Host
+                value: '%REQ(:AUTHORITY)%'
+              - name: X-Forwarded-Port
+                value: '443'
+            remove:
+              - Proxy
+      backendRefs:
+        - name: argocd-server
+          namespace: argocd # ReferenceGrant in gateway.yaml
+          port: 443
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: BackendTLSPolicy
+metadata:
+  name: argocd-server
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  targetRefs:
+    - group: ''
+      kind: Service
+      name: argocd-server
+  validation:
+    hostname: argocd.hireadda.in
+    wellKnownCACertificates: System
+---
+# ── autoconfig.hireadda.in: Thunderbird's mail auto-setup (G1, D5) ──
+# The XML is answered by the front door itself. It must stay the same as the
+# mail-autoconfig ConfigMap (ingress.yaml), which our nginx serves.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: mail-autoconfig
+  namespace: hire-adda
+  labels:
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  parentRefs:
+    - name: edge
+      sectionName: https
+  hostnames:
+    - autoconfig.hireadda.in
+  rules:
+    - name: thunderbird
+      matches:
+        - path:
+            type: Exact
+            value: /mail/config-v1.1.xml
+        - path:
+            type: Exact
+            value: /.well-known/autoconfig/mail/config-v1.1.xml
+      filters:
+        - type: ExtensionRef
+          extensionRef:
+            group: gateway.envoyproxy.io
+            kind: HTTPRouteFilter
+            name: mail-autoconfig-xml
+---
+# ── autodiscover.hireadda.in: Outlook's mail auto-setup (G1, D5) ──
+# Outlook POSTs its request; the answer doesn't depend on it.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: mail-autodiscover
+  namespace: hire-adda
+  labels:
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  parentRefs:
+    - name: edge
+      sectionName: https
+  hostnames:
+    - autodiscover.hireadda.in
+  rules:
+    - name: outlook
+      matches:
+        - path:
+            type: RegularExpression
+            value: '(?i)^/autodiscover/autodiscover\.xml$'
+      filters:
+        - type: ExtensionRef
+          extensionRef:
+            group: gateway.envoyproxy.io
+            kind: HTTPRouteFilter
+            name: mail-autodiscover-xml
+---
+# ── edge-test.hireadda.in: a test host that echoes what an app receives ──
+# Used by infra/tests/edge-parity/parity.mjs (E8-E10, E15) and as the first
+# site to move (RUNBOOK.md step 6). GET only; cookies and credentials never
+# reach it.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: edge-test
+  namespace: hire-adda
+  labels:
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  parentRefs:
+    - name: edge
+      sectionName: https
+  hostnames:
+    - edge-test.hireadda.in
+  rules:
+    - name: echo
+      matches:
+        - method: GET
+          path:
+            type: PathPrefix
+            value: /
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - name: X-Real-IP
+                value: '%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%'
+              - name: X-Forwarded-For
+                value: '%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%'
+              - name: X-Forwarded-Proto
+                value: https
+              - name: X-Forwarded-Scheme
+                value: https
+              - name: X-Scheme
+                value: https
+              - name: X-Forwarded-Host
+                value: '%REQ(:AUTHORITY)%'
+              - name: X-Forwarded-Port
+                value: '443'
+            remove:
+              - Proxy
+              - Cookie
+              - Authorization
+        # Whatever the echo app is asked to send back (its ?echo_header= and
+        # ?echo_body= options), it can't set a cookie for hireadda.in,
+        # redirect anywhere, or run in a browser.
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set:
+              - name: Cache-Control
+                value: no-store
+              - name: Content-Type
+                value: text/plain; charset=utf-8
+              - name: Content-Security-Policy
+                value: "default-src 'none'; sandbox"
+              - name: X-Frame-Options
+                value: DENY
+            remove:
+              - Set-Cookie
+              - Location
+              - Refresh
+              - Content-Disposition
+              - Access-Control-Allow-Origin
+              - Access-Control-Allow-Credentials
+      backendRefs:
+        - name: edge-echo
+          port: 8080
+---
+# ── Plain HTTP: every known site redirects to HTTPS with a 308 (E4) ──
+# Unknown names get a 404. Certificates no longer need port 80 (DNS-01).
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: http-to-https
+  namespace: hire-adda
+  labels:
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  parentRefs:
+    - name: edge
+      sectionName: http
+  hostnames:
+    - hireadda.in
+    - www.hireadda.in
+    - mta-sts.hireadda.in
+    - api.hireadda.in
+    - mail.hireadda.in
+    - grafana.hireadda.in
+    - logs.hireadda.in
+    - argocd.hireadda.in
+    - autoconfig.hireadda.in
+    - autodiscover.hireadda.in
+    - edge-test.hireadda.in
+  rules:
+    - name: to-https
+      filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https
+            statusCode: 308
+---
+# ── Answers the front door gives itself ──
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: HTTPRouteFilter
+metadata:
+  name: not-found
+  namespace: hire-adda
+  labels:
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  directResponse:
+    statusCode: 404
+    contentType: text/plain; charset=utf-8
+    body:
+      type: Inline
+      inline: "404 Not Found\n"
+---
+# The body is an Envoy format string: a literal % is written %%.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: HTTPRouteFilter
+metadata:
+  name: mail-autoconfig-xml
+  namespace: hire-adda
+  labels:
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  directResponse:
+    statusCode: 200
+    contentType: application/xml; charset=utf-8
+    body:
+      type: Inline
+      inline: |
+        <?xml version="1.0" encoding="UTF-8"?>
+        <clientConfig version="1.1">
+          <emailProvider id="hireadda.in">
+            <domain>hireadda.in</domain>
+            <displayName>HireAdda Mail</displayName>
+            <displayShortName>HireAdda</displayShortName>
+            <incomingServer type="imap">
+              <hostname>mail.hireadda.in</hostname>
+              <port>993</port>
+              <socketType>SSL</socketType>
+              <authentication>password-cleartext</authentication>
+              <username>%%EMAILADDRESS%%</username>
+            </incomingServer>
+            <outgoingServer type="smtp">
+              <hostname>mail.hireadda.in</hostname>
+              <port>587</port>
+              <socketType>STARTTLS</socketType>
+              <authentication>password-cleartext</authentication>
+              <username>%%EMAILADDRESS%%</username>
+            </outgoingServer>
+          </emailProvider>
+        </clientConfig>
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: HTTPRouteFilter
+metadata:
+  name: mail-autodiscover-xml
+  namespace: hire-adda
+  labels:
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  directResponse:
+    statusCode: 200
+    contentType: text/xml; charset=utf-8
+    body:
+      type: Inline
+      inline: |
+        <?xml version="1.0" encoding="utf-8"?>
+        <Autodiscover xmlns="http://schemas.microsoft.com/exchange/autodiscover/responseschema/2006">
+          <Response xmlns="http://schemas.microsoft.com/exchange/autodiscover/outlook/responseschema/2006a">
+            <Account>
+              <AccountType>email</AccountType>
+              <Action>settings</Action>
+              <Protocol>
+                <Type>IMAP</Type>
+                <Server>mail.hireadda.in</Server>
+                <Port>993</Port>
+                <DomainRequired>off</DomainRequired>
+                <LoginName></LoginName>
+                <SPA>off</SPA>
+                <SSL>on</SSL>
+                <AuthRequired>on</AuthRequired>
+              </Protocol>
+              <Protocol>
+                <Type>SMTP</Type>
+                <Server>mail.hireadda.in</Server>
+                <Port>587</Port>
+                <DomainRequired>off</DomainRequired>
+                <LoginName></LoginName>
+                <SPA>off</SPA>
+                <Encryption>TLS</Encryption>
+                <AuthRequired>on</AuthRequired>
+              </Protocol>
+            </Account>
+          </Response>
+        </Autodiscover>

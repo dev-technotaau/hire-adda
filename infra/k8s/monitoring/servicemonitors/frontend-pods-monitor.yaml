@@ -1,0 +1,37 @@
+# ============================================================
+# Frontend (Next.js server) — PodMonitor for EVERY pod, canaries included
+# frontend-monitor.yaml scrapes through the stable `frontend` Service, which
+# Argo Rollouts points at the stable pods only during a canary. The canary
+# checks need the new pods' numbers too, so this scrapes each pod directly and
+# keeps only the website's own request metrics and page cache counters
+# (lib/request-metrics.ts, lib/server-metrics.ts); Node's defaults stay with
+# frontend-monitor, so nothing is counted twice. Series carry `pod`, which the
+# AnalysisTemplates match against the canary's pod-template hash.
+# ============================================================
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: frontend-pods-monitor
+  namespace: monitoring
+  labels:
+    app: frontend
+    release: kube-prometheus-stack
+spec:
+  namespaceSelector:
+    matchNames:
+      - hire-adda
+  selector:
+    matchLabels:
+      app: frontend
+  podMetricsEndpoints:
+    - port: http
+      path: /api/metrics
+      interval: 30s
+      scrapeTimeout: 10s
+      relabelings:
+        - targetLabel: job
+          replacement: frontend-pods
+      metricRelabelings:
+        - sourceLabels: [__name__]
+          regex: 'frontend_http_.*|frontend_page_cache_.*'
+          action: keep

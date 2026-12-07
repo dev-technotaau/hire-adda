@@ -569,6 +569,39 @@ A transaction has been open for over 5 minutes. Find it in `pg_stat_activity`
 and end it with `pg_terminate_backend` if it is stuck. Long transactions block
 vacuum and hold locks.
 
+### PgBouncerDown
+
+A PgBouncer copy is down, or its exporter can't read it. The other copy keeps
+serving. With both down, the API and the ingest worker connect to Postgres
+directly by themselves (DatabasePoolerBypassed fires), so the site keeps
+working. Run `kubectl -n hire-adda get pods -l app=pgbouncer` and
+`kubectl -n hire-adda logs <pod> -c pgbouncer`. The usual causes are a changed
+postgres password (the pods read postgres-secrets only at start: restart them),
+an error in `apps/pgbouncer/configmap.yaml`, or the pgbouncer NetworkPolicy.
+
+### PgBouncerClientsWaiting
+
+Queries are waiting in PgBouncer for a free Postgres connection (each copy has
+up to 20). Check PostgresLongRunningTransaction and slow queries first. To see
+the pools, run `psql -h 127.0.0.1 -p 6432 -U postgres pgbouncer -c 'SHOW POOLS'`
+inside a pgbouncer pod (password from postgres-secrets). Raise
+`default_pool_size` / `max_db_connections` in the ConfigMap only while
+2 x `max_db_connections`, plus every app process on its direct fallback
+(10 each) and the other direct users, stays under Postgres's `max_connections`
+(100).
+
+### DatabasePoolerBypassed
+
+`DATABASE_POOLER_HOST` is set, but this API or worker pod has been connecting to
+Postgres directly for 10 minutes because its check of PgBouncer keeps failing.
+It checks again after 30 s, 1, 2 and then every 5 minutes, and moves back by
+itself once the check passes. Its log says why: search for "PgBouncer". A
+statement_timeout other than 30000 means the `connect_query` in the PgBouncer
+ConfigMap no longer matches `STATEMENT_TIMEOUT_MS` in
+`backend/src/config/prisma.ts`. To switch the pooler off, delete
+`DATABASE_POOLER_HOST` from `apps/backend/configmap.yaml`; the pods use it
+after their next restart.
+
 ### OpenSearchDiskSpaceLow
 
 An OpenSearch node's disk is over 85% full. Past that low watermark it stops
@@ -594,6 +627,20 @@ opensearch-0. A full disk (the watermarks) is the usual cause.
 
 The node is above 85% CPU for 10 minutes. Find the pods using it (Kubernetes /
 Compute Resources / Cluster dashboard).
+
+### NodeCPUSustained
+
+The node has been above 70% CPU for 30 minutes. Hostinger caps a VPS's CPU by
+itself after hours of heavy use (it did on 2 Nov 2026): CPU steal then jumps to
+60-70% and everything slows down, and only the Hostinger panel lifts it.
+
+1. Find the pods using it (Kubernetes / Compute Resources / Cluster dashboard).
+   Real traffic shows as the frontend and backend scaling to 3 copies
+   (`kubectl get hpa -n hire-adda`).
+2. A runaway job (a stuck worker, a crawl, a reindex) is a fault: stop it.
+3. If it's real traffic and it lasts, the server is at its limit:
+   docs/scaling/PLAN.md has the next steps.
+4. If CPU steal is high, ask the owner to check the Hostinger panel for a CPU limit.
 
 ### HighNodeMemory
 
@@ -770,6 +817,69 @@ node-agent problems are the usual causes.
 
 No successful backup of a schedule for over 26 hours. Check the schedule
 (`velero schedule get`) and the last backup's status.
+
+## Edge (the new front door, Envoy Gateway)
+
+The Envoy proxy replaces ingress-nginx site by site
+(docs/ingress-replacement/RUNBOOK.md). While a site's Cloudflare Origin Rule
+points at port 10443 it is served here; deleting that rule sends it back to
+ingress-nginx within seconds, and after the port swap
+`sudo hireadda-edge-cutover unswap --yes` does the same for every site.
+Dashboard: "Edge (Envoy Gateway)". Access log in Loki: `job="envoy-edge"`
+(fields `status`, `flags`, `route`, `upstream_cluster`, `client_ip`).
+
+### EdgeProxyDown
+
+The Envoy DaemonSet's pod is not answering, or not ready. On one node it is
+the only proxy, so every site already moved is down. Run
+`kubectl -n envoy-gateway-system get pods -o wide` and
+`kubectl -n envoy-gateway-system logs ds/envoy-edge -c envoy --tail=100`. A
+pod stuck in Pending usually means something else holds port 10443 or 10080
+on the node (`sudo ss -ltnp '( sport = :10443 or sport = :10080 )'`). If it
+can't be fixed in minutes, roll the moved sites back (above).
+
+### EnvoyGatewayControllerDown
+
+The Envoy Gateway controller is down. The proxy keeps serving its last
+configuration, but no route, policy or renewed certificate reaches it until
+the controller is back: `kubectl -n envoy-gateway-system get pods` and its logs.
+
+### EdgeHigh5xxRate
+
+Over 5% of the front door's HTTPS answers (or of one app's, for the per-route
+form) are 5xx. In the access log, `flags` tells whose they are: `UF`/`UH`
+(no healthy app copy or it refused the connection), `UT` (app timeout), `URX`
+(retries exhausted), `UAEX` (the firewall said no: 403, or 503 for the API when
+it can't be reached), `RL` (rate limit, answered 503). App-side 5xx have no
+flag; see the app's own alerts and logs.
+
+### EdgeFirewallUnavailable
+
+Envoy can't get an answer from the firewall (the `waf` pods: ModSecurity +
+OWASP CRS). api.hireadda.in answers 503 meanwhile (it never lets a request
+through unchecked); the other sites carry on unchecked. Run
+`kubectl -n hire-adda get pods -l app=waf` and
+`kubectl -n hire-adda logs deploy/waf --tail=50`. A config error shows at
+start-up (`nginx: [emerg]`): revert the last `waf-config` change. If the pods
+are fine, check that Envoy reaches them (`kubectl -n hire-adda get endpoints waf`).
+
+### EdgeFirewallBlocksSpike
+
+The firewall blocked over 100 requests in 15 minutes (about 11 an hour was
+normal on the API). Either an attack, or a rule now catching real visitors
+(a new page, a CRS update). Count by rule and path from its log, ids and
+names only, never the values (they hold session cookies):
+`kubectl -n hire-adda logs deploy/waf --since=30m | grep -o '"ruleId":"[0-9]*"' | sort | uniq -c | sort -rn | head`.
+A false positive is fixed with a narrow exclusion in `api.conf`
+(infra/k8s/gateway/firewall.yaml, like rules 1013 and 1015), never by turning
+the engine off.
+
+### EdgeCertificateExpiringSoon
+
+A certificate the Envoy proxy serves expires in under 14 days. Either
+cert-manager has failed to renew it for two weeks (see CertificateNotReady), or
+it renewed and the controller didn't pass it on (EnvoyGatewayControllerDown).
+`kubectl -n hire-adda describe gateway edge` lists the certificates it uses.
 
 ## Synthetic probes
 

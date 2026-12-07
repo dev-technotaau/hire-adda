@@ -78,6 +78,7 @@ spec:
       - logging
       - argocd
       - ingress-nginx
+      - envoy-gateway-system # the new front door (docs/ingress-replacement)
       - cert-manager
     ttl: 2160h # 90 days retention
     storageLocation: default

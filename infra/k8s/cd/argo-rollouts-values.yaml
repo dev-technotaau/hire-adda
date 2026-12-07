@@ -1,0 +1,60 @@
+# ============================================================
+# Argo Rollouts — Helm values (chart argo/argo-rollouts 2.40.9)
+# ============================================================
+# Installed by Ansible ("Install Argo Rollouts", 03-post-install.yml):
+#
+#   helm upgrade --install argo-rollouts argo/argo-rollouts --version 2.40.9 \
+#     --namespace argo-rollouts --create-namespace \
+#     -f infra/k8s/cd/argo-rollouts-values.yaml --wait --timeout 5m
+#
+# Until Dec 2026 the chart and image were whatever was newest when the
+# playbook ran (docs/ingress-replacement/PLAN.md G8); both are pinned now.
+# Change the chart version, the image tag and its digest together.
+#
+# The Gateway API traffic-router plugin lets canaries split traffic on the new
+# front door (Envoy Gateway) as they do on ingress-nginx; a Rollout uses it
+# only once its spec names it (RUNBOOK.md step 7), so adding it here changes
+# nothing for today's deploys. It is copied from a pinned image by an init
+# container instead of being downloaded from GitHub at every controller start.
+# Its permissions on the routes: infra/k8s/gateway/canary-plugin-rbac.yaml.
+# ============================================================
+controller:
+  image:
+    # The chart's appVersion, pinned by digest.
+    tag: v1.9.0@sha256:13346024500167f71815e1dcd7671f46378137e726ef03b2baf69a188224f813
+  resources:
+    requests:
+      memory: 64Mi
+    limits:
+      memory: 128Mi
+  initContainers:
+    - name: copy-gatewayapi-plugin
+      # rollouts-plugin-trafficrouter-gatewayapi v0.18.0 (18 Nov 2026)
+      image: ghcr.io/argoproj-labs/rollouts-plugin-trafficrouter-gatewayapi:v0.18.0@sha256:4646e8c9ef578bfa587c3f8f1fe91fa40a6d480caea226e032a2ab6218dc5541
+      command: ['/bin/sh', '-c']
+      args: ['cp /bin/rollouts-plugin-trafficrouter-gatewayapi /plugins/']
+      resources:
+        requests:
+          cpu: 10m
+          memory: 16Mi
+        limits:
+          memory: 64Mi
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        runAsNonRoot: true
+        capabilities:
+          drop: ['ALL']
+      volumeMounts:
+        - name: gatewayapi-plugin
+          mountPath: /plugins
+  volumes:
+    - name: gatewayapi-plugin
+      emptyDir:
+        sizeLimit: 128Mi
+  volumeMounts:
+    - name: gatewayapi-plugin
+      mountPath: /plugins
+  trafficRouterPlugins:
+    - name: argoproj-labs/gatewayAPI
+      location: file:///plugins/rollouts-plugin-trafficrouter-gatewayapi

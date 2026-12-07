@@ -84,6 +84,20 @@ metadata:
 apiVersion: v1
 kind: Namespace
 metadata:
+  name: envoy-gateway-system
+  labels:
+    app.kubernetes.io/part-of: hire-adda
+    # The new front door (docs/ingress-replacement). `privileged` because its
+    # Envoy DaemonSet uses the node's own network, as ingress-nginx does
+    # (`baseline` forbids hostNetwork). Created by the Envoy Gateway Helm
+    # chart; listed here for the labels.
+    pod-security.kubernetes.io/enforce: privileged
+    pod-security.kubernetes.io/audit: baseline
+    pod-security.kubernetes.io/warn: baseline
+---
+apiVersion: v1
+kind: Namespace
+metadata:
   name: cert-manager
   labels:
     app.kubernetes.io/part-of: hire-adda

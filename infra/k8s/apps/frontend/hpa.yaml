@@ -1,7 +1,17 @@
 # ============================================================
 # Frontend — Horizontal Pod Autoscaler
-# On 16GB VPS: max 2 replicas, for the same reason as backend-hpa
-# (a canary at 3 needs room for 3 stable + 2 new pods).
+# 2 to 3 copies (7 Dec 2026, docs/scaling/PLAN.md step 1; was 2/2 from the
+# 16 GB server). A page render runs on one thread, so each copy uses about
+# one core: a third copy lets pages use more of the 8-core server when the
+# site is busy.
+#
+# Scales on CPU only, as an absolute value: a copy is added when the average
+# passes 700m (of its 2-core limit). Memory isn't a target: a Node.js copy
+# doesn't give memory back after scaling out, so it kept the old autoscaler
+# pinned at its maximum.
+#
+# Each copy keeps its reservation (500m CPU, 2Gi), as the owner asked. The
+# room this leaves on the server is worked out in backend-hpa.yaml.
 # ============================================================
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
@@ -16,20 +26,14 @@ spec:
     kind: Rollout
     name: frontend
   minReplicas: 2
-  maxReplicas: 2
+  maxReplicas: 3
   metrics:
     - type: Resource
       resource:
         name: cpu
         target:
-          type: Utilization
-          averageUtilization: 70
-    - type: Resource
-      resource:
-        name: memory
-        target:
-          type: Utilization
-          averageUtilization: 80
+          type: AverageValue
+          averageValue: 700m
   behavior:
     scaleUp:
       stabilizationWindowSeconds: 60

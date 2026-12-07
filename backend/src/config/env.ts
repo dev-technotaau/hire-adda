@@ -26,6 +26,13 @@ const envSchema = z
     DATABASE_URL: z.string(),
     DATABASE_POOL_SIZE: z.string().default('10'),
     DATABASE_POOL_TIMEOUT: z.string().default('10'),
+    /**
+     * PgBouncer as host:port (infra/k8s/apps/pgbouncer). Set: the API and the
+     * ingest worker use it once it passes a check, and go back to DATABASE_URL's
+     * server by themselves if it stops answering (config/db-pooler.ts).
+     * Unset: straight to the database, as before. Migrations always go direct.
+     */
+    DATABASE_POOLER_HOST: blankAsUnset(z.string().optional()),
 
     // CSRF
     CSRF_SECRET: z.string().min(32),

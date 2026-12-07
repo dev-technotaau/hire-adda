@@ -162,6 +162,50 @@ spec:
         factor: 2
         maxDuration: 3m
 ---
+# ── The new front door (Envoy Gateway routes, policies, firewall, test host) ──
+# docs/ingress-replacement/RUNBOOK.md. Its CRDs come with the Envoy Gateway
+# Helm chart (Ansible "Install Envoy Gateway"), so create this app only after
+# that install: `kubectl apply -f` this file is part of RUNBOOK.md step 3.
+# Resources span namespaces (hire-adda, envoy-gateway-system, argocd,
+# cluster-scoped), as in hire-adda-ingress.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: hire-adda-gateway
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/dev-technotaau/hire-adda.git
+    targetRevision: main
+    path: infra/k8s/gateway
+    directory:
+      recurse: true
+      # Helm values and notes, not Kubernetes resources
+      exclude: '{*-values.yaml,*.md}'
+  destination:
+    server: https://kubernetes.default.svc
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false
+      - RespectIgnoreDifferences=true # syncs leave the ignored fields below as they are
+    retry:
+      limit: 3
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m
+  ignoreDifferences:
+    # Argo Rollouts' Gateway API plugin moves the stable/canary weights during
+    # a canary; self-heal would put them back mid-deploy.
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      jqPathExpressions:
+        - .spec.rules[].backendRefs[]?.weight
+---
 # ── Logging (OpenSearch Dashboards deployment + ingress) ──
 apiVersion: argoproj.io/v1alpha1
 kind: Application

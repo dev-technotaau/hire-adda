@@ -194,6 +194,74 @@ jobs:
           # skips them): keep their errors out of the live Sentry project
           SENTRY_DISABLED: '1'
 
+  # ─── Edge configuration ────────────────────────────────
+  # nginx only checks its configuration when a pod starts, so a typo would
+  # reach the cluster and crash-loop the new copies. `nginx -t` runs here on
+  # the same pinned image instead (docs/ingress-replacement/PLAN.md, Phase 1).
+  edge-config:
+    name: Edge config check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: nginx -t on our nginx's config
+        run: |
+          set -euo pipefail
+          IMAGE=$(yq '.spec.template.spec.containers[0].image' infra/k8s/apps/nginx/deployment.yaml)
+          mkdir -p /tmp/nginx-check
+          yq '.data["nginx.conf"]' infra/k8s/apps/nginx/configmap.yaml > /tmp/nginx-check/nginx.conf
+          # Upstream names resolve only inside the cluster; map them for the test.
+          HOSTS=()
+          for h in $(grep -oE '^\s*server [A-Za-z0-9.-]+:[0-9]+' /tmp/nginx-check/nginx.conf | awk '{print $2}' | cut -d: -f1 | sort -u); do
+            HOSTS+=(--add-host "$h:127.0.0.1")
+          done
+          echo "image: $IMAGE"
+          docker run --rm "${HOSTS[@]}" -v /tmp/nginx-check/nginx.conf:/etc/nginx/nginx.conf:ro "$IMAGE" nginx -t
+
+      # The new front door's firewall (infra/k8s/gateway/firewall.yaml): the
+      # image's own entrypoint renders the server template and loads the CRS,
+      # then nginx -t checks it all, our ModSecurity rules included.
+      - name: nginx -t on the firewall's config
+        run: |
+          set -euo pipefail
+          FW=infra/k8s/gateway/firewall.yaml
+          IMAGE=$(yq 'select(.kind == "Deployment" and .metadata.name == "waf") | .spec.template.spec.containers[0].image' "$FW")
+          mkdir -p /tmp/waf-check/rules
+          yq 'select(.kind == "ConfigMap" and .metadata.name == "waf-config") | .data["default.conf.template"]' "$FW" > /tmp/waf-check/default.conf.template
+          yq 'select(.kind == "ConfigMap" and .metadata.name == "waf-config") | .data["api.conf"]' "$FW" > /tmp/waf-check/rules/api.conf
+          yq 'select(.kind == "ConfigMap" and .metadata.name == "waf-config") | .data["detect.conf"]' "$FW" > /tmp/waf-check/rules/detect.conf
+          ENVS=()
+          while IFS='=' read -r name value; do
+            ENVS+=(-e "$name=$value")
+          done < <(yq 'select(.kind == "Deployment" and .metadata.name == "waf") | .spec.template.spec.containers[0].env[] | .name + "=" + .value' "$FW")
+          chmod -R a+rX /tmp/waf-check
+          echo "image: $IMAGE"
+          docker run --rm --user 101:101 "${ENVS[@]}" \
+            -v /tmp/waf-check/default.conf.template:/etc/nginx/templates/conf.d/default.conf.template:ro \
+            -v /tmp/waf-check/rules:/etc/modsecurity.d/hireadda:ro \
+            "$IMAGE" nginx -t
+
+      # Envoy Gateway, Gateway API and cert-manager resources against the CRDs
+      # of the versions installed (envoy-gateway-values.yaml, Ansible).
+      - name: Front door manifests against their CRDs
+        run: |
+          set -euo pipefail
+          EG=v1.9.4
+          CM=v1.20.2
+          mkdir -p /tmp/crds
+          for crd in backends backendtrafficpolicies clienttrafficpolicies envoyextensionpolicies envoypatchpolicies envoyproxies httproutefilters securitypolicies; do
+            curl -fsSL -o "/tmp/crds/gateway.envoyproxy.io_${crd}.yaml" \
+              "https://raw.githubusercontent.com/envoyproxy/gateway/${EG}/charts/gateway-crds-helm/templates/generated/gateway.envoyproxy.io_${crd}.yaml"
+          done
+          curl -fsSL -o /tmp/crds/gatewayapi-crds.yaml \
+            "https://raw.githubusercontent.com/envoyproxy/gateway/${EG}/charts/gateway-crds-helm/templates/experimental-gatewayapi-crds.yaml"
+          curl -fsSL -o /tmp/crds/cert-manager.crds.yaml \
+            "https://github.com/cert-manager/cert-manager/releases/download/${CM}/cert-manager.crds.yaml"
+          # The runner's system Python refuses user installs (PEP 668).
+          python3 -m venv /tmp/crd-venv
+          /tmp/crd-venv/bin/pip install --quiet pyyaml==6.0.2 jsonschema==4.23.0
+          /tmp/crd-venv/bin/python infra/tests/edge-parity/validate_crds.py /tmp/crds infra/k8s/gateway/*.yaml
+
   # ─── Security Audit ────────────────────────────────────
   security:
     name: Security Audit

@@ -1,0 +1,64 @@
+# ============================================================
+# The new front door (Envoy Gateway) — PodMonitor + ServiceMonitor
+# docs/ingress-replacement. Installed by Helm outside Argo CD (the proxy pods
+# are made by the Envoy Gateway controller), so the monitors live here and
+# reach into envoy-gateway-system, which has no NetworkPolicy.
+# Alerts: alerting-rules/edge-alerts.yaml. Dashboard: grafana-dashboards/edge-envoy.json.
+# Until Envoy Gateway is installed they find nothing (no series, no alerts).
+# ============================================================
+
+# The Envoy proxies: requests, latency, errors per route and listener, the
+# firewall checks (ext_authz), rate limiting, certificates. Envoy exposes
+# thousands of series; only the families used by the alerts and the dashboard
+# are kept.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: envoy-edge-monitor
+  namespace: monitoring
+  labels:
+    app: envoy-edge
+    release: kube-prometheus-stack
+spec:
+  namespaceSelector:
+    matchNames:
+      - envoy-gateway-system
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: proxy
+      app.kubernetes.io/managed-by: envoy-gateway
+      gateway.envoyproxy.io/owning-gateway-name: edge
+  podMetricsEndpoints:
+    - port: metrics
+      path: /stats/prometheus
+      interval: 30s
+      scrapeTimeout: 10s
+      relabelings:
+        - targetLabel: job
+          replacement: envoy-edge
+      metricRelabelings:
+        - sourceLabels: [__name__]
+          action: keep
+          regex: 'envoy_(cluster_upstream_(rq_xx|rq_total|rq_time_bucket|rq_time_sum|rq_time_count|rq_timeout|rq_retry|rq_retry_success|rq_pending_overflow|cx_active|cx_connect_fail|cx_connect_timeout)|cluster_membership_(healthy|total)|http_downstream_(rq_xx|rq_total|rq_active|rq_time_bucket|rq_time_sum|rq_time_count|cx_active|cx_total)|http_ext_authz_.+|http_local_rate_limit.+|listener_downstream_cx_(active|total)|listener_ssl_(handshake|connection_error)|server_(live|state|uptime|memory_allocated|memory_heap_size|concurrency|days_until_first_cert_expiring))'
+---
+# The Envoy Gateway controller (configuration it accepted, sent and failed to).
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: envoy-gateway-monitor
+  namespace: monitoring
+  labels:
+    app: envoy-gateway
+    release: kube-prometheus-stack
+spec:
+  namespaceSelector:
+    matchNames:
+      - envoy-gateway-system
+  selector:
+    matchLabels:
+      control-plane: envoy-gateway
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 60s
+      scrapeTimeout: 10s

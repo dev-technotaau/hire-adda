@@ -68,9 +68,10 @@ jest.mock('speakeasy', () => ({
   default: { totp: { verify: () => verifyTotp() }, generateSecret: jest.fn() },
 }));
 jest.mock('qrcode', () => ({ __esModule: true, default: { toDataURL: jest.fn() } }));
-jest.mock('bcryptjs', () => ({
-  __esModule: true,
-  default: { compare: async () => true, hash: async () => 'hash' },
+jest.mock('../../utils/password', () => ({
+  PASSWORD_COST: 12,
+  hashPassword: async () => 'hash',
+  verifyPassword: async () => true,
 }));
 jest.mock('../audit.service', () => ({ AuditService: { log } }));
 jest.mock('../token.service', () => ({ createRefreshToken: async () => 'refresh-token' }));

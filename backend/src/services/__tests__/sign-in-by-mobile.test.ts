@@ -80,12 +80,10 @@ jest.mock('../../config/env', () => ({
   getOtpResendCooldown: () => 60,
   getPasswordResetExpiryHours: () => 1,
 }));
-jest.mock('bcryptjs', () => ({
-  __esModule: true,
-  default: {
-    hash: async (password: string) => `hashed:${password}`,
-    compare: async (password: string, hash: string) => hash === `hashed:${password}`,
-  },
+jest.mock('../../utils/password', () => ({
+  PASSWORD_COST: 12,
+  hashPassword: async (password: string) => `hashed:${password}`,
+  verifyPassword: async (password: string, hash: string) => hash === `hashed:${password}`,
 }));
 jest.mock('../../utils/jwt', () => ({ signAccessToken: () => 'access-token' }));
 jest.mock('../../utils/breach-detection', () => ({
@@ -159,11 +157,7 @@ import {
 } from '../../schemas/auth.schema';
 import * as auth from '../auth.service';
 import { EMAIL_SIGN_IN_REFUSED, MOBILE_SIGN_IN_REFUSED, signInRoleParam } from '../sign-in-account';
-import {
-  SIGN_IN_STEP_TTL_MS,
-  signInStepAccount,
-  signInStepToken,
-} from '../sign-in-step.service';
+import { SIGN_IN_STEP_TTL_MS, signInStepAccount, signInStepToken } from '../sign-in-step.service';
 
 const ID = '11111111-1111-4111-8111-111111111111';
 const NUMBER = '+919800000001';

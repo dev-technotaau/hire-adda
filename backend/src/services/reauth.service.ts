@@ -1,4 +1,4 @@
-import bcrypt from 'bcryptjs';
+import { verifyPassword } from '../utils/password';
 import prisma from '../config/prisma';
 import redis from '../config/redis';
 import logger from '../config/logger';
@@ -137,7 +137,7 @@ export async function verifyReauth(
   const methods = methodsOf(user);
   let confirmed = false;
   if (proof.password && user.password && methods.includes('password')) {
-    confirmed = await bcrypt.compare(proof.password, user.password);
+    confirmed = await verifyPassword(proof.password, user.password);
   } else if (proof.mfaCode && methods.includes('mfa')) {
     confirmed = await verifyMfaToken(userId, proof.mfaCode.trim());
   } else if (proof.emailCode && methods.includes('email')) {

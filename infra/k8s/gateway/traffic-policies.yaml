@@ -1,0 +1,413 @@
+# ============================================================
+# The new front door: timeouts, limits and sticky sessions
+# ============================================================
+# What ingress-nginx does today (docs/ingress-replacement/PLAN.md §2.3):
+#   E11 api:            10 requests/s per visitor, bursts of 20, 20 connections
+#   E12 login/register: 1 request/s, bursts of 5, 5 connections
+#   E13 /otel/:         2 requests/s, bursts of 10
+#   E16 timeouts:       api and Grafana 3,600 s; others 60 s; 5 s to connect
+#   E17 keep-alive:     idle connections to the apps reused for under 65 s
+#   E19, E20 sticky cookies FRONTEND_SERVERID and SERVERID
+#   G6/D4: rejections answer 503 (owner's decision D4, 7 Dec 2026)
+#
+# How the limits translate. nginx lets a visitor send a burst at once and then
+# refills at the rate; Envoy refills a bucket in full once per interval. Each
+# limit is therefore two buckets that must both have room: one sized to the
+# burst per second, one holding the sustained rate over a minute (api: 20 a
+# second and 600 a minute, about nginx's 21 at once then 10 a second). Buckets
+# are per visitor address (IPv4 and IPv6 each need their rule) and per route
+# rule, so a visitor gets one set of buckets on the API's main paths, one on
+# Socket.IO, and so on. The API's own Redis-backed limits stay the real limits.
+# Envoy has no per-visitor cap on connections at once (accepted with D1):
+# Cloudflare and the apps' limits cover it.
+#
+# A request that runs out answers 503 (Envoy's own 429 is turned into 503).
+# 429s the API itself sends pass through unchanged.
+#
+# Timeouts: no limit on a whole request (Envoy's default is 15 s); a stream
+# with no data either way for 60 s (3,600 s for WebSockets) is closed, which is
+# nginx's proxy_read_timeout. Idle connections to the apps close after 55 s,
+# under the apps' 65 s keep-alive, so a POST never lands on a connection the app
+# is closing (the 502s fixed on 6 Dec 2026). Failed connection attempts are
+# retried on another copy, as nginx's proxy_next_upstream does; a request that
+# reached an app is never retried.
+# ============================================================
+
+# ── Defaults for every route without its own policy (mail, logs, Argo CD) ──
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: edge-defaults
+  namespace: hire-adda
+  labels:
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: edge
+  timeout:
+    tcp:
+      connectTimeout: 5s
+    http:
+      requestTimeout: 0s
+      streamIdleTimeout: 60s
+      connectionIdleTimeout: 55s
+  retry:
+    numRetries: 2
+    retryOn:
+      triggers:
+        - connect-failure
+        - reset-before-request
+    perRetry:
+      backOff:
+        baseInterval: 100ms
+        maxInterval: 1s
+---
+# ── api.hireadda.in (E11, E16, E20) ──
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: api
+  namespace: hire-adda
+  labels:
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: api
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: api-exempt
+  # E20: SERVERID keeps a browser on one API copy (Socket.IO's long-polling
+  # fallback). Max-Age=3600; Path=/; Secure; HttpOnly, as today. During a
+  # canary the same cookie also keeps the browser on the same version.
+  loadBalancer:
+    type: ConsistentHash
+    consistentHash:
+      type: Cookie
+      cookie:
+        name: SERVERID
+        ttl: 3600s
+        attributes:
+          Path: /
+          Secure: ''
+  rateLimit:
+    local:
+      rules:
+        - clientSelectors:
+            - sourceCIDR:
+                type: Distinct
+                value: 0.0.0.0/0
+          limit:
+            requests: 20
+            unit: Second
+        - clientSelectors:
+            - sourceCIDR:
+                type: Distinct
+                value: 0.0.0.0/0
+          limit:
+            requests: 600
+            unit: Minute
+        - clientSelectors:
+            - sourceCIDR:
+                type: Distinct
+                value: '::/0'
+          limit:
+            requests: 20
+            unit: Second
+        - clientSelectors:
+            - sourceCIDR:
+                type: Distinct
+                value: '::/0'
+          limit:
+            requests: 600
+            unit: Minute
+  responseOverride:
+    - match:
+        statusCodes:
+          - type: Value
+            value: 429
+      source: Local
+      response:
+        statusCode: 503
+        contentType: text/plain; charset=utf-8
+        body:
+          type: Inline
+          inline: "503 Service Temporarily Unavailable\n"
+  timeout:
+    tcp:
+      connectTimeout: 5s
+    http:
+      requestTimeout: 0s
+      streamIdleTimeout: 3600s
+      connectionIdleTimeout: 55s
+  retry:
+    numRetries: 2
+    retryOn:
+      triggers:
+        - connect-failure
+        - reset-before-request
+    perRetry:
+      backOff:
+        baseInterval: 100ms
+        maxInterval: 1s
+---
+# ── api.hireadda.in sign-in and sign-up (E12) ──
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: api-auth
+  namespace: hire-adda
+  labels:
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: api-auth
+  rateLimit:
+    local:
+      rules:
+        - clientSelectors:
+            - sourceCIDR:
+                type: Distinct
+                value: 0.0.0.0/0
+          limit:
+            requests: 5
+            unit: Second
+        - clientSelectors:
+            - sourceCIDR:
+                type: Distinct
+                value: 0.0.0.0/0
+          limit:
+            requests: 60
+            unit: Minute
+        - clientSelectors:
+            - sourceCIDR:
+                type: Distinct
+                value: '::/0'
+          limit:
+            requests: 5
+            unit: Second
+        - clientSelectors:
+            - sourceCIDR:
+                type: Distinct
+                value: '::/0'
+          limit:
+            requests: 60
+            unit: Minute
+  responseOverride:
+    - match:
+        statusCodes:
+          - type: Value
+            value: 429
+      source: Local
+      response:
+        statusCode: 503
+        contentType: text/plain; charset=utf-8
+        body:
+          type: Inline
+          inline: "503 Service Temporarily Unavailable\n"
+  timeout:
+    tcp:
+      connectTimeout: 5s
+    http:
+      requestTimeout: 0s
+      streamIdleTimeout: 60s
+      connectionIdleTimeout: 55s
+  retry:
+    numRetries: 2
+    retryOn:
+      triggers:
+        - connect-failure
+        - reset-before-request
+    perRetry:
+      backOff:
+        baseInterval: 100ms
+        maxInterval: 1s
+---
+# ── hireadda.in, www, mta-sts: the website (E16, E19) ──
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: website
+  namespace: hire-adda
+  labels:
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: website
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: mta-sts
+  # E19: FRONTEND_SERVERID keeps a browser on one website copy. The BFF's
+  # sign-in refresh lock is per copy, so without it users get signed out
+  # (ingress.yaml explains). During a canary it also keeps the browser on one
+  # version.
+  loadBalancer:
+    type: ConsistentHash
+    consistentHash:
+      type: Cookie
+      cookie:
+        name: FRONTEND_SERVERID
+        ttl: 3600s
+        attributes:
+          Path: /
+          Secure: ''
+  timeout:
+    tcp:
+      connectTimeout: 5s
+    http:
+      requestTimeout: 0s
+      streamIdleTimeout: 60s
+      connectionIdleTimeout: 55s
+  retry:
+    numRetries: 2
+    retryOn:
+      triggers:
+        - connect-failure
+        - reset-before-request
+    perRetry:
+      backOff:
+        baseInterval: 100ms
+        maxInterval: 1s
+---
+# ── hireadda.in/otel/: browser traces (E13) ──
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: website-otel
+  namespace: hire-adda
+  labels:
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: website-otel
+  rateLimit:
+    local:
+      rules:
+        - clientSelectors:
+            - sourceCIDR:
+                type: Distinct
+                value: 0.0.0.0/0
+          limit:
+            requests: 10
+            unit: Second
+        - clientSelectors:
+            - sourceCIDR:
+                type: Distinct
+                value: 0.0.0.0/0
+          limit:
+            requests: 120
+            unit: Minute
+        - clientSelectors:
+            - sourceCIDR:
+                type: Distinct
+                value: '::/0'
+          limit:
+            requests: 10
+            unit: Second
+        - clientSelectors:
+            - sourceCIDR:
+                type: Distinct
+                value: '::/0'
+          limit:
+            requests: 120
+            unit: Minute
+  responseOverride:
+    - match:
+        statusCodes:
+          - type: Value
+            value: 429
+      source: Local
+      response:
+        statusCode: 503
+        contentType: text/plain; charset=utf-8
+        body:
+          type: Inline
+          inline: "503 Service Temporarily Unavailable\n"
+  timeout:
+    tcp:
+      connectTimeout: 5s
+    http:
+      requestTimeout: 0s
+      streamIdleTimeout: 60s
+      connectionIdleTimeout: 55s
+  retry:
+    numRetries: 2
+    retryOn:
+      triggers:
+        - connect-failure
+        - reset-before-request
+    perRetry:
+      backOff:
+        baseInterval: 100ms
+        maxInterval: 1s
+---
+# ── grafana.hireadda.in: Grafana Live WebSockets (E16, E18) ──
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: grafana
+  namespace: hire-adda
+  labels:
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: grafana
+  timeout:
+    tcp:
+      connectTimeout: 5s
+    http:
+      requestTimeout: 0s
+      streamIdleTimeout: 3600s
+      connectionIdleTimeout: 55s
+  retry:
+    numRetries: 2
+    retryOn:
+      triggers:
+        - connect-failure
+        - reset-before-request
+    perRetry:
+      backOff:
+        baseInterval: 100ms
+        maxInterval: 1s
+---
+# ── edge-test.hireadda.in: the echo app keeps idle connections for 5 s ──
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: edge-test
+  namespace: hire-adda
+  labels:
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: edge-test
+  timeout:
+    tcp:
+      connectTimeout: 5s
+    http:
+      requestTimeout: 0s
+      streamIdleTimeout: 60s
+      connectionIdleTimeout: 4s
+  retry:
+    numRetries: 2
+    retryOn:
+      triggers:
+        - connect-failure
+        - reset-before-request
+    perRetry:
+      backOff:
+        baseInterval: 100ms
+        maxInterval: 1s

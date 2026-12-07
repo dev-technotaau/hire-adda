@@ -29,6 +29,10 @@ server:
     ingressClassName: nginx
     annotations:
       cert-manager.io/cluster-issuer: letsencrypt-prod
+      # ECDSA P-256 keys (owner's decision D6, 7 Dec 2026); takes effect on the
+      # next `helm upgrade argocd` (docs/ingress-replacement/RUNBOOK.md).
+      cert-manager.io/private-key-algorithm: ECDSA
+      cert-manager.io/private-key-size: '256'
       nginx.ingress.kubernetes.io/ssl-redirect: 'true'
       nginx.ingress.kubernetes.io/backend-protocol: 'HTTPS'
     hostname: argocd.hireadda.in

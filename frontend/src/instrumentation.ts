@@ -27,6 +27,11 @@ export async function register() {
       sdk.start();
     }
 
+    // Request rates and latencies by kind and status, for dashboards and the
+    // canary checks (lib/request-metrics.ts).
+    const { startRequestMetrics } = await import('@/lib/request-metrics');
+    startRequestMetrics();
+
     // Each pod asks itself for every sitemap file hourly, so a crawler never
     // gets a copy more than an hour old (lib/sitemap-refresh.ts, 5 Nov 2026).
     const { startSitemapRefresh } = await import('@/lib/sitemap-refresh');

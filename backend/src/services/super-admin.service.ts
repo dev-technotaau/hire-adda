@@ -3,7 +3,7 @@ import { sealAuditEntry } from './audit-seal';
 import redis from '../config/redis';
 import { Role } from '@prisma/client';
 import { AppError } from '../middleware/error';
-import bcrypt from 'bcryptjs';
+import { hashPassword, verifyPassword } from '../utils/password';
 import logger from '../config/logger';
 import {
   env,
@@ -33,8 +33,6 @@ import {
   grantStarterPlan,
 } from './new-employer-company';
 import type { IdentityVerdict } from './company-identity.service';
-
-const SALT_ROUNDS = 12;
 
 class SuperAdminService {
   async createAdmin(data: {
@@ -68,7 +66,7 @@ class SuperAdminService {
     // surfaced to the operator, not blocked.
     const breachCheck = await checkPasswordBreach(data.password);
 
-    const hashedPassword = await bcrypt.hash(data.password, SALT_ROUNDS);
+    const hashedPassword = await hashPassword(data.password);
 
     // A code for this email address
     const verification = await issueCode('verify-email', data.email);
@@ -305,7 +303,7 @@ class SuperAdminService {
     // surfaced to the operator, not blocked.
     const breachCheck = await checkPasswordBreach(data.password);
 
-    const hashedPassword = await bcrypt.hash(data.password, SALT_ROUNDS);
+    const hashedPassword = await hashPassword(data.password);
 
     // A code for this email address
     const verification = await issueCode('verify-email', data.email);
@@ -636,7 +634,7 @@ class SuperAdminService {
       expiresAt: user.emailVerificationExpires,
     });
 
-    const hashedPassword = await bcrypt.hash(newPassword, SALT_ROUNDS);
+    const hashedPassword = await hashPassword(newPassword);
     await prisma.user.update({
       where: { id: userId },
       data: {
@@ -893,7 +891,7 @@ class SuperAdminService {
       select: { password: true },
     });
     if (!admin?.password) throw new AppError('Super admin password not found', 500);
-    const valid = await bcrypt.compare(password, admin.password);
+    const valid = await verifyPassword(password, admin.password);
     if (!valid) throw new AppError('Invalid password', 401);
   }
 
@@ -1524,7 +1522,7 @@ class SuperAdminService {
     if (!strengthCheck.isValid) throw new AppError(strengthCheck.errors.join('. '), 400);
 
     // Hash new password and store temporarily in Redis
-    const hashedPassword = await bcrypt.hash(data.newPassword, SALT_ROUNDS);
+    const hashedPassword = await hashPassword(data.newPassword);
     const expiryMinutes = getOtpExpiryMinutes();
     await redis.set(`admin:pw:pending:${targetUserId}`, hashedPassword, 'EX', expiryMinutes * 60);
 

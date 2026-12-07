@@ -1,7 +1,9 @@
 # ============================================================
 # Backend — Network Policy
-# Allows: ingress from ingress-nginx + frontend (BFF)
-# Allows: egress to postgres, redis, opensearch, OTel, Loki, DNS, external APIs
+# Allows: ingress from ingress-nginx and Envoy Gateway (the front doors),
+#         the nginx reverse proxy and the frontend (BFF)
+# Allows: egress to postgres, pgbouncer, redis, opensearch, OTel, Loki, DNS,
+# external APIs
 # ============================================================
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -21,6 +23,14 @@ spec:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: ingress-nginx
+      ports:
+        - port: 5000
+          protocol: TCP
+    # From the new front door, Envoy Gateway (see frontend-policy.yaml)
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: envoy-gateway-system
       ports:
         - port: 5000
           protocol: TCP
@@ -56,6 +66,15 @@ spec:
               app: postgres
       ports:
         - port: 5432
+          protocol: TCP
+    # To PgBouncer (apps/pgbouncer) when DATABASE_POOLER_HOST is set. The
+    # direct rule above stays: it is the fallback, and migrations use it.
+    - to:
+        - podSelector:
+            matchLabels:
+              app: pgbouncer
+      ports:
+        - port: 6432
           protocol: TCP
     # To Redis
     - to:

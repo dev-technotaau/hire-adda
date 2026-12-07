@@ -12,10 +12,21 @@ spec:
     email: admin@hireadda.in
     privateKeySecretRef:
       name: letsencrypt-prod-key
+    # DNS-01 through Cloudflare since 7 Dec 2026 (docs/ingress-replacement,
+    # step 8.1a): renewals no longer depend on the front door or port 80, so
+    # they keep working while ingress-nginx is replaced. The same token
+    # (cert-manager/cf-api-token-secret, Zone:DNS:Edit for hireadda.in) already
+    # issues mail-tls through letsencrypt-prod-dns. The issuer keeps its name
+    # and ACME account, so every certificate that names it renews in place.
     solvers:
-      - http01:
-          ingress:
-            class: nginx
+      - dns01:
+          cloudflare:
+            apiTokenSecretRef:
+              name: cf-api-token-secret
+              key: api-token
+        selector:
+          dnsZones:
+            - hireadda.in
 ---
 # Staging issuer for testing (higher rate limits)
 apiVersion: cert-manager.io/v1
@@ -29,9 +40,14 @@ spec:
     privateKeySecretRef:
       name: letsencrypt-staging-key
     solvers:
-      - http01:
-          ingress:
-            class: nginx
+      - dns01:
+          cloudflare:
+            apiTokenSecretRef:
+              name: cf-api-token-secret
+              key: api-token
+        selector:
+          dnsZones:
+            - hireadda.in
 ---
 # DNS-01 issuer — used for hosts that can't be reached via HTTP-01
 # (e.g. mail.hireadda.in, where port 80 is bound by ingress-nginx

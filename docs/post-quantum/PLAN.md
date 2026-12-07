@@ -162,6 +162,8 @@ Confirm the annotation names in the cert-manager docs for the running version (v
 
 ### Item 5. Replace ingress-nginx (its own project, the most urgent finding)
 
+**Planned separately on 7 Dec 2026:** [docs/ingress-replacement/PLAN.md](../ingress-replacement/PLAN.md). That plan supersedes the notes below and also pins post-quantum key exchange (item 1).
+
 **Why.** Kubernetes retired ingress-nginx in March 2026, so it gets no more releases, bug fixes or security patches. It is the front door for every site.
 
 **What the replacement must keep.** Taken from `infra/ansible/playbooks/03-post-install.yml` and `infra/k8s/ingress/ingress.yaml`:

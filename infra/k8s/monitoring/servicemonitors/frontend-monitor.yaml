@@ -1,8 +1,9 @@
 # ============================================================
 # Frontend (Next.js server) — ServiceMonitor
 # Scrapes /api/metrics (frontend/src/app/api/metrics/route.ts): Node.js
-# process, heap, GC and event-loop metrics. Request rates and latencies come
-# from ingress-nginx. The route answers only direct, in-cluster requests.
+# process, heap, GC and event-loop metrics. The website's own request metrics
+# and page cache counters are scraped per pod by frontend-pods-monitor.yaml.
+# The route answers only direct, in-cluster requests.
 # ============================================================
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
@@ -31,3 +32,9 @@ spec:
       path: /api/metrics
       interval: 30s
       scrapeTimeout: 10s
+      # Request metrics and page cache counters come from every pod through
+      # frontend-pods-monitor.yaml (job="frontend-pods"); not twice.
+      metricRelabelings:
+        - sourceLabels: [__name__]
+          regex: 'frontend_http_.*|frontend_page_cache_.*'
+          action: drop

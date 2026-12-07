@@ -1,0 +1,36 @@
+# ============================================================
+# Canary deploys on the new front door (RUNBOOK.md step 7)
+# ============================================================
+# Argo Rollouts' Gateway API plugin moves traffic between the stable and canary
+# Services by editing the routes' weights. It needs to read the Services and
+# edit the routes in this namespace, nothing else.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: argo-rollouts-gateway-api-plugin
+  namespace: hire-adda
+  labels:
+    app.kubernetes.io/part-of: hire-adda
+rules:
+  - apiGroups: ['']
+    resources: ['services']
+    verbs: ['get']
+  - apiGroups: ['gateway.networking.k8s.io']
+    resources: ['httproutes']
+    verbs: ['get', 'list', 'update', 'patch']
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: argo-rollouts-gateway-api-plugin
+  namespace: hire-adda
+  labels:
+    app.kubernetes.io/part-of: hire-adda
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: argo-rollouts-gateway-api-plugin
+subjects:
+  - kind: ServiceAccount
+    name: argo-rollouts
+    namespace: argo-rollouts

@@ -1,0 +1,57 @@
+# ============================================================
+# Envoy Gateway — Helm values (the new front door's control plane)
+# ============================================================
+# Chart: oci://docker.io/envoyproxy/gateway-helm, version v1.9.4.
+# Installed by Ansible ("Install Envoy Gateway", 03-post-install.yml) and by
+# docs/ingress-replacement/RUNBOOK.md step 2:
+#
+#   helm upgrade --install eg oci://docker.io/envoyproxy/gateway-helm \
+#     --version v1.9.4 --namespace envoy-gateway-system --create-namespace \
+#     -f infra/k8s/gateway/envoy-gateway-values.yaml --wait --timeout 5m
+#
+# The chart also installs the Envoy Gateway CRDs and the Gateway API v1.6.1
+# CRDs (experimental channel: BackendTLSPolicy and the route rule names are
+# used). Argo CD never syncs this file (excluded in hire-adda-gateway).
+#
+# The proxy itself (a DaemonSet on the server's own network, listening on
+# 10443 and 10080) is described by the EnvoyProxy in gateway.yaml, not here.
+# ============================================================
+
+global:
+  images:
+    # The controller, and the shutdown-manager sidecar in every proxy pod,
+    # pinned by digest. Update both tag and digest together.
+    envoyGateway:
+      image: docker.io/envoyproxy/gateway:v1.9.4@sha256:defcc385af0998a5e879d56c2760825cd6f107b2ddd62002166c3731f8173164
+      pullPolicy: IfNotPresent
+
+deployment:
+  replicas: 1
+  envoyGateway:
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+      limits:
+        memory: 512Mi
+
+config:
+  envoyGateway:
+    gateway:
+      controllerName: gateway.envoyproxy.io/gatewayclass-controller
+    provider:
+      type: Kubernetes
+    logging:
+      level:
+        default: info
+    extensionApis:
+      # infra/k8s/gateway/firewall.yaml patches the firewall check (ext_authz)
+      # so that every request header reaches the OWASP rules, as ingress-nginx's
+      # in-process ModSecurity saw them. Envoy Gateway's API can only list
+      # header names one by one.
+      enableEnvoyPatchPolicy: true
+
+# Zone-aware routing for the proxies: pointless on one node, and one webhook
+# fewer on the pods' path.
+topologyInjector:
+  enabled: false

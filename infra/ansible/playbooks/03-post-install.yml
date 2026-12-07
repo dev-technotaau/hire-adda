@@ -210,6 +210,22 @@
       register: ingress_install
       changed_when: "'has been upgraded' in ingress_install.stdout or 'has been installed' in ingress_install.stdout"
 
+    - name: Install Envoy Gateway (the new front door)
+      ansible.builtin.shell: |
+        # Replaces ingress-nginx (retired upstream on 24 Mar 2026) site by site:
+        # docs/ingress-replacement/PLAN.md and RUNBOOK.md. The chart brings the
+        # Envoy Gateway and Gateway API CRDs; the proxy, routes, policies and
+        # firewall are in infra/k8s/gateway (Argo CD app hire-adda-gateway).
+        # Keep the version in step with any helm upgrade made on the server.
+        helm upgrade --install eg oci://docker.io/envoyproxy/gateway-helm \
+          --version {{ envoy_gateway_chart_version }} \
+          --namespace envoy-gateway-system \
+          --create-namespace \
+          -f /root/hire_adda/infra/k8s/gateway/envoy-gateway-values.yaml \
+          --wait --timeout 5m
+      register: envoy_gateway_install
+      changed_when: "'has been upgraded' in envoy_gateway_install.stdout or 'has been installed' in envoy_gateway_install.stdout"
+
     - name: Install sealed-secrets controller
       ansible.builtin.shell: |
         helm upgrade --install sealed-secrets sealed-secrets/sealed-secrets \
@@ -276,18 +292,21 @@
 
     - name: Install Argo Rollouts
       ansible.builtin.shell: |
+        # Chart, image and the Gateway API traffic-router plugin pinned in the
+        # values file (docs/ingress-replacement/PLAN.md G8).
         helm upgrade --install argo-rollouts argo/argo-rollouts \
+          --version {{ argo_rollouts_chart_version }} \
           --namespace argo-rollouts \
           --create-namespace \
-          --set controller.resources.limits.memory=128Mi \
-          --set controller.resources.requests.memory=64Mi \
+          -f /root/hire_adda/infra/k8s/cd/argo-rollouts-values.yaml \
           --wait --timeout 5m
       register: rollouts_install
       changed_when: "'has been upgraded' in rollouts_install.stdout or 'has been installed' in rollouts_install.stdout"
 
     - name: Install kubectl-argo-rollouts plugin
       ansible.builtin.get_url:
-        url: https://github.com/argoproj/argo-rollouts/releases/latest/download/kubectl-argo-rollouts-linux-amd64
+        url: https://github.com/argoproj/argo-rollouts/releases/download/v1.9.0/kubectl-argo-rollouts-linux-amd64
+        checksum: sha256:d1c98f59f6d3716b7a35aa540506764700a358448dd6a10e92381b7aa294d00b
         dest: /usr/local/bin/kubectl-argo-rollouts
         mode: '0755'
 
@@ -419,6 +438,7 @@
           ║  Cluster:       K3s Ready                       ║
           ║  Namespaces:    {{ k8s_namespaces | length }} created                        ║
           ║  Ingress:       nginx + cert-manager + WAF      ║
+          ║  Edge (new):    Envoy Gateway + ModSecurity CRS  ║
           ║  Monitoring:    Prometheus + Grafana + Alerts    ║
           ║  Logging:       Fluent Bit + OpenSearch          ║
           ║  CD:            ArgoCD + Argo Rollouts           ║

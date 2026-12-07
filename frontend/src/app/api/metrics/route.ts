@@ -1,9 +1,11 @@
 /**
  * /api/metrics — Prometheus metrics for this Next.js server process: Node's
- * defaults (CPU, memory, heap, GC, event-loop lag) plus the V8 heap limit,
- * which "JavaScript heap out of memory" is measured against. Scraped per pod by
- * infra/k8s/monitoring/servicemonitors/frontend-monitor.yaml; request rates and
- * latencies come from ingress-nginx instead.
+ * defaults (CPU, memory, heap, GC, event-loop lag), the V8 heap limit, which
+ * "JavaScript heap out of memory" is measured against, the server's own request
+ * rates and latencies (lib/request-metrics.ts) and the page cache's counters
+ * (lib/server-metrics.ts). Scraped per pod by
+ * infra/k8s/monitoring/servicemonitors/frontend-monitor.yaml and, for every pod
+ * including canaries, frontend-pods-monitor.yaml.
  *
  * Only Prometheus may read it, and it calls the pod directly: by IP, with no
  * proxy headers. Anything that came through ingress-nginx, the nginx pod or
@@ -11,9 +13,8 @@
  * it gets a 404. (Next.js itself fills in x-forwarded-for with the socket's
  * address on direct requests, so that header alone can't tell them apart.)
  */
-import v8 from 'node:v8';
-import client from 'prom-client';
 import { type NextRequest, NextResponse } from 'next/server';
+import { metricsRegistry } from '@/lib/server-metrics';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -36,30 +37,11 @@ function isDirectInClusterRequest(req: NextRequest): boolean {
   return !forwardedFor || forwardedFor.split(',').every(isPrivateAddress);
 }
 
-/** One registry per process (a route module can be evaluated more than once). */
-function registry(): client.Registry {
-  const scope = globalThis as typeof globalThis & { __hireAddaMetrics?: client.Registry };
-  if (!scope.__hireAddaMetrics) {
-    const register = new client.Registry();
-    client.collectDefaultMetrics({ register });
-    new client.Gauge({
-      name: 'nodejs_heap_size_limit_bytes',
-      help: 'V8 heap size limit (heap_size_limit) in bytes',
-      registers: [register],
-      collect() {
-        this.set(v8.getHeapStatistics().heap_size_limit);
-      },
-    });
-    scope.__hireAddaMetrics = register;
-  }
-  return scope.__hireAddaMetrics;
-}
-
 export async function GET(req: NextRequest) {
   if (!isDirectInClusterRequest(req)) {
     return new NextResponse(null, { status: 404 });
   }
-  const register = registry();
+  const register = metricsRegistry();
   return new NextResponse(await register.metrics(), {
     headers: { 'Content-Type': register.contentType, 'Cache-Control': 'no-store' },
   });

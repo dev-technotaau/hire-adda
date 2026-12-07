@@ -1,6 +1,6 @@
 import { Role } from '@prisma/client';
 import prisma from '../config/prisma';
-import bcrypt from 'bcryptjs';
+import { hashPassword } from '../utils/password';
 import dotenv from 'dotenv';
 
 dotenv.config();
@@ -21,7 +21,7 @@ async function seedSuperAdmin() {
     return;
   }
 
-  const hashedPassword = await bcrypt.hash(password, 12);
+  const hashedPassword = await hashPassword(password);
 
   await prisma.user.create({
     data: {

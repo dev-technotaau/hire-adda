@@ -12,6 +12,10 @@ metadata:
   namespace: hire-adda
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt-prod
+    # ECDSA P-256 keys (owner's decision D6, 7 Dec 2026). Ingresses that share a
+    # certificate secret must carry the same key settings.
+    cert-manager.io/private-key-algorithm: ECDSA
+    cert-manager.io/private-key-size: '256'
     # SSL
     nginx.ingress.kubernetes.io/ssl-redirect: 'true'
     nginx.ingress.kubernetes.io/force-ssl-redirect: 'true'
@@ -69,6 +73,10 @@ metadata:
     # search, the Company filter's list, the signed-in search (/api/v1/jobs),
     # autocomplete, suggestions and did-you-mean. Every other rule still
     # reads them, and the backend never runs them (Zod, OpenSearch only).
+    #
+    # The new front door (Envoy Gateway) runs the same rules from
+    # infra/k8s/gateway/firewall.yaml (api.conf): change both together until
+    # ingress-nginx is removed (docs/ingress-replacement/RUNBOOK.md step 11).
     nginx.ingress.kubernetes.io/modsecurity-snippet: |
       SecRuleEngine On
       SecRequestBodyAccess On
@@ -122,6 +130,10 @@ metadata:
   namespace: hire-adda
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt-prod
+    # ECDSA P-256 keys (owner's decision D6, 7 Dec 2026). Ingresses that share a
+    # certificate secret must carry the same key settings.
+    cert-manager.io/private-key-algorithm: ECDSA
+    cert-manager.io/private-key-size: '256'
     nginx.ingress.kubernetes.io/ssl-redirect: 'true'
     # Strict rate limit: 5 requests per minute for auth
     nginx.ingress.kubernetes.io/limit-rps: '1'
@@ -130,6 +142,22 @@ metadata:
     nginx.ingress.kubernetes.io/proxy-body-size: '1m'
     nginx.ingress.kubernetes.io/enable-modsecurity: 'true'
     nginx.ingress.kubernetes.io/enable-owasp-modsecurity-crs: 'true'
+    # Blocks like the rest of the API (owner's decision D3, 7 Dec 2026): the
+    # same rules and exemptions as api-ingress, kept identical (one line per
+    # SecRule, see there). Until then these exact paths fell back to the
+    # controller's detection-only engine. No traffic used them in the 7 days
+    # before (browser sign-in goes through the website's BFF).
+    nginx.ingress.kubernetes.io/modsecurity-snippet: |
+      SecRuleEngine On
+      SecRequestBodyAccess On
+      SecAuditEngine RelevantOnly
+      SecAuditLogRelevantStatus "^(?:5|4(?!04))"
+      SecRule REQUEST_URI "@beginsWith /socket.io/" "id:1010,phase:1,pass,nolog,ctl:ruleEngine=Off"
+      SecRule REQUEST_HEADERS:Upgrade "@streq websocket" "id:1011,phase:1,pass,nolog,ctl:ruleEngine=Off"
+      SecRule REQUEST_URI "@beginsWith /api/v1/webhooks/" "id:1012,phase:1,pass,nolog,ctl:ruleEngine=Off"
+      SecRule REQUEST_URI "@beginsWith /api/v1/partner/" "id:1014,phase:1,pass,nolog,ctl:ruleEngine=Off,ctl:requestBodyAccess=Off"
+      SecRule REQUEST_FILENAME "@rx ^/api/v1/(?:public/jobs|public/jobs/companies|jobs|search/autocomplete|search/suggest|search/did-you-mean)$" "id:1015,phase:1,pass,nolog,ctl:ruleRemoveTargetById=932250;ARGS:q,ctl:ruleRemoveTargetById=932250;ARGS:keyword"
+      SecAction "id:1013,phase:1,pass,nolog,ctl:ruleRemoveTargetByTag=OWASP_CRS;REQUEST_COOKIES:ph_phc_Cxzw74BcJSCxuBpQsudwLpAgUuru56ydtYzCVayt5oEs_posthog"
 spec:
   ingressClassName: nginx
   tls:
@@ -163,6 +191,10 @@ metadata:
   namespace: hire-adda
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt-prod
+    # ECDSA P-256 keys (owner's decision D6, 7 Dec 2026). Ingresses that share a
+    # certificate secret must carry the same key settings.
+    cert-manager.io/private-key-algorithm: ECDSA
+    cert-manager.io/private-key-size: '256'
     nginx.ingress.kubernetes.io/ssl-redirect: 'true'
     nginx.ingress.kubernetes.io/force-ssl-redirect: 'true'
     nginx.ingress.kubernetes.io/hsts: 'true'
@@ -269,6 +301,10 @@ metadata:
   namespace: hire-adda
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt-prod
+    # ECDSA P-256 keys (owner's decision D6, 7 Dec 2026). Ingresses that share a
+    # certificate secret must carry the same key settings.
+    cert-manager.io/private-key-algorithm: ECDSA
+    cert-manager.io/private-key-size: '256'
     nginx.ingress.kubernetes.io/ssl-redirect: 'true'
     nginx.ingress.kubernetes.io/proxy-body-size: '64k'
     # Rate limit browser traces (2 req/s per IP)
@@ -299,6 +335,10 @@ metadata:
   namespace: hire-adda
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt-prod
+    # ECDSA P-256 keys (owner's decision D6, 7 Dec 2026). Ingresses that share a
+    # certificate secret must carry the same key settings.
+    cert-manager.io/private-key-algorithm: ECDSA
+    cert-manager.io/private-key-size: '256'
     nginx.ingress.kubernetes.io/ssl-redirect: 'true'
     nginx.ingress.kubernetes.io/force-ssl-redirect: 'true'
     nginx.ingress.kubernetes.io/hsts: 'true'
@@ -336,6 +376,10 @@ metadata:
   namespace: hire-adda
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt-prod
+    # ECDSA P-256 keys (owner's decision D6, 7 Dec 2026). Ingresses that share a
+    # certificate secret must carry the same key settings.
+    cert-manager.io/private-key-algorithm: ECDSA
+    cert-manager.io/private-key-size: '256'
     nginx.ingress.kubernetes.io/ssl-redirect: 'true'
     nginx.ingress.kubernetes.io/force-ssl-redirect: 'true'
     nginx.ingress.kubernetes.io/hsts: 'true'
@@ -374,6 +418,10 @@ metadata:
   namespace: hire-adda
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt-prod
+    # ECDSA P-256 keys (owner's decision D6, 7 Dec 2026). Ingresses that share a
+    # certificate secret must carry the same key settings.
+    cert-manager.io/private-key-algorithm: ECDSA
+    cert-manager.io/private-key-size: '256'
     nginx.ingress.kubernetes.io/ssl-redirect: 'true'
     nginx.ingress.kubernetes.io/force-ssl-redirect: 'true'
     nginx.ingress.kubernetes.io/hsts: 'true'
@@ -401,6 +449,10 @@ spec:
                   number: 80
 ---
 # ── Mail Autodiscovery (served from frontend ingress) ──
+# Mounted by our nginx (apps/nginx/deployment.yaml). The new front door answers
+# autoconfig.hireadda.in and autodiscover.hireadda.in with the same XML
+# (infra/k8s/gateway/routes.yaml, as Envoy format strings): keep them the same.
+# When ingress-nginx is removed this ConfigMap stays (RUNBOOK.md step 11).
 apiVersion: v1
 kind: ConfigMap
 metadata:

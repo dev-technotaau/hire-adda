@@ -125,6 +125,24 @@
       notify: reload sysctl
 
     # ── UFW Firewall ──
+    # The reset below closes every port this play doesn't open again. Once
+    # 443/80 are redirected to the new front door (docs/ingress-replacement),
+    # Envoy's ports must stay open, so refuse to run with a stale edge_stage.
+    - name: Check whether 443/80 are redirected to the new front door
+      ansible.builtin.command: iptables -t nat -S HIREADDA-EDGE
+      register: edge_redirect_chain
+      changed_when: false
+      failed_when: false
+
+    - name: Refuse to reset the firewall out of step with the front door
+      ansible.builtin.assert:
+        that:
+          - edge_redirect_chain.rc != 0 or edge_stage == 'swapped'
+        fail_msg: >-
+          443/80 are redirected to the new front door on this server, but edge_stage is
+          '{{ edge_stage }}'. Resetting UFW now would close Envoy's ports and take every
+          site down. Set edge_stage to 'swapped' in group_vars/all.yml (RUNBOOK.md step 9).
+
     - name: Reset UFW to defaults
       community.general.ufw:
         state: reset
@@ -170,6 +188,31 @@
         - { port: 2379, comment: 'etcd client' }
         - { port: 2380, comment: 'etcd peer' }
 
+    # ── The new front door's ports (docs/ingress-replacement/RUNBOOK.md) ──
+    # Envoy listens on edge_https_port/edge_http_port. While sites move through
+    # Cloudflare one by one, only Cloudflare may reach them; after the port swap
+    # (443/80 redirected to them) everyone does.
+    - name: Allow the new front door's ports from Cloudflare only
+      community.general.ufw:
+        rule: allow
+        port: '{{ item.1 }}'
+        proto: tcp
+        from_ip: '{{ item.0 }}'
+        comment: 'Edge (Envoy) from Cloudflare'
+      loop: '{{ (cloudflare_ipv4 + cloudflare_ipv6) | product([edge_https_port, edge_http_port]) | list }}'
+      when: edge_stage == 'cloudflare'
+
+    - name: Allow the new front door's ports from everyone (after the port swap)
+      community.general.ufw:
+        rule: allow
+        port: '{{ item }}'
+        proto: tcp
+        comment: 'Edge (Envoy)'
+      loop:
+        - '{{ edge_https_port }}'
+        - '{{ edge_http_port }}'
+      when: edge_stage == 'swapped'
+
     - name: Enable UFW
       community.general.ufw:
         state: enabled
@@ -182,6 +225,22 @@
         regexp: '^DEFAULT_FORWARD_POLICY='
         line: 'DEFAULT_FORWARD_POLICY="ACCEPT"'
       notify: reload ufw
+
+    # ── Port swap to the new front door (docs/ingress-replacement/RUNBOOK.md) ──
+    - name: Install the front door cutover tool
+      ansible.builtin.copy:
+        src: ../../scripts/edge-cutover.sh
+        dest: /usr/local/sbin/hireadda-edge-cutover
+        mode: '0755'
+
+    # Only ever added here (on a rebuilt server this runs before Envoy exists,
+    # so without the tool's checks). Removing the redirect is the rollback,
+    # done on purpose with `hireadda-edge-cutover unswap --yes`, never by a
+    # stale variable.
+    - name: Redirect 443/80 to the new front door (after the port swap)
+      ansible.builtin.command: /usr/local/sbin/hireadda-edge-cutover persist --yes
+      when: edge_stage == 'swapped'
+      changed_when: true
 
     # ── fail2ban ──
     - name: Deploy fail2ban jail configuration

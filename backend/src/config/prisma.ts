@@ -6,6 +6,9 @@ import { Prisma, PrismaClient } from '@prisma/client';
 import { Pool, type PoolClient } from 'pg';
 // Safe: env.ts imports only dotenv and zod, so there is no cycle back to here.
 import { env } from './env';
+// Safe too: db-pooler imports only pg and prom-client, logger only winston and the OTel API.
+import { createPoolRouter, poolerConnectionString, poolerMetrics, probePooler } from './db-pooler';
+import logger from './logger';
 
 // Ensure Decimal fields serialize as numbers in JSON responses (not strings)
 (Prisma.Decimal.prototype as any).toJSON = function () {
@@ -21,17 +24,34 @@ if (!('toJSON' in BigInt.prototype)) {
   };
 }
 
-// Singleton pattern for PrismaClient
-const globalForPrisma = globalThis as unknown as {
-  prisma: PrismaClient | undefined;
-  pool: Pool | undefined;
-};
-
 // ---------------------------------------------------------------------------
 // Connection pool
 // ---------------------------------------------------------------------------
 
-const createPool = () => {
+/**
+ * Every query's limit, 30 s: set on each connection below, and on PgBouncer's
+ * connections to Postgres by its connect_query (infra/k8s/apps/pgbouncer),
+ * which the pooler check confirms before any query goes through it.
+ */
+const STATEMENT_TIMEOUT_MS = 30_000;
+
+/**
+ * Closes the PgBouncer side (its pool and the re-check timer) when the switch
+ * is on. A registered symbol, so a dev hot reload that reuses the pool from
+ * `globalForPrisma` still finds it.
+ */
+const CLOSE_POOLER = Symbol.for('hireadda.prisma.closePooler');
+type AppPool = Pool & { [CLOSE_POOLER]?: () => Promise<void> };
+
+type Ssl = false | { rejectUnauthorized: boolean };
+
+// Singleton pattern for PrismaClient
+const globalForPrisma = globalThis as unknown as {
+  prisma: PrismaClient | undefined;
+  pool: AppPool | undefined;
+};
+
+const readDatabaseUrl = (): string => {
   let connectionString = process.env.DATABASE_URL;
 
   if (!connectionString) {
@@ -44,6 +64,10 @@ const createPool = () => {
   // Strip ?pgbouncer=true — Prisma-only param that pg Pool doesn't understand
   connectionString = connectionString.replace(/[?&]pgbouncer=true/gi, '').replace(/\?$/, '');
 
+  return connectionString;
+};
+
+const sslFor = (connectionString: string): Ssl => {
   // Detect if connecting to a remote/managed DB (Neon, Supabase, Railway, etc.)
   const isLocalhost =
     connectionString.includes('localhost') || connectionString.includes('127.0.0.1');
@@ -68,8 +92,11 @@ const createPool = () => {
    */
   const sslMode = process.env.DATABASE_SSL_MODE || (isRemote ? 'require' : 'disable');
   const verifies = sslMode === 'verify-full' || sslMode === 'verify-ca';
-  const ssl = sslMode === 'disable' ? false : { rejectUnauthorized: verifies };
+  return sslMode === 'disable' ? false : { rejectUnauthorized: verifies };
+};
 
+/** `maxLifetimeSeconds` 0 keeps a connection until it idles out (the direct pool). */
+const newPool = (connectionString: string, ssl: Ssl, maxLifetimeSeconds = 0): Pool => {
   const pool = new Pool({
     connectionString,
     // Keep pool small for managed DB services
@@ -91,9 +118,74 @@ const createPool = () => {
     keepAlive: true,
     keepAliveInitialDelayMillis: 10_000,
     allowExitOnIdle: false,
+    ...(maxLifetimeSeconds > 0 ? { maxLifetimeSeconds } : {}),
     // TLS per DATABASE_SSL_MODE (see above).
     ...(ssl === false ? {} : { ssl }),
   });
+
+  // Handle pool-level errors: log and evict the failed client so the pool
+  // replaces it with a fresh connection on the next checkout.
+  pool.on('error', (err, client) => {
+    console.error('PG pool error (client evicted):', err.message);
+    // Release the errored client back to the pool with an error flag so it
+    // gets destroyed rather than reused. The `release(err)` call is only
+    // available when the client was checked out — for idle-client errors the
+    // pool already handles eviction internally.
+    try {
+      (client as any)?.release?.(err);
+    } catch {
+      // client may already be released
+    }
+  });
+
+  return pool;
+};
+
+const createPool = (): AppPool => {
+  const connectionString = readDatabaseUrl();
+  const ssl = sslFor(connectionString);
+  const pool: AppPool = newPool(connectionString, ssl);
+  const rawConnect = pool.connect.bind(pool) as () => Promise<PoolClient>;
+
+  // PgBouncer (config/db-pooler.ts), when DATABASE_POOLER_HOST is set. Prisma
+  // keeps using this pool object either way; its checkouts below come from the
+  // direct pool or from the PgBouncer pool, whichever is in use. Until a check
+  // passes, and whenever PgBouncer fails, that's the direct pool, as before.
+  let checkout = rawConnect;
+  const poolerHost = env.DATABASE_POOLER_HOST;
+  const poolerUrl = poolerConnectionString(connectionString, poolerHost);
+  if (poolerHost && !poolerUrl) {
+    logger.error(
+      'DATABASE_POOLER_HOST must be host:port and DATABASE_URL a single-host postgres:// address: connecting to the database directly',
+      { poolerHost }
+    );
+  }
+  if (poolerHost && poolerUrl) {
+    // Each connection is replaced after 60 s. A stopping PgBouncer copy takes no
+    // new connections and exits once its clients have left (SIGTERM, 1.23+), so
+    // it drains within about a minute without cutting off queries in flight.
+    const poolerPool = newPool(poolerUrl, ssl, 60);
+    const metrics = poolerMetrics();
+    const router = createPoolRouter({
+      connectDirect: rawConnect,
+      connectPooler: () => poolerPool.connect(),
+      probe: () =>
+        probePooler(
+          { connectionString: poolerUrl, ...(ssl === false ? {} : { ssl }) },
+          STATEMENT_TIMEOUT_MS
+        ),
+      label: poolerHost,
+      log: logger,
+      onRoute: (route) => metrics.inUse.set(route === 'pooler' ? 1 : 0),
+      onFallback: () => metrics.fallbacks.inc(),
+    });
+    checkout = router.connect;
+    pool[CLOSE_POOLER] = async () => {
+      router.close();
+      await poolerPool.end();
+    };
+    router.start();
+  }
 
   // Statement timeout, applied once per physical connection.
   //
@@ -114,14 +206,16 @@ const createPool = () => {
   // connect() two ways — `await pool.connect()`, and `this.connect(callback)`
   // from inside Pool.query() — and BOTH must keep working: handling only the
   // promise form silently breaks every pool.query() in the app.
-  const STATEMENT_TIMEOUT_SQL = 'SET statement_timeout = 30000';
+  //
+  // Through PgBouncer this SET lands on whichever Postgres connection serves
+  // it, so there its connect_query is what applies the limit; the SET is
+  // harmless (same value) and stays for the direct path.
+  const STATEMENT_TIMEOUT_SQL = `SET statement_timeout = ${STATEMENT_TIMEOUT_MS}`;
   const APPLIED = Symbol('statementTimeoutApplied');
   type TaggedClient = PoolClient & { [APPLIED]?: boolean };
 
-  const rawConnect = pool.connect.bind(pool) as () => Promise<PoolClient>;
-
   const connectWithTimeout = async (): Promise<PoolClient> => {
-    const client = (await rawConnect()) as TaggedClient;
+    const client = (await checkout()) as TaggedClient;
     if (!client[APPLIED]) {
       try {
         await client.query(STATEMENT_TIMEOUT_SQL);
@@ -153,21 +247,6 @@ const createPool = () => {
       }
       return connectWithTimeout();
     };
-
-  // Handle pool-level errors: log and evict the failed client so the pool
-  // replaces it with a fresh connection on the next checkout.
-  pool.on('error', (err, client) => {
-    console.error('PG pool error (client evicted):', err.message);
-    // Release the errored client back to the pool with an error flag so it
-    // gets destroyed rather than reused. The `release(err)` call is only
-    // available when the client was checked out — for idle-client errors the
-    // pool already handles eviction internally.
-    try {
-      (client as any)?.release?.(err);
-    } catch {
-      // client may already be released
-    }
-  });
 
   return pool;
 };
@@ -260,6 +339,7 @@ if (process.env.NODE_ENV !== 'production') {
 // Graceful shutdown helper
 export const disconnectPrisma = async (): Promise<void> => {
   await basePrisma.$disconnect();
+  await pool[CLOSE_POOLER]?.();
   await pool.end();
 };
 

@@ -4,7 +4,7 @@ import { Strategy as JwtStrategy, ExtractJwt } from 'passport-jwt';
 import { Strategy as LocalStrategy } from 'passport-local';
 import { Strategy as GoogleStrategy } from 'passport-google-oauth20';
 import { Strategy as LinkedInStrategy } from 'passport-linkedin-oauth2';
-import bcrypt from 'bcryptjs';
+import { verifyPassword } from '../utils/password';
 import prisma from './prisma';
 import logger from './logger';
 import { env } from './env';
@@ -50,7 +50,7 @@ passport.use(
           return done(null, false, { message: 'Invalid email or password' });
         }
 
-        const isMatch = await bcrypt.compare(password, user.password);
+        const isMatch = await verifyPassword(password, user.password);
 
         if (!isMatch) {
           return done(null, false, { message: 'Invalid email or password' });

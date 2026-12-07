@@ -1,0 +1,84 @@
+# ============================================================
+# PgBouncer — pgbouncer.ini
+# Transaction pooling in front of postgres:5432 for the API and the ingest
+# worker. They use it when backend-config sets DATABASE_POOLER_HOST, after
+# checking it (backend/src/config/db-pooler.ts); migrations, backups and
+# postgres-exporter keep connecting to Postgres directly.
+#
+# No password here: at start the image's entrypoint writes userlist.txt into
+# a memory volume from DB_USER / DB_PASSWORD (postgres-secrets).
+#
+# PgBouncer reads this file only when it starts. After editing it, bump the
+# hireadda.in/pgbouncer-config annotation in deployment.yaml so Argo CD rolls
+# the pods (one at a time, the other keeps serving).
+# ============================================================
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pgbouncer-config
+  namespace: hire-adda
+  labels:
+    app: pgbouncer
+    app.kubernetes.io/name: pgbouncer
+    app.kubernetes.io/component: connection-pooler
+    app.kubernetes.io/part-of: hire-adda
+data:
+  pgbouncer.ini: |
+    [databases]
+    ; Only the app's database. connect_query runs once on every connection
+    ; PgBouncer opens to Postgres: the app's 30-second limit on every query
+    ; (STATEMENT_TIMEOUT_MS in backend/src/config/prisma.ts; keep the two
+    ; equal). The app checks the limit is in place before it sends anything
+    ; through here, and stays on Postgres directly if it isn't.
+    hireadda = host=postgres.hire-adda.svc.cluster.local port=5432 dbname=hireadda connect_query='SET statement_timeout = 30000'
+
+    [pgbouncer]
+    listen_addr = 0.0.0.0
+    listen_port = 6432
+    ; No Unix socket: the root filesystem is read-only.
+    unix_socket_dir =
+
+    auth_type = scram-sha-256
+    auth_file = /etc/pgbouncer/userlist.txt
+    ; The app's own user. stats_users lets pgbouncer-exporter read SHOW POOLS
+    ; and SHOW STATS; admin_users allows PAUSE, RESUME and RELOAD from inside
+    ; the pod during an incident.
+    admin_users = postgres
+    stats_users = postgres
+
+    ; A Postgres connection is lent out for one transaction at a time. Safe
+    ; for this app (checked 7 Dec 2026): no session advisory locks, no
+    ; LISTEN/NOTIFY, no session settings (set_config(..., true) is per
+    ; transaction), and pg's unnamed statements.
+    pool_mode = transaction
+    ; Not run in transaction mode (server_reset_query_always stays 0), so the
+    ; limit set by connect_query stays on every Postgres connection.
+    server_reset_query = DISCARD ALL
+
+    ; Per copy, 2 copies. Postgres allows 100 connections. The pooler uses at
+    ; most 2 x 20 = 40; even if every app process were on its direct fallback
+    ; at the same time (5 x DATABASE_POOL_SIZE 10 = 50), migrations, backups
+    ; and the exporter still fit.
+    max_client_conn = 500
+    default_pool_size = 15
+    reserve_pool_size = 5
+    reserve_pool_timeout = 3
+    max_db_connections = 20
+    ; Close a Postgres connection idle for 2 minutes (default 10).
+    server_idle_timeout = 120
+
+    ; Postgres in the cluster has no TLS, the same as the app's direct
+    ; connection (DATABASE_SSL_MODE=disable).
+    server_tls_sslmode = disable
+    ; pgbouncer-exporter's driver sends extra_float_digits.
+    ignore_startup_parameters = extra_float_digits
+
+    ; A query that waited 30 s for a free Postgres connection fails instead of
+    ; waiting the default 120 s.
+    query_wait_timeout = 30
+    ; After a failed login to Postgres, try again after 3 s rather than 15 s,
+    ; so the pooler recovers quickly after a database restart.
+    server_login_retry = 3
+
+    log_connections = 0
+    log_disconnections = 0

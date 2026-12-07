@@ -1,4 +1,4 @@
-import bcrypt from 'bcryptjs';
+import { hashPassword, verifyPassword } from '../utils/password';
 import type { ReauthProof } from './reauth.service';
 import prisma from '../config/prisma';
 import redis from '../config/redis';
@@ -77,8 +77,6 @@ import {
 } from './sign-in-account';
 import { signInStepAccount, signInStepExpired, signInStepToken } from './sign-in-step.service';
 
-const SALT_ROUNDS = 12;
-
 /**
  * A hash nobody's password matches, for a sign-in that names no account: it's
  * compared as a real one would be, so how long the answer takes doesn't say
@@ -86,8 +84,8 @@ const SALT_ROUNDS = 12;
  */
 let noAccountHash: Promise<string> | null = null;
 const comparedForNoAccount = (password: string): Promise<boolean> => {
-  noAccountHash ??= bcrypt.hash(`no-account:${Date.now()}:${Math.random()}`, SALT_ROUNDS);
-  return noAccountHash.then((hash) => bcrypt.compare(password, hash));
+  noAccountHash ??= hashPassword(`no-account:${Date.now()}:${Math.random()}`);
+  return noAccountHash.then((hash) => verifyPassword(password, hash));
 };
 
 /**
@@ -183,7 +181,7 @@ async function checkPassword(
     await comparedForNoAccount(password);
     throw new AppError(refused, 401);
   }
-  const isPasswordValid = await bcrypt.compare(password, user.password);
+  const isPasswordValid = await verifyPassword(password, user.password);
   if (!isPasswordValid) {
     // Increment login attempts
     const maxAttempts = parseInt(env.MAX_LOGIN_ATTEMPTS, 10);
@@ -542,7 +540,7 @@ export const register = async (
   const breachCheck = await checkPasswordBreach(password);
 
   // Hash password
-  const hashedPassword = await bcrypt.hash(password, SALT_ROUNDS);
+  const hashedPassword = await hashPassword(password);
 
   // A code for this email address
   const verification = await issueCode('verify-email', email);
@@ -1480,7 +1478,7 @@ export const resetPassword = async (data: ResetPasswordInput): Promise<void> => 
   }
 
   // Hash new password
-  const hashedPassword = await bcrypt.hash(password, SALT_ROUNDS);
+  const hashedPassword = await hashPassword(password);
 
   // Update password and clear reset token
   await prisma.user.update({
@@ -1528,7 +1526,7 @@ export const initiateChangePassword = async (
   if (!user) throw new AppError('User not found', 404);
 
   if (user.password) {
-    const isPasswordValid = await bcrypt.compare(currentPassword, user.password);
+    const isPasswordValid = await verifyPassword(currentPassword, user.password);
     if (!isPasswordValid) throw new AppError('Current password is incorrect', 401);
   } else {
     throw new AppError('Account uses social login. Use reset password flow.', 400);
@@ -1591,7 +1589,7 @@ export const confirmChangePassword = async (
   const breachCheck = await checkPasswordBreach(newPassword);
   if (breachCheck.isBreached) logger.warn(`User uses breached pass: ${user.email}`);
 
-  const hashedPassword = await bcrypt.hash(newPassword, SALT_ROUNDS);
+  const hashedPassword = await hashPassword(newPassword);
 
   await prisma.user.update({
     where: { id: userId },
@@ -1996,7 +1994,7 @@ export const changeWhatsappNumber = async (
   if (!user.password) {
     throw new AppError('Cannot change WhatsApp number for social login accounts', 400);
   }
-  const isPasswordValid = await bcrypt.compare(data.password, user.password);
+  const isPasswordValid = await verifyPassword(data.password, user.password);
   if (!isPasswordValid) throw new AppError('Invalid password', 401);
 
   const currentWhatsapp = user.whatsappNumber || user.mobileNumber;
@@ -2099,7 +2097,7 @@ export const initiateChangeEmail = async (
 
   // Verify password
   if (!user.password) throw new AppError('Cannot change email for social login accounts', 400);
-  const isPasswordValid = await bcrypt.compare(data.password, user.password);
+  const isPasswordValid = await verifyPassword(data.password, user.password);
   if (!isPasswordValid) throw new AppError('Invalid password', 401);
 
   // Normalize new email

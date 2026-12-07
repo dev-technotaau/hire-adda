@@ -68,12 +68,10 @@ jest.mock('../../jobs/email.queue', () => ({
     },
   },
 }));
-jest.mock('bcryptjs', () => ({
-  __esModule: true,
-  default: {
-    hash: async (password: string) => `hashed:${password}`,
-    compare: async (password: string, hash: string) => hash === `hashed:${password}`,
-  },
+jest.mock('../../utils/password', () => ({
+  PASSWORD_COST: 12,
+  hashPassword: async (password: string) => `hashed:${password}`,
+  verifyPassword: async (password: string, hash: string) => hash === `hashed:${password}`,
 }));
 
 import { passwordResetOtp } from '../../templates/email/auth';

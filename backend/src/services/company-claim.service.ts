@@ -1,4 +1,4 @@
-import bcrypt from 'bcryptjs';
+import { hashPassword } from '../utils/password';
 import crypto from 'crypto';
 import { getDomain } from 'tldts';
 import {
@@ -124,7 +124,6 @@ const MAX_OPEN_CLAIMS_PER_EMAIL = 3;
  * file moves here the first time it is opened (company-claim-admin.service).
  */
 export const DOCUMENT_FOLDER = 'company-claim-docs/private';
-const SALT_ROUNDS = 12;
 
 // ── Errors ──────────────────────────────────────────────────────────────
 
@@ -1002,7 +1001,7 @@ export async function startOnboarding(args: {
       pendingFirstName: input.firstName,
       pendingLastName: input.lastName,
       pendingMobile: input.mobileNumber ?? null,
-      pendingPasswordHash: await bcrypt.hash(input.password, SALT_ROUNDS),
+      pendingPasswordHash: await hashPassword(input.password),
     },
   });
   const sent = await sendOtp(claim.id, input.email, claim.company.companyName, false);

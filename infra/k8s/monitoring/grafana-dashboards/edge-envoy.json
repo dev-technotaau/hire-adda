@@ -1,0 +1,347 @@
+{
+  "title": "Edge (Envoy Gateway)",
+  "uid": "tb-edge-envoy",
+  "schemaVersion": 39,
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "refresh": "1m",
+  "tags": [
+    "hire-adda",
+    "edge"
+  ],
+  "templating": {
+    "list": []
+  },
+  "panels": [
+    {
+      "title": "HTTPS answers by class",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        }
+      },
+      "targets": [
+        {
+          "expr": "sum by (envoy_response_code_class) (rate(envoy_http_downstream_rq_xx{job=\"envoy-edge\", envoy_http_conn_manager_prefix=\"https-10443\"}[5m]))",
+          "legendFormat": "{{envoy_response_code_class}}xx"
+        }
+      ],
+      "description": "Every answer on the HTTPS listener, the front door's own (firewall 403s, limit 503s, 413s) included."
+    },
+    {
+      "title": "Latency (HTTPS, whole request)",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        }
+      },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(envoy_http_downstream_rq_time_bucket{job=\"envoy-edge\", envoy_http_conn_manager_prefix=\"https-10443\"}[5m])))",
+          "legendFormat": "p50"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(envoy_http_downstream_rq_time_bucket{job=\"envoy-edge\", envoy_http_conn_manager_prefix=\"https-10443\"}[5m])))",
+          "legendFormat": "p95"
+        },
+        {
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(envoy_http_downstream_rq_time_bucket{job=\"envoy-edge\", envoy_http_conn_manager_prefix=\"https-10443\"}[5m])))",
+          "legendFormat": "p99"
+        }
+      ],
+      "description": "Envoy's downstream request time in milliseconds. WebSockets and long polls stretch the tail."
+    },
+    {
+      "title": "5xx share (5m)",
+      "type": "stat",
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 0,
+        "y": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.01
+              },
+              {
+                "color": "red",
+                "value": 0.05
+              }
+            ]
+          }
+        }
+      },
+      "targets": [
+        {
+          "expr": "sum(rate(envoy_http_downstream_rq_xx{job=\"envoy-edge\", envoy_http_conn_manager_prefix=\"https-10443\", envoy_response_code_class=\"5\"}[5m])) / sum(rate(envoy_http_downstream_rq_total{job=\"envoy-edge\", envoy_http_conn_manager_prefix=\"https-10443\"}[5m]))",
+          "legendFormat": "5xx share (5m)"
+        }
+      ]
+    },
+    {
+      "title": "Requests per second",
+      "type": "stat",
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 6,
+        "y": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        }
+      },
+      "targets": [
+        {
+          "expr": "sum(rate(envoy_http_downstream_rq_total{job=\"envoy-edge\"}[5m]))",
+          "legendFormat": "Requests per second"
+        }
+      ]
+    },
+    {
+      "title": "Certificate days left (soonest)",
+      "type": "stat",
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 12,
+        "y": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "d",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 14
+              },
+              {
+                "color": "green",
+                "value": 30
+              }
+            ]
+          }
+        }
+      },
+      "targets": [
+        {
+          "expr": "min(envoy_server_days_until_first_cert_expiring{job=\"envoy-edge\"})",
+          "legendFormat": "Certificate days left (soonest)"
+        }
+      ]
+    },
+    {
+      "title": "Proxies up",
+      "type": "stat",
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 18,
+        "y": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          }
+        }
+      },
+      "targets": [
+        {
+          "expr": "sum(up{job=\"envoy-edge\"})",
+          "legendFormat": "Proxies up"
+        }
+      ]
+    },
+    {
+      "title": "Requests to each app (route)",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 12
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        }
+      },
+      "targets": [
+        {
+          "expr": "sum by (envoy_cluster_name) (rate(envoy_cluster_upstream_rq_total{job=\"envoy-edge\"}[5m]))",
+          "legendFormat": "{{envoy_cluster_name}}"
+        }
+      ],
+      "description": "One line per route rule's backend cluster (httproute/hire-adda/<route>/rule/<n>)."
+    },
+    {
+      "title": "5xx from each app (route)",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 12
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        }
+      },
+      "targets": [
+        {
+          "expr": "sum by (envoy_cluster_name) (rate(envoy_cluster_upstream_rq_xx{job=\"envoy-edge\", envoy_response_code_class=\"5\"}[5m]))",
+          "legendFormat": "{{envoy_cluster_name}}"
+        }
+      ]
+    },
+    {
+      "title": "Firewall checks",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 20
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        }
+      },
+      "targets": [
+        {
+          "expr": "sum(rate(envoy_http_ext_authz_ok{job=\"envoy-edge\"}[5m]))",
+          "legendFormat": "allowed"
+        },
+        {
+          "expr": "sum(rate(envoy_http_ext_authz_denied{job=\"envoy-edge\"}[5m]))",
+          "legendFormat": "blocked (403)"
+        },
+        {
+          "expr": "sum(rate(envoy_http_ext_authz_error{job=\"envoy-edge\"}[5m]))",
+          "legendFormat": "error (API: 503)"
+        },
+        {
+          "expr": "sum(rate(envoy_http_ext_authz_failure_mode_allowed{job=\"envoy-edge\"}[5m]))",
+          "legendFormat": "error, let through (detection sites)"
+        }
+      ],
+      "description": "ext_authz calls to the ModSecurity + OWASP CRS service (infra/k8s/gateway/firewall.yaml)."
+    },
+    {
+      "title": "Rate limited (answered 503)",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 20
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        }
+      },
+      "targets": [
+        {
+          "expr": "sum(rate(envoy_http_local_rate_limiter_http_local_rate_limit_rate_limited{job=\"envoy-edge\"}[5m]))",
+          "legendFormat": "limited"
+        }
+      ],
+      "description": "Requests over a visitor's per-route limit (infra/k8s/gateway/traffic-policies.yaml)."
+    },
+    {
+      "title": "Open connections",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 28
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        }
+      },
+      "targets": [
+        {
+          "expr": "sum by (envoy_http_conn_manager_prefix) (envoy_http_downstream_cx_active{job=\"envoy-edge\"})",
+          "legendFormat": "{{envoy_http_conn_manager_prefix}}"
+        }
+      ]
+    },
+    {
+      "title": "Envoy memory",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 28
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        }
+      },
+      "targets": [
+        {
+          "expr": "sum(envoy_server_memory_allocated{job=\"envoy-edge\"})",
+          "legendFormat": "allocated"
+        },
+        {
+          "expr": "sum(envoy_server_memory_heap_size{job=\"envoy-edge\"})",
+          "legendFormat": "heap"
+        }
+      ]
+    }
+  ]
+}

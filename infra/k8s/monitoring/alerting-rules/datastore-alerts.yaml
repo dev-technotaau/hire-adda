@@ -55,7 +55,7 @@ spec:
             team: infra
           annotations:
             summary: 'PostgreSQL is at {{ $value | humanizePercentage }} of max_connections'
-            description: 'New connections are refused at 100%. Look for a leak, or too many pods each holding a Prisma pool.'
+            description: 'New connections are refused at 100%. Look for a leak, or too many pods each holding a Prisma pool. PgBouncer holds up to 40 (2 copies x max_db_connections 20).'
             runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#postgrestoomanyconnections'
 
         - alert: PostgresDeadlocks
@@ -81,6 +81,47 @@ spec:
             summary: 'A transaction in {{ $labels.datname }} has been open for {{ $value | humanizeDuration }}'
             description: 'Long transactions ({{ $labels.state }}) hold locks and stop vacuum. Find it in pg_stat_activity and end it if it is stuck.'
             runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#postgreslongrunningtransaction'
+
+        # ── PgBouncer (apps/pgbouncer), between the app and Postgres ──
+        # The API and the worker go back to Postgres directly when it stops
+        # answering (backend/src/config/db-pooler.ts), so these are warnings:
+        # the site keeps working, without the pooler's protection.
+        - alert: PgBouncerDown
+          expr: |
+            (min(pgbouncer_up) == 0) or (min(up{job="pgbouncer"}) == 0) or absent(up{job="pgbouncer"})
+          for: 5m
+          labels:
+            severity: warning
+            team: infra
+          annotations:
+            summary: 'A PgBouncer copy is down, or its exporter cannot read it'
+            description: 'The other copy keeps serving; with both down the API and the worker use Postgres directly (DatabasePoolerBypassed). Start with: kubectl -n hire-adda get pods -l app=pgbouncer, then logs -c pgbouncer.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#pgbouncerdown'
+
+        - alert: PgBouncerClientsWaiting
+          expr: |
+            max(pgbouncer_pools_client_maxwait_seconds{database="hireadda"}) > 1
+          for: 5m
+          labels:
+            severity: warning
+            team: backend
+          annotations:
+            summary: 'Queries wait {{ $value | humanizeDuration }} in PgBouncer for a Postgres connection'
+            description: 'All 20 Postgres connections of a copy are busy: slow queries, a long transaction (PostgresLongRunningTransaction), or more load than the pool size. SHOW POOLS on the admin console shows which.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#pgbouncerclientswaiting'
+
+        # db_pooler_in_use exists only where DATABASE_POOLER_HOST is set.
+        - alert: DatabasePoolerBypassed
+          expr: |
+            min by (job, pod) (db_pooler_in_use) == 0
+          for: 10m
+          labels:
+            severity: warning
+            team: infra
+          annotations:
+            summary: '{{ $labels.pod }} connects to Postgres directly, not through PgBouncer'
+            description: 'DATABASE_POOLER_HOST is set but its check keeps failing, so this process uses its direct fallback and checks again every few minutes. Its log says why (search for PgBouncer).'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#databasepoolerbypassed'
 
         # ── OpenSearch (search and the 30-day log store) ──
         # At the 85% low watermark OpenSearch stops placing new shards on the

@@ -1,0 +1,388 @@
+# ============================================================
+# The new front door: Envoy Gateway (docs/ingress-replacement/PLAN.md §8.3)
+# ============================================================
+# One Envoy per node (a DaemonSet on the server's own network, like
+# ingress-nginx), listening on 10443 (HTTPS) and 10080 (HTTP) on IPv4 and IPv6.
+# ingress-nginx keeps 443 and 80 until the port swap (RUNBOOK.md step 9), when
+# the server redirects 443 -> 10443 and 80 -> 10080; until then sites move here
+# one at a time through Cloudflare Origin Rules (port 10443).
+#
+# One HTTPS listener serves every host, with every site's certificate: Envoy
+# picks the certificate by the name the client asks for (SNI) and the route by
+# the Host header, as nginx does. A missing or broken certificate only takes its
+# own site down (Envoy Gateway programs the listener with the valid ones).
+#
+# What each part does today on ingress-nginx is listed in PLAN.md §2.3 (E1-E38);
+# infra/tests/edge-parity/parity.mjs checks them against either front door.
+# ============================================================
+
+# ── The proxy fleet ──
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyProxy
+metadata:
+  name: edge-proxy
+  namespace: envoy-gateway-system
+  labels:
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  # Listen on IPv4 and IPv6: mail, autoconfig and autodiscover are reached
+  # straight at the server, over both (docs/ingress-replacement/BASELINE.md §2).
+  ipFamily: DualStack
+  # Worker threads. The default is one per core on the node (8); 4 is far more
+  # than today's peak (17 requests a second) needs.
+  concurrency: 4
+  logging:
+    level:
+      default: warn
+  # Rate limits before the firewall check (Envoy Gateway's default is the other
+  # way round): a flood over a visitor's limit is turned away without each
+  # request also being sent to the firewall.
+  filterOrder:
+    - name: envoy.filters.http.local_ratelimit
+      before: envoy.filters.http.ext_authz
+  # On a restart the old pod keeps serving while it drains, then stops; the new
+  # one can only start after it (same ports on the same node), as with
+  # ingress-nginx. Route and policy changes never restart it (they arrive over
+  # xDS). The pod's grace period is drainTimeout + 300 s.
+  shutdown:
+    drainTimeout: 30s
+    minDrainDuration: 5s
+  telemetry:
+    accessLog:
+      settings:
+        - format:
+            type: JSON
+            # One line per request, shipped by fluent-bit to Loki and OpenSearch.
+            # The path is logged without its query string (sign-in and reset
+            # links carry tokens there).
+            json:
+              time: '%START_TIME%'
+              host: '%REQ(:AUTHORITY)%'
+              method: '%REQ(:METHOD)%'
+              path: '%REQ_WITHOUT_QUERY(X-ENVOY-ORIGINAL-PATH?:PATH)%'
+              protocol: '%PROTOCOL%'
+              status: '%RESPONSE_CODE%'
+              flags: '%RESPONSE_FLAGS%'
+              details: '%RESPONSE_CODE_DETAILS%'
+              bytes_in: '%BYTES_RECEIVED%'
+              bytes_out: '%BYTES_SENT%'
+              duration_ms: '%DURATION%'
+              upstream_ms: '%RESPONSE_DURATION%'
+              client_ip: '%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%'
+              peer_ip: '%DOWNSTREAM_DIRECT_REMOTE_ADDRESS_WITHOUT_PORT%'
+              user_agent: '%REQ(USER-AGENT)%'
+              request_id: '%REQ(X-REQUEST-ID)%'
+              cf_ray: '%REQ(CF-RAY)%'
+              tls: '%DOWNSTREAM_TLS_VERSION%'
+              route: '%ROUTE_NAME%'
+              upstream_cluster: '%UPSTREAM_CLUSTER%'
+              upstream_host: '%UPSTREAM_HOST%'
+          sinks:
+            - type: File
+              file:
+                path: /dev/stdout
+  provider:
+    type: Kubernetes
+    kubernetes:
+      envoyDaemonSet:
+        name: envoy-edge
+        container:
+          # Envoy 1.39.6 (the version Envoy Gateway v1.9.4 ships), pinned by digest.
+          image: docker.io/envoyproxy/envoy:distroless-v1.39.6@sha256:1cac8b3a2f72d5a0918f54d7b49e68aae0b0ba325c2d50c8a9a3fff7a4d1f994
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            # Envoy's overload manager sizes its heap cap from this. Request
+            # bodies the firewall reads (up to 25 MB for mail) are held here.
+            limits:
+              memory: 1Gi
+        pod:
+          labels:
+            app.kubernetes.io/part-of: hire-adda
+        strategy:
+          type: RollingUpdate
+          rollingUpdate:
+            maxUnavailable: 1
+        # The server's own network, as ingress-nginx: there is no load balancer
+        # (k3s's ServiceLB is off), and pods have no IPv6. The DNS policy keeps
+        # cluster names resolvable (the proxy fetches its configuration from
+        # envoy-gateway.envoy-gateway-system.svc).
+        patch:
+          type: StrategicMerge
+          value:
+            spec:
+              template:
+                spec:
+                  hostNetwork: true
+                  dnsPolicy: ClusterFirstWithHostNet
+      envoyService:
+        name: envoy-edge
+        # Nothing reaches the proxy through this Service; it exists because
+        # Envoy Gateway always makes one. ClusterIP gives the Gateway an
+        # address (a LoadBalancer would stay pending without ServiceLB).
+        type: ClusterIP
+---
+# ── The class: Envoy Gateway's controller, with the settings above ──
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: envoy-edge
+  labels:
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  controllerName: gateway.envoyproxy.io/gatewayclass-controller
+  parametersRef:
+    group: gateway.envoyproxy.io
+    kind: EnvoyProxy
+    name: edge-proxy
+    namespace: envoy-gateway-system
+---
+# ── The front door ──
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: edge
+  namespace: hire-adda
+  labels:
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  gatewayClassName: envoy-edge
+  listeners:
+    # Every HTTPS site. The first certificate is also what a client that asks
+    # for an unknown name gets (with a 404), as ingress-nginx's fallback did.
+    - name: https
+      protocol: HTTPS
+      port: 10443
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - kind: Secret
+            name: frontend-hireadda-tls # hireadda.in, www, mta-sts
+          - kind: Secret
+            name: api-hireadda-tls
+          - kind: Secret
+            name: mail-hireadda-tls # webmail (the mail server's own is mail-tls/mail-tls)
+          - kind: Secret
+            name: grafana-hireadda-tls
+          - kind: Secret
+            name: logs-hireadda-tls
+          - kind: Secret
+            name: argocd-tls
+            namespace: argocd # ReferenceGrant below
+          - kind: Secret
+            name: mail-autoconfig-tls # autoconfig, autodiscover (new, D5)
+          - kind: Secret
+            name: edge-test-tls # the test host
+      allowedRoutes:
+        namespaces:
+          from: Same
+    # Plain HTTP: redirects only (routes.yaml).
+    - name: http
+      protocol: HTTP
+      port: 10080
+      allowedRoutes:
+        namespaces:
+          from: Same
+---
+# ── Argo CD's certificate and server, used from hire-adda ──
+apiVersion: gateway.networking.k8s.io/v1
+kind: ReferenceGrant
+metadata:
+  name: edge-gateway
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  from:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      namespace: hire-adda
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      namespace: hire-adda
+  to:
+    - group: ''
+      kind: Secret
+      name: argocd-tls
+    - group: ''
+      kind: Service
+      name: argocd-server
+---
+# ── Certificates for the hosts ingress-nginx never served ──
+# The existing sites' certificates are made by cert-manager from the Ingress
+# annotations until ingress-nginx is removed (RUNBOOK.md step 11 adds explicit
+# Certificates with the same secret names). All issue over DNS-01, so they need
+# no DNS record for the name and no front door.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: mail-autoconfig-tls
+  namespace: hire-adda
+  labels:
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  secretName: mail-autoconfig-tls
+  dnsNames:
+    - autoconfig.hireadda.in
+    - autodiscover.hireadda.in
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: letsencrypt-prod
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: edge-test-tls
+  namespace: hire-adda
+  labels:
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  secretName: edge-test-tls
+  dnsNames:
+    - edge-test.hireadda.in
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: letsencrypt-prod
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+---
+# ── How clients are met (HTTPS) ──
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: ClientTrafficPolicy
+metadata:
+  name: edge-https
+  namespace: hire-adda
+  labels:
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: edge
+      sectionName: https
+  # E9: the visitor's address comes from X-Forwarded-For, trusted only on
+  # connections from Cloudflare's published ranges (www.cloudflare.com/ips,
+  # checked 7 Dec 2026; the same list as ingress-nginx's proxy-real-ip-cidr).
+  # On a direct connection (mail) it is the connection's own address. The
+  # routes then send it to the apps as X-Real-IP and X-Forwarded-For (E10).
+  clientIPDetection:
+    xForwardedFor:
+      trustedCIDRs:
+        - 173.245.48.0/20
+        - 103.21.244.0/22
+        - 103.22.200.0/22
+        - 103.31.4.0/22
+        - 141.101.64.0/18
+        - 108.162.192.0/18
+        - 190.93.240.0/20
+        - 188.114.96.0/20
+        - 197.234.240.0/22
+        - 198.41.128.0/17
+        - 162.158.0.0/15
+        - 104.16.0.0/13
+        - 104.24.0.0/14
+        - 172.64.0.0/13
+        - 131.0.72.0/22
+        - 2400:cb00::/32
+        - 2606:4700::/32
+        - 2803:f800::/32
+        - 2405:b500::/32
+        - 2405:8100::/32
+        - 2a06:98c0::/29
+        - 2c0f:f248::/32
+  # E1, E2: TLS 1.2 and 1.3; post-quantum key exchange first, pinned.
+  tls:
+    minVersion: '1.2'
+    ecdhCurves:
+      - X25519MLKEM768
+      - X25519
+      - P-256
+      - P-384
+  headers:
+    # nginx ignores header names with underscores; Envoy would refuse the
+    # whole request. Drop them, as nginx does.
+    withUnderscoresAction: DropHeader
+    # Keep a request id a client or Cloudflare sent, as ingress-nginx did.
+    requestID: PreserveOrGenerate
+    # ingress-nginx sends no X-RateLimit headers.
+    disableRateLimitHeaders: true
+    # On every HTTPS answer, the front door's own included (firewall 403s,
+    # rate-limit 503s, size 413s). E5: one year, as served today (G2). Each
+    # site's other security headers are set on its routes.
+    lateResponseHeaders:
+      set:
+        - name: Strict-Transport-Security
+          value: max-age=31536000; includeSubDomains
+        - name: X-Content-Type-Options
+          value: nosniff
+  # Paths reach the apps as sent, %2F included (ingress-nginx passes the
+  # original URI); dot segments and double slashes are still normalised.
+  path:
+    escapedSlashesAction: KeepUnchanged
+  # HTTP/1.0 is answered as nginx answers it.
+  http1:
+    http10: {}
+  timeout:
+    http:
+      # nginx's client_header_timeout.
+      requestHeadersReceivedTimeout: 60s
+---
+# ── How clients are met (HTTP: redirects only) ──
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: ClientTrafficPolicy
+metadata:
+  name: edge-http
+  namespace: hire-adda
+  labels:
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: edge
+      sectionName: http
+  clientIPDetection:
+    xForwardedFor:
+      trustedCIDRs:
+        - 173.245.48.0/20
+        - 103.21.244.0/22
+        - 103.22.200.0/22
+        - 103.31.4.0/22
+        - 141.101.64.0/18
+        - 108.162.192.0/18
+        - 190.93.240.0/20
+        - 188.114.96.0/20
+        - 197.234.240.0/22
+        - 198.41.128.0/17
+        - 162.158.0.0/15
+        - 104.16.0.0/13
+        - 104.24.0.0/14
+        - 172.64.0.0/13
+        - 131.0.72.0/22
+        - 2400:cb00::/32
+        - 2606:4700::/32
+        - 2803:f800::/32
+        - 2405:b500::/32
+        - 2405:8100::/32
+        - 2a06:98c0::/29
+        - 2c0f:f248::/32
+  headers:
+    withUnderscoresAction: DropHeader
+    requestID: PreserveOrGenerate
+    disableRateLimitHeaders: true
+  path:
+    escapedSlashesAction: KeepUnchanged
+  http1:
+    http10: {}
+  timeout:
+    http:
+      requestHeadersReceivedTimeout: 60s

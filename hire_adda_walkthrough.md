@@ -1164,7 +1164,7 @@ On the client side the Axios interceptors handle three cases: mutating verbs (`p
 
 #### 1.5.4 Express to PostgreSQL
 
-`backend/src/config/prisma.ts` does not use Prisma's default engine connection. It builds a `pg.Pool` explicitly, sanitising the connection string (stripping stray quotes and `?pgbouncer=true`, which Prisma understands but `pg` does not), and configures `max: DATABASE_POOL_SIZE` (default 5 in the pool, 10 in the env schema), `idleTimeoutMillis: 30_000`, `connectionTimeoutMillis: DATABASE_POOL_TIMEOUT * 1000` (default 30 s), `keepAlive: true` with a 10 s initial delay, `allowExitOnIdle: false`, and `ssl: { rejectUnauthorized: false }` whenever the host is not localhost. Every new client runs `SET statement_timeout = 30000`. Pool-level errors evict the failed client with `client.release(err)` so the pool replaces it.
+`backend/src/config/prisma.ts` does not use Prisma's default engine connection. It builds a `pg.Pool` explicitly, sanitising the connection string (stripping stray quotes and `?pgbouncer=true`, which Prisma understands but `pg` does not), and configures `max: DATABASE_POOL_SIZE` (default 5 in the pool, 10 in the env schema), `idleTimeoutMillis: 30_000`, `connectionTimeoutMillis: DATABASE_POOL_TIMEOUT * 1000` (default 30 s), `keepAlive: true` with a 10 s initial delay, `allowExitOnIdle: false`, and `ssl: { rejectUnauthorized: false }` whenever the host is not localhost. Every new client runs `SET statement_timeout = 30000`. Pool-level errors evict the failed client with `client.release(err)` so the pool replaces it. Since 7 Dec 2026 the API and the ingest worker connect through PgBouncer when `DATABASE_POOLER_HOST` is set (on in Kubernetes), after checking it, and fall back to Postgres directly by themselves if it fails (§35.2.4).
 
 The pool is handed to `PrismaPg` (the `@prisma/adapter-pg` driver adapter) and the resulting `PrismaClient` is wrapped with a `$extends` query middleware that retries every operation on transient failures — Prisma codes `P2024` and `P2034`, any `PrismaClientInitializationError`, and message patterns including `connection reset`, `connection terminated`, `ECONNRESET`, `ECONNREFUSED`, `ETIMEDOUT`, `socket hang up`, `terminating connection due to administrator command`, `server closed the connection unexpectedly` and `SSL connection has been closed unexpectedly`. `MAX_RETRIES = 2` with `BASE_DELAY_MS = 150` gives backoff at 150 ms and 300 ms. `Prisma.Decimal.prototype.toJSON` is patched to emit numbers so money fields do not serialise as strings.
 
@@ -1574,7 +1574,8 @@ hire_adda/
 | `@socket.io/redis-adapter`                  | ^8.3.0      | Cross-replica Socket.IO fan-out                           |
 | `zod`                                       | ^4.3.6      | Env validation and every request schema                   |
 | `jsonwebtoken`                              | ^9.0.3      | Access and refresh token signing/verification             |
-| `bcryptjs`                                  | ^3.0.3      | Password hashing                                          |
+| `@node-rs/bcrypt`                           | ^2.0.0      | Native password hashing, off the main thread              |
+| `bcryptjs`                                  | ^3.0.3      | Password hashing fallback (no native build)               |
 | `passport`                                  | ^0.7.0      | Auth strategy framework                                   |
 | `passport-jwt`                              | ^4.0.1      | JWT strategy                                              |
 | `passport-local`                            | ^1.0.0      | Email/password strategy                                   |
@@ -1943,7 +1944,7 @@ Automated backups do not go through these targets: the `db-backup` cron job on `
 | Group          | Keys and defaults                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | :------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Server         | `NODE_ENV` (`development`), `PORT` (`5000`), `COOKIE_SECRET` (min 32 chars), `NEXT_PUBLIC_APP_URL` (`https://hireadda.in`), `FRONTEND_URL` (`http://localhost:3000`), `CORS_ORIGIN` (`*`)                                                                                                                                                                                                                                                                                                                                                                                                                |
-| Database       | `DATABASE_URL`, `DATABASE_POOL_SIZE` (`10`), `DATABASE_POOL_TIMEOUT` (`10`), `DATABASE_SSL_MODE`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Database       | `DATABASE_URL`, `DATABASE_POOL_SIZE` (`10`), `DATABASE_POOL_TIMEOUT` (`10`), `DATABASE_SSL_MODE`, `DATABASE_POOLER_HOST` (unset)                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | Auth           | `JWT_SECRET` / `JWT_REFRESH_SECRET` (min 32), `JWT_EXPIRES_IN` (`15m`), `JWT_REFRESH_EXPIRES_IN` (`30d`), `JWT_ALGORITHM` (`RS256`), `JWT_PRIVATE_KEY`, `JWT_PUBLIC_KEY`, `CSRF_SECRET` (min 32), `BFF_SECRET` (min 32), `COOKIE_ACCESS_MAX_AGE_DAYS` (`7`), `COOKIE_REFRESH_MAX_AGE_DAYS` (`30`)                                                                                                                                                                                                                                                                                                        |
 | Account policy | `OTP_LENGTH` (4–8), `OTP_EXPIRY_MINUTES` (`10`), `OTP_RESEND_COOLDOWN_SECONDS` (`60`), `OTP_MAX_RESEND_ATTEMPTS` (`5`), `PASSWORD_MIN_LENGTH` (`8`), `PASSWORD_MAX_LENGTH` (`128`), `PASSWORD_REQUIRE_{UPPERCASE,LOWERCASE,NUMBER,SPECIAL}`, `MAX_LOGIN_ATTEMPTS` (`5`), `ACCOUNT_LOCK_DURATION_MINUTES` (`15`), `SESSION_TIMEOUT_HOURS` (`24`), `SESSION_MAX_AGE_HOURS` (`720`), `SESSION_ADMIN_TIMEOUT_MINUTES` (`60`), `SESSION_ADMIN_MAX_AGE_HOURS` (`24`), `MAX_SESSIONS_PER_USER` (`5`), `PASSWORD_RESET_EXPIRY_HOURS`, `PASSWORD_RESET_MAX_ATTEMPTS`, `MFA_ENABLED`, `MFA_ISSUER`, `HIBP_ENABLED` |
 | Rate limiting  | `RATE_LIMIT_WINDOW_MS` (`900000`), `RATE_LIMIT_MAX_REQUESTS` (`100`), `AUTH_RATE_LIMIT_WINDOW_MS` (`300000`), `AUTH_RATE_LIMIT_MAX_ATTEMPTS` (`30`)                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
@@ -2084,12 +2085,13 @@ Legend: **Req** = required (boot fails if absent). Where a default exists the va
 
 ##### Database
 
-| Variable                | Type / default                                                              | Req     | What depends on it                                                                     |
-| ----------------------- | --------------------------------------------------------------------------- | ------- | -------------------------------------------------------------------------------------- |
-| `DATABASE_URL`          | string                                                                      | **Yes** | Everything. `prisma.ts` also throws `DATABASE_URL environment variable is not set`     |
-| `DATABASE_POOL_SIZE`    | string, default `10`                                                        | –       | `pg.Pool` `max`. `prisma.ts` reads `process.env` directly with its own fallback of `5` |
-| `DATABASE_POOL_TIMEOUT` | string, default `10`                                                        | –       | `connectionTimeoutMillis` in seconds; `prisma.ts` falls back to `30` (→ 30,000 ms)     |
-| `DATABASE_SSL_MODE`     | enum `disable` / `require` / `verify-ca` / `verify-full`, default `require` | –       | Declared SSL posture for the connection string                                         |
+| Variable                | Type / default                                                              | Req     | What depends on it                                                                      |
+| ----------------------- | --------------------------------------------------------------------------- | ------- | --------------------------------------------------------------------------------------- |
+| `DATABASE_URL`          | string                                                                      | **Yes** | Everything. `prisma.ts` also throws `DATABASE_URL environment variable is not set`      |
+| `DATABASE_POOL_SIZE`    | string, default `10`                                                        | –       | `pg.Pool` `max`. `prisma.ts` reads `process.env` directly with its own fallback of `5`  |
+| `DATABASE_POOL_TIMEOUT` | string, default `10`                                                        | –       | `connectionTimeoutMillis` in seconds; `prisma.ts` falls back to `30` (→ 30,000 ms)      |
+| `DATABASE_SSL_MODE`     | enum `disable` / `require` / `verify-ca` / `verify-full`, default `require` | –       | Declared SSL posture for the connection string                                          |
+| `DATABASE_POOLER_HOST`  | string `host:port`, unset by default                                        | –       | PgBouncer for the API and the worker (`config/db-pooler.ts`); unset = direct, as before |
 
 ##### Authentication and CSRF
 
@@ -3321,7 +3323,11 @@ export const registerSchema = z.object({
    (`https://api.pwnedpasswords.com/range/<first 5 SHA-1 chars>`, 5 s timeout, k-anonymity: only the
    hash prefix leaves the server). Gated by `HIBP_ENABLED` (default `true`). A breached password does
    **not** block registration; it is returned as `warning` alongside the 201.
-4. `bcrypt.hash(password, 12)`.
+4. `hashPassword(password)` (`utils/password.ts`): bcrypt at cost 12, in native code on Node's
+   thread pool (`@node-rs/bcrypt`, 7 Dec 2026), so hashing never holds the main thread. It
+   falls back to `bcryptjs` if the native build is missing or a call fails, and the two read
+   each other's hashes (`utils/__tests__/password.test.ts`): same cost, `$2b$` format and
+   72-byte rule, so no stored password changed.
 5. `issueCode('verify-email', email)` → a numeric code of `OTP_LENGTH` digits (default 6) made with
    `crypto.randomInt`, and its keyed hash (§3.16.4). Only the hash is kept, in
    `emailVerificationToken`, with `emailVerificationExpires = now + OTP_EXPIRY_MINUTES` (default 10)
@@ -3474,7 +3480,7 @@ and `emailCode` (4–8 digits) with `signInStep` (see step 6), `rememberMe`, `tr
 2. `isActive === false` → `403 Your account has been deactivated.`
 3. `isSuspended === true` → `403 Your account has been suspended.`
 4. `lockUntil > now` → `423` with the remaining minutes.
-5. `bcrypt.compare`. On mismatch `loginAttempts` is incremented; once it reaches
+5. `verifyPassword` (`utils/password.ts`, as above). On mismatch `loginAttempts` is incremented; once it reaches
    `MAX_LOGIN_ATTEMPTS` (default 5) the account is locked for `ACCOUNT_LOCK_DURATION_MINUTES`
    (default 15) and a `423` is returned. Otherwise `401`. A new lock tells the account
    (`notifyAccountLocked`: the `accountLockedOut` email with the unlock time, `security_alert` on
@@ -4758,7 +4764,7 @@ Connected sockets auto-join `user:<id>`; `ADMIN` and `SUPER_ADMIN` additionally 
 | Code send limiter | `checkOtpAttempts`                                                                                     | 5 codes per 15 minutes per user, Redis key `otp:attempts:<userId>`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | Wrong codes       | `checkCode`                                                                                            | 5 tries per code, then a new one is needed (`CODE_TRIES`), Redis key `code:tries:<purpose>:<hash of the subject>` (§3.16.4)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | Account lockout   | `login()` and `verifyMfaRecovery()`                                                                    | `MAX_LOGIN_ATTEMPTS` (5) → `ACCOUNT_LOCK_DURATION_MINUTES` (15)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| CAPTCHA           | `verifyTurnstile` on `/register`, `/forgot-password` and non-MFA `/login`                              | Cloudflare Turnstile, `CF_TURNSTILE_SECRET_KEY` (required in production by a Zod `superRefine`). **Fails closed**: a production request with no key configured is rejected with _"CAPTCHA verification is unavailable"_, never waved through. A token works once: the forms that may send more than once spend theirs per request through `useTurnstileToken()`, and a sign-in's later code steps bring its signed `signInStep` instead (6 Dec 2026)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| CAPTCHA           | `verifyTurnstile` on `/register`, `/forgot-password` and non-MFA `/login`                              | Cloudflare Turnstile, `CF_TURNSTILE_SECRET_KEY` (required in production by a Zod `superRefine`). **Fails closed**: a production request with no key configured is rejected with _"CAPTCHA verification is unavailable"_, never waved through. A token works once: the forms that may send more than once spend theirs per request through `useTurnstileToken()`, and a sign-in's later code steps bring its signed `signInStep` instead (6 Dec 2026)                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | CSRF              | `doubleCsrfProtection` on all `POST/PUT/PATCH/DELETE` under `/api`                                     | Stateless HMAC token `nonce.timestamp.signature` signed with `CSRF_SECRET`, 24-hour max age, timing-safe comparison, issued by `GET /api/csrf-token`. Server-to-server BFF calls bypass it by presenting `x-bff-secret === BFF_SECRET`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | Audit redaction   | `backend/src/middleware/audit.ts`                                                                      | `password`, `newpassword`, `currentpassword`, `confirmpassword`, `token`, `secret`, `mfacode`, `otp`, `refreshtoken`, `accesstoken` (among others) are recursively replaced with `[REDACTED]` before anything is written to `AuditLog`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | Audit entries     | `backend/src/middleware/audit.ts`                                                                      | Written once the response is sent (6 Nov 2026; before, ahead of the handler): a failed attempt is kept with `details.outcome` `FAILED` and its status (`INCOMPLETE` when the client left first), shown as a badge on the audit page. The entity id is `res.locals.auditEntityId`, else the route parameter (`idParam`, `id`, the one the entity is named after, else the first; never `token`/`secret`/`otp`/`password`/`signature`, which are also redacted in the stored URL), else the body `id`, a bulk request's one id (with `details.count`), a successful response's `data.id`, and on `/me` routes the account. Routes whose code writes the success entry use `{ failuresOnly: true }` (33 actions were logged twice)                                                                                                                                                                      |
@@ -15881,7 +15887,7 @@ four ordered steps:
 3. **Dispatch.** Each allowed channel is pushed onto a promise array and resolved with
    `Promise.allSettled`, so one broken transport cannot take down the others. `isEssential` sets
    BullMQ `priority: 1` (highest) on every enqueued job. `notifications_dispatched_total{channel,
-   category}` counts a channel only when something goes out on it (6 Dec 2026). Email counts
+category}` counts a channel only when something goes out on it (6 Dec 2026). Email counts
    only with `emailOptions`. WhatsApp counts inside `dispatchWhatsApp`, once the opt-out and
    block check has passed and the job is queued; the job carries the account's `userId` for its
    notice tag (§ the transactional worker). Before this, every allowed channel was counted up
@@ -34567,7 +34573,7 @@ if (existingUser) {
   return;
 }
 
-const hashedPassword = await bcrypt.hash(password, 12);
+const hashedPassword = await hashPassword(password); // utils/password.ts, bcrypt cost 12
 await prisma.user.create({
   data: {
     email,
@@ -35547,39 +35553,39 @@ Popovers wider than their trigger use it: `AutoSuggest` (every search box, and t
 
 Thirty-one modules plus the `analytics/` sub-directory.
 
-| Module                       | Lines | Role                                                         |
-| ---------------------------- | ----- | ------------------------------------------------------------ |
-| `api.ts`                     | 214   | Axios instance + CSRF/refresh/429/503 interceptors (§22.6.3) |
+| Module                       | Lines | Role                                                           |
+| ---------------------------- | ----- | -------------------------------------------------------------- |
+| `api.ts`                     | 214   | Axios instance + CSRF/refresh/429/503 interceptors (§22.6.3)   |
 | `query-client.ts`            | 98    | TanStack Query singleton; server client without timers (§22.8) |
-| `auth-channel.ts`            | 39    | Cross-tab auth sync                                          |
-| `firebase.ts`                | 158   | Firebase app/messaging/RTDB/Firestore/auth accessors         |
-| `otel-browser.ts`            | 111   | Browser OpenTelemetry tracing                                |
-| `utils.ts`                   | 168   | `cn()` + formatting/derivation helpers                       |
-| `analytics.ts`               | 94    | Legacy analytics shim over the unified facade                |
-| `analytics/consent.ts`       | 131   | Consent-bucket reads                                         |
-| `analytics/track.ts`         | 372   | Unified multi-provider facade                                |
-| `analytics/types.ts`         | 152   | `window` augmentations + event types                         |
-| `analytics/no-track-path.ts` | 31    | Staff-console and token-link paths no tracker may load on    |
-| `json-ld.ts`                 | 1514  | 38 schema.org builders                                       |
-| `sitemap-shards.ts`          | 263   | Sitemap shard map + `lastmod`                                |
-| `indexnow.ts`                | 128   | IndexNow fan-out client                                      |
-| `job-slug-resolver.ts`       | 226   | SEO URL → search-intent parser                               |
-| `curated-href.ts`            | 68    | `CuratedListing` → canonical URL + aria-label                |
-| `pricing-href.ts`            | 38    | Role-aware pricing destination                               |
-| `pricing.server.ts`          | 27    | Server-side public plan catalog fetch                        |
-| `razorpay-checkout.ts`       | 132   | Razorpay Checkout loader + promise wrapper                   |
-| `currency.ts`                | 26    | Compact currency display                                     |
-| `legal-ids.ts`               | 54    | PAN/GSTIN/CIN/LLPIN/TAN validation                           |
-| `account-contact.ts`         | 33    | Account-vs-form email/phone matching                         |
-| `image-host.ts`              | 26    | `next/image` optimisability check                            |
-| `operator-parser.ts`         | 92    | Search-operator grammar (mirrors the backend)                |
-| `parse-contacts.ts`          | 268   | WhatsApp contact import parsing                              |
-| `parse-contacts-email.ts`    | 220   | Email contact import parsing                                 |
-| `email-bulk.ts`              | 106   | Bulk-action result handling (async progress + undo)          |
-| `whatsapp-template-vars.ts`  | 100   | Meta template component → required send params               |
-| `wa-format.ts`               | 27    | WhatsApp markup stripping/detection                          |
-| `wa-open-conv.ts`            | 37    | Open-conversation persistence store                          |
-| `audio-to-mp3.ts`            | 60    | MediaRecorder blob → MP3 transcode                           |
+| `auth-channel.ts`            | 39    | Cross-tab auth sync                                            |
+| `firebase.ts`                | 158   | Firebase app/messaging/RTDB/Firestore/auth accessors           |
+| `otel-browser.ts`            | 111   | Browser OpenTelemetry tracing                                  |
+| `utils.ts`                   | 168   | `cn()` + formatting/derivation helpers                         |
+| `analytics.ts`               | 94    | Legacy analytics shim over the unified facade                  |
+| `analytics/consent.ts`       | 131   | Consent-bucket reads                                           |
+| `analytics/track.ts`         | 372   | Unified multi-provider facade                                  |
+| `analytics/types.ts`         | 152   | `window` augmentations + event types                           |
+| `analytics/no-track-path.ts` | 31    | Staff-console and token-link paths no tracker may load on      |
+| `json-ld.ts`                 | 1514  | 38 schema.org builders                                         |
+| `sitemap-shards.ts`          | 263   | Sitemap shard map + `lastmod`                                  |
+| `indexnow.ts`                | 128   | IndexNow fan-out client                                        |
+| `job-slug-resolver.ts`       | 226   | SEO URL → search-intent parser                                 |
+| `curated-href.ts`            | 68    | `CuratedListing` → canonical URL + aria-label                  |
+| `pricing-href.ts`            | 38    | Role-aware pricing destination                                 |
+| `pricing.server.ts`          | 27    | Server-side public plan catalog fetch                          |
+| `razorpay-checkout.ts`       | 132   | Razorpay Checkout loader + promise wrapper                     |
+| `currency.ts`                | 26    | Compact currency display                                       |
+| `legal-ids.ts`               | 54    | PAN/GSTIN/CIN/LLPIN/TAN validation                             |
+| `account-contact.ts`         | 33    | Account-vs-form email/phone matching                           |
+| `image-host.ts`              | 26    | `next/image` optimisability check                              |
+| `operator-parser.ts`         | 92    | Search-operator grammar (mirrors the backend)                  |
+| `parse-contacts.ts`          | 268   | WhatsApp contact import parsing                                |
+| `parse-contacts-email.ts`    | 220   | Email contact import parsing                                   |
+| `email-bulk.ts`              | 106   | Bulk-action result handling (async progress + undo)            |
+| `whatsapp-template-vars.ts`  | 100   | Meta template component → required send params                 |
+| `wa-format.ts`               | 27    | WhatsApp markup stripping/detection                            |
+| `wa-open-conv.ts`            | 37    | Open-conversation persistence store                            |
+| `audio-to-mp3.ts`            | 60    | MediaRecorder blob → MP3 transcode                             |
 
 **`auth-channel.ts`.** A lazily-created `BroadcastChannel('ha_auth_channel')` carrying three message types — `{ type: 'logout' }`, `{ type: 'login', user }`, `{ type: 'session_expired' }` — with `broadcastLogout()`, `broadcastLogin(user)` and `onAuthMessage(handler)` returning an unsubscribe function. Construction is wrapped in try/catch so SSR and old browsers degrade to a no-op.
 
@@ -54129,33 +54135,35 @@ spec:
       resource:
         name: cpu
         target:
-          type: Utilization
-          averageUtilization: 70
-    - type: Resource
-      resource:
-        name: memory
-        target:
-          type: Utilization
-          averageUtilization: 80
+          type: AverageValue
+          averageValue: 700m
   behavior:
-    scaleDown:
-      stabilizationWindowSeconds: 300
-      policies:
-        - type: Pods
-          value: 1
-          periodSeconds: 300
     scaleUp:
       stabilizationWindowSeconds: 60
       policies:
         - type: Pods
           value: 1
           periodSeconds: 60
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+        - type: Pods
+          value: 1
+          periodSeconds: 300
 ```
 
 The `scaleTargetRef` points at the `Rollout` kind, not a Deployment — Argo Rollouts implements
 the `scale` subresource, so a stock `autoscaling/v2` HPA drives it. Scale-up adds at most one
 pod per minute after a 60 s stabilisation window; scale-down removes at most one pod per five
 minutes after a 300 s window, so a traffic spike cannot flap the replica count.
+
+**Since 7 Dec 2026 (docs/scaling/PLAN.md step 1)** both HPAs run 2 to 3 copies again (they had
+been pinned at 2/2 on the 16 GB server) and scale on CPU alone, as an absolute 700m average per
+pod: Node.js serves on one thread, so each copy is about one core, and a Node.js copy doesn't give
+memory back after scaling out, which once held a memory target at its maximum. Reservations stay
+500m / 2Gi per copy at the owner's request: both apps at 3 reserve 6.05 of 7 cores and 23.8 of
+27.1 GiB, and a deploy at that size may wait a moment for one new pod's room. `NodeCPUSustained`
+(70% for 30 min, `infra-alerts.yaml`) warns before Hostinger's own CPU cap.
 
 #### Backend canary analysis — `backend-success-rate`
 
@@ -54215,7 +54223,7 @@ operator's control panel for the API. Grouped by concern:
 | Group                               | Representative keys                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Server                              | `NODE_ENV=production`, `PORT=5000`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| Database                            | `DATABASE_POOL_SIZE=10`, `DATABASE_POOL_TIMEOUT=10`, `DATABASE_SSL_MODE=disable` (`DATABASE_URL` / `DIRECT_URL` are in the SealedSecret)                                                                                                                                                                                                                                                                                                                                                                                                  |
+| Database                            | `DATABASE_POOL_SIZE=10`, `DATABASE_POOL_TIMEOUT=10`, `DATABASE_SSL_MODE=disable`, `DATABASE_POOLER_HOST=pgbouncer:6432` (`DATABASE_URL` / `DIRECT_URL` are in the SealedSecret)                                                                                                                                                                                                                                                                                                                                                           |
 | Redis                               | `REDIS_HOST=redis`, `REDIS_PORT=6379`, `REDIS_ENABLED=true`, `REDIS_TLS=false`, plus `REDIS_PASSWORD` and a fully-formed `REDIS_URL`                                                                                                                                                                                                                                                                                                                                                                                                      |
 | Search                              | `ELASTICSEARCH_URL=http://opensearch:9200`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | Kafka                               | `KAFKA_BROKERS=kafka-0.kafka.hire-adda.svc.cluster.local:9092,kafka-1.kafka.hire-adda.svc.cluster.local:9092`, `KAFKA_CLIENT_ID=hire-adda-api`                                                                                                                                                                                                                                                                                                                                                                                            |
@@ -54317,7 +54325,7 @@ Probes are both a plain `GET /` on port 3000 — liveness at `initialDelaySecond
 There is no startup probe: a Next.js standalone server is listening within a couple of seconds.
 
 `frontend-hpa` mirrors the backend's — `scaleTargetRef` on the `Rollout`, min 2 / max 3, CPU
-target 70 %, memory target 80 %, scale-up 1 pod per 60 s after a 60 s window, scale-down 1 pod
+alone at an average of 700m per pod, scale-up 1 pod per 60 s after a 60 s window, scale-down 1 pod
 per 120 s after a 300 s window. Three Services — `frontend`, `frontend-canary`,
 `frontend-preview` — all ClusterIP on port 3000 → 3000, selecting `app: frontend`.
 
@@ -55450,6 +55458,44 @@ edits that Helm `--set-string` and re-runs the play, or patches the live ConfigM
 ```bash
 kubectl patch configmap ingress-nginx-controller -n ingress-nginx
 ```
+
+#### The replacement: Envoy Gateway (built 7 Dec 2026, moving site by site)
+
+ingress-nginx was retired upstream on 24 Mar 2026, so it is being replaced (docs/ingress-replacement:
+`PLAN.md` for why and what, `BASELINE.md` for what today's front door measurably does,
+`RUNBOOK.md` for each production step and its rollback). The new front door lives in
+`infra/k8s/gateway/` (Argo CD app `hire-adda-gateway`) and runs beside ingress-nginx until every
+site has moved:
+
+- **Envoy Gateway v1.9.4** (Helm, `envoy-gateway-system`; values in `envoy-gateway-values.yaml`).
+  Its proxy, Envoy 1.39.6, is a DaemonSet on the node's own network, like ingress-nginx, listening
+  on **10443** (HTTPS) and **10080** (HTTP) on IPv4 and IPv6. Proxied sites move one at a time with a
+  Cloudflare Origin Rule to port 10443; at the port swap the server redirects 443 → 10443 and
+  80 → 10080 (`infra/scripts/edge-cutover.sh`, installed as `hireadda-edge-cutover`), which is
+  also how mail, autoconfig and autodiscover move. Removing the redirect is the rollback.
+- **One HTTPS listener for every site**, with every certificate; Envoy picks the certificate by SNI
+  and the route by Host, as nginx does. TLS 1.2 and 1.3 with X25519MLKEM768 first.
+- **Routes** (`routes.yaml`) mirror the Ingresses, and set what ingress-nginx sent the apps:
+  `X-Real-IP` and `X-Forwarded-For` (the visitor only, from Cloudflare's `X-Forwarded-For` on
+  connections from Cloudflare's ranges), `X-Forwarded-Proto/-Host/-Port`, plus each site's
+  security headers. HSTS (1 year) and `nosniff` go on every HTTPS answer. New: mail auto-setup on
+  autoconfig and autodiscover (direct XML answers), and `edge-test.hireadda.in`, a locked-down echo
+  app for the parity suite.
+- **Limits and sessions** (`traffic-policies.yaml`): per-visitor rate limits as two buckets each
+  (a burst per second, a rate per minute), rejections answer 503; sticky cookies
+  `FRONTEND_SERVERID` and `SERVERID` with the same attributes (they also keep a browser on one
+  version during a canary); no limit on a whole request, 60 s (3,600 s for WebSockets) without data;
+  idle connections to the apps closed after 55 s.
+- **The firewall** (`firewall.yaml`) is OWASP's ModSecurity CRS image (CRS 4.25.2 LTS) as a
+  service Envoy asks about each request (ext_authz): blocking on api.hireadda.in (sign-in and
+  sign-up included), detection everywhere else. It also enforces the body-size limits (413).
+  An EnvoyPatchPolicy makes Envoy send it every header.
+- **Canaries**: Argo Rollouts' Gateway API plugin (pinned in `infra/k8s/cd/argo-rollouts-values.yaml`)
+  moves the routes' stable/canary weights; the website's canary checks move to its own request
+  metrics (`frontend_http_request_duration_seconds`).
+- **Checks**: `infra/tests/edge-parity/parity.mjs` checks every behaviour (E1–E38) against either
+  front door; CI validates the manifests against the pinned CRDs and runs `nginx -t` on the
+  firewall's config. Alerts `hire-adda.edge` (`edge-alerts.yaml`), dashboard "Edge (Envoy Gateway)".
 
 ### 32.16 What else is running, namespace by namespace
 
@@ -58220,12 +58266,13 @@ Prometheus scrape) to reach it.
 
 ### 35.1 Topology at a glance
 
-| System     | Manifest                                     | Image                                                        | Replicas | CPU req/limit                   | Mem req/limit              | PVC                    | Service ports    |
-| ---------- | -------------------------------------------- | ------------------------------------------------------------ | -------- | ------------------------------- | -------------------------- | ---------------------- | ---------------- |
-| PostgreSQL | `infra/k8s/apps/postgres/statefulset.yaml`   | `postgres:16-alpine`                                         | 1        | 200m / 1500m                    | 768Mi / 2Gi                | `postgres-data` 20Gi   | 5432             |
-| Redis      | `infra/k8s/apps/redis/statefulset.yaml`      | `redis:7-alpine` + `oliver006/redis_exporter:v1.66.0-alpine` | 1        | 100m / 750m (+10m/50m exporter) | 384Mi / 768Mi (+16Mi/32Mi) | `redis-data` 5Gi       | 6379, 9121       |
-| Kafka      | `infra/k8s/apps/kafka/statefulset.yaml`      | `apache/kafka:3.8.1` + `danielqsj/kafka-exporter:v1.8.0`     | 2        | 150m / 500m (+15m/50m exporter) | 384Mi / 768Mi (+24Mi/64Mi) | `kafka-data` 10Gi      | 9092, 9093, 9308 |
-| OpenSearch | `infra/k8s/apps/opensearch/statefulset.yaml` | `opensearchproject/opensearch:2.18.0`                        | 3        | 150m / 1500m                    | 1536Mi / 3Gi               | `opensearch-data` 50Gi | 9200, 9300       |
+| System     | Manifest                                     | Image                                                                             | Replicas | CPU req/limit                   | Mem req/limit              | PVC                    | Service ports    |
+| ---------- | -------------------------------------------- | --------------------------------------------------------------------------------- | -------- | ------------------------------- | -------------------------- | ---------------------- | ---------------- |
+| PostgreSQL | `infra/k8s/apps/postgres/statefulset.yaml`   | `postgres:16-alpine`                                                              | 1        | 200m / 1500m                    | 768Mi / 2Gi                | `postgres-data` 20Gi   | 5432             |
+| PgBouncer  | `infra/k8s/apps/pgbouncer/deployment.yaml`   | `edoburu/pgbouncer:v1.26.1-p0` + `prometheuscommunity/pgbouncer-exporter:v0.12.1` | 2        | 20m / 1 (+5m/100m exporter)     | 16Mi / 64Mi (+16Mi/64Mi)   | none                   | 6432, 9127       |
+| Redis      | `infra/k8s/apps/redis/statefulset.yaml`      | `redis:7-alpine` + `oliver006/redis_exporter:v1.66.0-alpine`                      | 1        | 100m / 750m (+10m/50m exporter) | 384Mi / 768Mi (+16Mi/32Mi) | `redis-data` 5Gi       | 6379, 9121       |
+| Kafka      | `infra/k8s/apps/kafka/statefulset.yaml`      | `apache/kafka:3.8.1` + `danielqsj/kafka-exporter:v1.8.0`                          | 2        | 150m / 500m (+15m/50m exporter) | 384Mi / 768Mi (+24Mi/64Mi) | `kafka-data` 10Gi      | 9092, 9093, 9308 |
+| OpenSearch | `infra/k8s/apps/opensearch/statefulset.yaml` | `opensearchproject/opensearch:2.18.0`                                             | 3        | 150m / 1500m                    | 1536Mi / 3Gi               | `opensearch-data` 50Gi | 9200, 9300       |
 
 All four `Service` objects are headless (`clusterIP: None`) so that StatefulSet pod DNS
 (`kafka-0.kafka.hire-adda.svc.cluster.local`, `opensearch-1.opensearch`, …) resolves for
@@ -58381,58 +58428,94 @@ The backend does **not** use Prisma's built-in Rust connection pool. It uses the
 ```ts
 const pool = new Pool({
   connectionString,
-  max: parseInt(process.env.DATABASE_POOL_SIZE || '5', 10),
+  max: parseInt(env.DATABASE_POOL_SIZE, 10) || 10,
   idleTimeoutMillis: 30_000,
-  connectionTimeoutMillis: parseInt(process.env.DATABASE_POOL_TIMEOUT || '30', 10) * 1000,
+  connectionTimeoutMillis: (parseInt(env.DATABASE_POOL_TIMEOUT, 10) || 10) * 1000,
   keepAlive: true,
   keepAliveInitialDelayMillis: 10_000,
   allowExitOnIdle: false,
-  ...(isRemote ? { ssl: { rejectUnauthorized: false } } : {}),
+  ...(maxLifetimeSeconds > 0 ? { maxLifetimeSeconds } : {}), // 60, PgBouncer pool only
+  ...(ssl === false ? {} : { ssl }),
 });
 ```
 
 The connection string is sanitised before use: surrounding single/double quotes are
 stripped (a copy-paste artefact from env dashboards), and `?pgbouncer=true` / `&pgbouncer=true`
 is removed because that is a Prisma-only parameter which the `pg` driver does not
-understand. `isRemote` is computed as "the URL contains neither `localhost` nor
-`127.0.0.1`"; when true the pool enables SSL with `rejectUnauthorized: false`. Against
-the in-cluster `postgres` Service the host is `postgres`, i.e. not localhost, so this
-branch is active — SSL is offered and certificate verification is not enforced on a
-NetworkPolicy-isolated private link.
+understand. TLS follows `DATABASE_SSL_MODE` (`disable` in the cluster's ConfigMap). Left
+unset, it is required for any host other than `localhost` / `127.0.0.1`, and certificates
+are verified only for `verify-ca` / `verify-full`.
 
-Two pool-level hooks harden the pool:
+Two hooks harden every pool:
 
-- `pool.on('connect')` issues `SET statement_timeout = 30000` on every new or reconnected
-  client, so no single statement can pin a backend for more than 30 s.
+- Each physical connection runs `SET statement_timeout = 30000` (`STATEMENT_TIMEOUT_MS`)
+  once, awaited before the client is handed out, so no single statement can pin a backend
+  for more than 30 s. The override covers both `pool.connect()` and the callback form that
+  `pool.query()` uses.
 - `pool.on('error')` logs `PG pool error (client evicted)` and calls `client.release(err)`
   inside a `try`, which marks the client destroyed rather than returned to the pool.
 
-The live pool size is set by the backend ConfigMap
-(`infra/k8s/apps/backend/configmap.yaml`):
+The live settings are in the backend ConfigMap (`infra/k8s/apps/backend/configmap.yaml`),
+which the ingest worker also reads:
 
 ```yaml
 DATABASE_POOL_SIZE: '10'
 DATABASE_POOL_TIMEOUT: '10'
+DATABASE_SSL_MODE: 'disable'
+DATABASE_POOLER_HOST: 'pgbouncer:6432'
 ```
 
 `DATABASE_URL` and `DIRECT_URL` are not in the ConfigMap — they contain the password and
 live in `backend-secrets`. The Zod schema in `backend/src/config/env.ts` defaults
 `DATABASE_POOL_SIZE` to `'10'` and `DATABASE_POOL_TIMEOUT` to `'10'` (seconds; multiplied
-by 1000 into `connectionTimeoutMillis`); the fallbacks written inline in `prisma.ts`
-(`'5'` and `'30'`) only apply if the module is loaded without the validated env.
+by 1000 into `connectionTimeoutMillis`).
+
+**PgBouncer (since 7 Dec 2026).** With `DATABASE_POOLER_HOST` set (Kubernetes only;
+`infra/docker/.env` leaves it unset), the API and the ingest worker connect through
+PgBouncer (`infra/k8s/apps/pgbouncer`): 2 copies of `edoburu/pgbouncer` 1.26.1 in
+transaction mode, each with `default_pool_size 15`, `reserve_pool_size 5`,
+`max_db_connections 20`, `max_client_conn 500` and `server_idle_timeout 120`, plus a
+`pgbouncer-exporter` sidecar. Its login is the `postgres` user with the password from
+`postgres-secrets`, written to a memory volume at start. The routing is in
+`backend/src/config/db-pooler.ts`:
+
+- `poolerConnectionString` swaps only the host and port of `DATABASE_URL`. User, password,
+  database and parameters stay byte for byte, so `pg` reads them as it reads the direct
+  address. A value that isn't `host:port` is logged and ignored.
+- Each process starts on the direct pool. `probePooler` then opens one short connection
+  through PgBouncer and requires `statement_timeout` = `30000` in `pg_settings`.
+  PgBouncer's `connect_query='SET statement_timeout = 30000'` sets it on every connection
+  it opens to Postgres; in transaction mode the app's own `SET` lands on whichever server
+  connection serves it, so the probe is what guarantees the limit. Only after it passes do
+  checkouts come from the PgBouncer pool (`db_pooler_in_use` = 1).
+- Any failure to connect to PgBouncer sends the process back to the direct pool at once,
+  and the checkout that hit the failure is served from it. pg-pool's own
+  `timeout exceeded when trying to connect` (every client busy) is the exception: that is
+  the app being busy, and it is re-thrown as before. Checks repeat after 30 s, 1 min,
+  2 min, then every 5 min. Fallbacks count in `db_pooler_fallbacks_total`.
+- The PgBouncer pool replaces each connection after 60 s (`maxLifetimeSeconds`). On
+  SIGTERM, PgBouncer 1.23+ takes no new connections and exits once its clients have left.
+  With a 5 s `preStop` and a 90 s grace period, a copy drains without cutting off queries
+  in flight.
+
+Migrations (`prisma.config.js` reads `DIRECT_URL`), `db-backup` and `postgres-exporter`
+always connect directly. Transaction pooling is safe for this code: no session-level
+advisory locks (all 14 are `pg_advisory_xact_lock`), no `LISTEN/NOTIFY`, no session
+settings (`set_config(..., true)` is per transaction), and `pg` sends unnamed statements.
+The alerts are `PgBouncerDown`, `PgBouncerClientsWaiting` and `DatabasePoolerBypassed`
+(`monitoring/alerting-rules/datastore-alerts.yaml`).
 
 The capacity arithmetic against `max_connections = 100`: the backend is an Argo `Rollout`
-(`infra/k8s/apps/backend/deployment.yaml`) with `replicas: 2` and a canary strategy of
-`maxSurge: 1` / `maxUnavailable: 1`, and `backend-hpa` scales it between
-`minReplicas: 2` and `maxReplicas: 3`. Each pod holds at most
-`DATABASE_POOL_SIZE = 10` server connections, so the steady state is 20, a canary at full
-scale is 30, and the absolute worst case — HPA at 3 replicas plus one surge pod — is 40.
-The `db-backup` CronJob adds one `pg_dump` connection nightly and `prisma migrate deploy`
-during CD adds one more. That leaves a wide margin under 100 plus the default
-`superuser_reserved_connections` slack, and makes the pool cap rather than the server the
-binding constraint — which is the intent: an exhausted pool surfaces as Prisma `P2024`,
-which the retry wrapper below absorbs, instead of a server-side
-`FATAL: too many connections`.
+(`infra/k8s/apps/backend/deployment.yaml`) that `backend-hpa` scales between 2 and 3
+copies, plus one surge pod during a canary, and the ingest worker runs one copy. Each
+process holds at most `DATABASE_POOL_SIZE = 10` connections. Through PgBouncer those are
+client connections, and Postgres sees at most 40 from the pooler (2 x
+`max_db_connections` 20), however many pods connect. On the direct fallback the worst case
+is 50 (4 API pods and the worker). Even both at once stay under 100 with the `db-backup`
+CronJob's one `pg_dump` connection, `prisma migrate deploy`'s one during CD and
+`postgres-exporter`'s. The pool cap rather than the server stays the binding constraint,
+which is the intent: an exhausted pool surfaces as Prisma `P2024`, which the retry wrapper
+below absorbs, instead of a server-side `FATAL: too many connections`.
 
 #### 35.2.5 Transient-error retry wrapper
 
@@ -58531,7 +58614,9 @@ postgres:
 
 `infra/k8s/security/network-policies/postgres-policy.yaml` selects `app: postgres` and
 declares both `Ingress` and `Egress`. Ingress permits TCP 5432 only from pods labelled
-`app: backend` and from pods labelled `app: db-backup`. Egress permits UDP 53 only —
+`app: backend`, `app: ingest-worker`, `app: pgbouncer`, `app: postgres-exporter` and
+`app: db-backup`. PgBouncer's own policy (`pgbouncer-policy.yaml`) admits only the API and
+the worker on 6432 and Prometheus on 9127, and lets it reach only Postgres and DNS. Egress permits UDP 53 only —
 Postgres can resolve DNS and nothing else; it cannot reach the internet.
 
 The `db-backup` CronJob (`infra/k8s/apps/cronjobs/db-backup.yaml`) runs at
@@ -60348,37 +60433,39 @@ better recovery story than broker log files would.
 
 #### 35.6.4 Capacity parameters in one place
 
-| Parameter                                                                                                | Value                                                          | Where set                                                    |
-| -------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------ |
-| Postgres `max_connections`                                                                               | 100                                                            | `postgres/statefulset.yaml` args + `postgres-config`         |
-| `DATABASE_POOL_SIZE`                                                                                     | 10                                                             | `backend/configmap.yaml` (Zod default 10; inline fallback 5) |
-| `DATABASE_POOL_TIMEOUT`                                                                                  | 10 s → `connectionTimeoutMillis` 10 000                        | `backend/configmap.yaml`                                     |
-| Postgres `statement_timeout`                                                                             | 30 000 ms                                                      | `pool.on('connect')` in `config/prisma.ts`                   |
-| Prisma pool `idleTimeoutMillis`                                                                          | 30 000                                                         | `config/prisma.ts`                                           |
-| Prisma transient retries                                                                                 | 2 extra attempts, 150 ms → 300 ms                              | `config/prisma.ts`                                           |
-| Postgres `shared_buffers` / `effective_cache_size` / `work_mem` / `maintenance_work_mem` / `wal_buffers` | 256MB / 512MB / 8MB / 128MB / 16MB                             | StatefulSet args                                             |
-| Redis `maxmemory` / policy                                                                               | 256mb / `noeviction`                                           | StatefulSet command                                          |
-| Redis persistence                                                                                        | `appendonly yes`, `save 900 1`, `save 300 10`                  | StatefulSet command                                          |
-| Redis client retry                                                                                       | 3 attempts, `min(times*200, 2000)` ms                          | `config/redis.ts`                                            |
-| BullMQ attempts / backoff                                                                                | 3 / exponential 1000 ms                                        | `BULLMQ_DEFAULT_JOB_OPTIONS_*`                               |
-| BullMQ retention                                                                                         | 100 completed / 500 failed                                     | `BULLMQ_REMOVE_ON_COMPLETE`, `BULLMQ_REMOVE_ON_FAIL`         |
-| Worker leader lock                                                                                       | TTL 30 s, renew 10 s, standby poll 5 s                         | `jobs/worker-leader.ts`                                      |
-| Kafka partitions / replication / min ISR                                                                 | 3 / 2 / 1                                                      | `kafka/statefulset.yaml`                                     |
-| Kafka retention                                                                                          | 168 h, 5 368 709 120 bytes, 1 073 741 824-byte segments        | `kafka/statefulset.yaml`                                     |
-| Kafka heap                                                                                               | `-Xmx384m -Xms384m`                                            | `KAFKA_HEAP_OPTS`                                            |
-| Kafka idempotency TTL                                                                                    | 86 400 s                                                       | `utils/idempotency.ts`                                       |
-| Kafka replay batch cap                                                                                   | 1000 events                                                    | `services/kafka-replay.service.ts`                           |
-| Kafka lag memo                                                                                           | 10 s                                                           | `utils/kafka-lag-monitor.ts`                                 |
-| OpenSearch heap                                                                                          | `-Xms1024m -Xmx1024m`                                          | StatefulSet env                                              |
-| OpenSearch shards / replicas                                                                             | 1 / 0 (all four indices)                                       | `INDEX_SETTINGS` and the suggestions settings                |
-| OpenSearch refresh interval                                                                              | 1 s (jobs/candidates/employers), 5 s (suggestions)             | same                                                         |
-| `max_result_window`                                                                                      | 10 000                                                         | same                                                         |
-| BM25                                                                                                     | `k1: 1.2`, `b: 0.75`                                           | `INDEX_SETTINGS.similarity`                                  |
-| Edge n-gram ranges                                                                                       | 2–20 (`autocomplete_tokenizer`), 1–25 (`suggestion_tokenizer`) | `INDEX_SETTINGS`, suggestions settings                       |
-| ES result cache TTL                                                                                      | 30 s                                                           | `ES_CACHE_TTL`                                               |
-| Log index lifetime                                                                                       | 14 days                                                        | `log-index-policy.json` ISM policy                           |
-| Snapshot retention                                                                                       | 30 days                                                        | `opensearch-snapshot.yaml`                                   |
-| `vm.max_map_count` floor                                                                                 | 262 144                                                        | `sysctl-check` init container                                |
+| Parameter                                                                                                | Value                                                          | Where set                                                             |
+| -------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- | --------------------------------------------------------------------- |
+| Postgres `max_connections`                                                                               | 100                                                            | `postgres/statefulset.yaml` args + `postgres-config`                  |
+| `DATABASE_POOL_SIZE`                                                                                     | 10                                                             | `backend/configmap.yaml` (Zod default 10; inline fallback 5)          |
+| `DATABASE_POOL_TIMEOUT`                                                                                  | 10 s → `connectionTimeoutMillis` 10 000                        | `backend/configmap.yaml`                                              |
+| Postgres `statement_timeout`                                                                             | 30 000 ms                                                      | `SET` per connection in `config/prisma.ts`; PgBouncer `connect_query` |
+| `DATABASE_POOLER_HOST`                                                                                   | `pgbouncer:6432`                                               | `backend/configmap.yaml` (unset = direct)                             |
+| PgBouncer pools (per copy, 2 copies)                                                                     | 15 + 5 reserve, `max_db_connections` 20, 500 clients           | `pgbouncer/configmap.yaml`                                            |
+| Prisma pool `idleTimeoutMillis`                                                                          | 30 000                                                         | `config/prisma.ts`                                                    |
+| Prisma transient retries                                                                                 | 2 extra attempts, 150 ms → 300 ms                              | `config/prisma.ts`                                                    |
+| Postgres `shared_buffers` / `effective_cache_size` / `work_mem` / `maintenance_work_mem` / `wal_buffers` | 256MB / 512MB / 8MB / 128MB / 16MB                             | StatefulSet args                                                      |
+| Redis `maxmemory` / policy                                                                               | 256mb / `noeviction`                                           | StatefulSet command                                                   |
+| Redis persistence                                                                                        | `appendonly yes`, `save 900 1`, `save 300 10`                  | StatefulSet command                                                   |
+| Redis client retry                                                                                       | 3 attempts, `min(times*200, 2000)` ms                          | `config/redis.ts`                                                     |
+| BullMQ attempts / backoff                                                                                | 3 / exponential 1000 ms                                        | `BULLMQ_DEFAULT_JOB_OPTIONS_*`                                        |
+| BullMQ retention                                                                                         | 100 completed / 500 failed                                     | `BULLMQ_REMOVE_ON_COMPLETE`, `BULLMQ_REMOVE_ON_FAIL`                  |
+| Worker leader lock                                                                                       | TTL 30 s, renew 10 s, standby poll 5 s                         | `jobs/worker-leader.ts`                                               |
+| Kafka partitions / replication / min ISR                                                                 | 3 / 2 / 1                                                      | `kafka/statefulset.yaml`                                              |
+| Kafka retention                                                                                          | 168 h, 5 368 709 120 bytes, 1 073 741 824-byte segments        | `kafka/statefulset.yaml`                                              |
+| Kafka heap                                                                                               | `-Xmx384m -Xms384m`                                            | `KAFKA_HEAP_OPTS`                                                     |
+| Kafka idempotency TTL                                                                                    | 86 400 s                                                       | `utils/idempotency.ts`                                                |
+| Kafka replay batch cap                                                                                   | 1000 events                                                    | `services/kafka-replay.service.ts`                                    |
+| Kafka lag memo                                                                                           | 10 s                                                           | `utils/kafka-lag-monitor.ts`                                          |
+| OpenSearch heap                                                                                          | `-Xms1024m -Xmx1024m`                                          | StatefulSet env                                                       |
+| OpenSearch shards / replicas                                                                             | 1 / 0 (all four indices)                                       | `INDEX_SETTINGS` and the suggestions settings                         |
+| OpenSearch refresh interval                                                                              | 1 s (jobs/candidates/employers), 5 s (suggestions)             | same                                                                  |
+| `max_result_window`                                                                                      | 10 000                                                         | same                                                                  |
+| BM25                                                                                                     | `k1: 1.2`, `b: 0.75`                                           | `INDEX_SETTINGS.similarity`                                           |
+| Edge n-gram ranges                                                                                       | 2–20 (`autocomplete_tokenizer`), 1–25 (`suggestion_tokenizer`) | `INDEX_SETTINGS`, suggestions settings                                |
+| ES result cache TTL                                                                                      | 30 s                                                           | `ES_CACHE_TTL`                                                        |
+| Log index lifetime                                                                                       | 14 days                                                        | `log-index-policy.json` ISM policy                                    |
+| Snapshot retention                                                                                       | 30 days                                                        | `opensearch-snapshot.yaml`                                            |
+| `vm.max_map_count` floor                                                                                 | 262 144                                                        | `sysctl-check` init container                                         |
 
 ---
 

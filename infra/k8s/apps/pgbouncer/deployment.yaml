@@ -1,0 +1,211 @@
+# ============================================================
+# PgBouncer — Deployment + Service
+# Connection pooler between the app and Postgres, in transaction mode
+# (configmap.yaml). The API and the ingest worker use it when backend-config
+# sets DATABASE_POOLER_HOST. Each process checks it first and goes back to
+# postgres:5432 by itself if it stops answering
+# (backend/src/config/db-pooler.ts), so this pooler can't take the site down.
+# Migrations, backups and postgres-exporter always connect directly.
+#
+# Two copies: a restart or a crash of one leaves the other serving. On SIGTERM
+# PgBouncer (1.23+) takes no new connections and exits once its clients have
+# left; the app replaces each pooler connection every 60 s, so a copy drains
+# within about a minute without cutting off queries in flight.
+#
+# Login: the postgres user, with the password from postgres-secrets (the
+# same one the app's DATABASE_URL carries), written to a memory volume at
+# start. Never in a manifest or a connection string.
+# Metrics: pgbouncer-exporter sidecar on 9127
+# (monitoring/servicemonitors/pgbouncer-monitor.yaml; alerts in
+# monitoring/alerting-rules/datastore-alerts.yaml).
+# NetworkPolicy: security/network-policies/pgbouncer-policy.yaml.
+# ============================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pgbouncer
+  namespace: hire-adda
+  labels:
+    app: pgbouncer
+    tier: database
+    app.kubernetes.io/name: pgbouncer
+    app.kubernetes.io/component: connection-pooler
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  replicas: 2
+  revisionHistoryLimit: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      # The new copy is ready before an old one stops.
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: pgbouncer
+  template:
+    metadata:
+      labels:
+        app: pgbouncer
+        tier: database
+      annotations:
+        # Bump after editing configmap.yaml: PgBouncer reads it only at start.
+        hireadda.in/pgbouncer-config: '1'
+    spec:
+      automountServiceAccountToken: false
+      # 5 s preStop, then up to ~60 s for the app's connections to move off.
+      terminationGracePeriodSeconds: 90
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: pgbouncer
+          # PgBouncer 1.26.1; multi-arch index digest, checked 7 Dec 2026.
+          image: edoburu/pgbouncer:v1.26.1-p0@sha256:488422e38cff912895d0d65d8963fcd306e6ac589a724398b6eb8e294e94d624
+          ports:
+            - name: pgbouncer
+              containerPort: 6432
+              protocol: TCP
+          env:
+            # Read by the image's entrypoint to write userlist.txt.
+            - name: DB_USER
+              value: 'postgres'
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-secrets
+                  key: POSTGRES_PASSWORD
+            # Stores the password as given, which scram-sha-256 needs to log
+            # in to Postgres on the app's behalf.
+            - name: AUTH_TYPE
+              value: 'scram-sha-256'
+          resources:
+            requests:
+              cpu: '20m'
+              memory: '16Mi'
+            limits:
+              # One thread: it can't use more than one core.
+              cpu: '1'
+              memory: '64Mi'
+          readinessProbe:
+            tcpSocket:
+              port: 6432
+            initialDelaySeconds: 2
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            tcpSocket:
+              port: 6432
+            initialDelaySeconds: 10
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 4
+          lifecycle:
+            preStop:
+              exec:
+                # The Service drops this copy first; then SIGTERM.
+                command: ['/bin/sh', '-c', 'sleep 5']
+          securityContext:
+            # The image's postgres user (Alpine).
+            runAsUser: 70
+            runAsGroup: 70
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            # userlist.txt is written here at start (memory, never disk).
+            - name: pgbouncer-etc
+              mountPath: /etc/pgbouncer
+            - name: pgbouncer-config
+              mountPath: /etc/pgbouncer/pgbouncer.ini
+              subPath: pgbouncer.ini
+              readOnly: true
+
+        - name: exporter
+          image: quay.io/prometheuscommunity/pgbouncer-exporter:v0.12.1@sha256:30f31b6c2efdad3647f8182cc7c1a3a19e42bae5d17387694989f969371c230d
+          ports:
+            - name: metrics
+              containerPort: 9127
+              protocol: TCP
+          env:
+            # Reads this copy's SHOW POOLS / SHOW STATS. The password comes
+            # from PGPASSWORD, never the connection string.
+            - name: PGBOUNCER_EXPORTER_CONNECTION_STRING
+              value: 'postgres://postgres@127.0.0.1:6432/pgbouncer?sslmode=disable'
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-secrets
+                  key: POSTGRES_PASSWORD
+          resources:
+            requests:
+              cpu: '5m'
+              memory: '16Mi'
+            limits:
+              cpu: '100m'
+              memory: '64Mi'
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 9127
+            initialDelaySeconds: 10
+            periodSeconds: 30
+            timeoutSeconds: 5
+          securityContext:
+            runAsUser: 65534
+            runAsGroup: 65534
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+      volumes:
+        - name: pgbouncer-etc
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+        - name: pgbouncer-config
+          configMap:
+            name: pgbouncer-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pgbouncer
+  namespace: hire-adda
+  labels:
+    app: pgbouncer
+    app.kubernetes.io/name: pgbouncer
+spec:
+  type: ClusterIP
+  ports:
+    - name: pgbouncer
+      port: 6432
+      targetPort: 6432
+      protocol: TCP
+    - name: metrics
+      port: 9127
+      targetPort: 9127
+      protocol: TCP
+  selector:
+    app: pgbouncer
+---
+# Evictions (a node drain) take one copy at a time.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: pgbouncer-pdb
+  namespace: hire-adda
+  labels:
+    app: pgbouncer
+    app.kubernetes.io/name: pgbouncer
+    app.kubernetes.io/component: connection-pooler
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: pgbouncer

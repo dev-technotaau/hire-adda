@@ -1,0 +1,31 @@
+# ============================================================
+# Nginx — HorizontalPodAutoscaler (always two copies)
+# Argo CD ignores `spec.replicas` on Deployments (hire-adda-app.yaml), so
+# the count lives here. Minimum and maximum are both 2: one copy can restart
+# or move while the other serves, and the per-copy rate limits (D9) never
+# multiply further.
+# ============================================================
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: nginx-hpa
+  namespace: hire-adda
+  labels:
+    app: nginx
+    app.kubernetes.io/name: nginx
+    app.kubernetes.io/component: proxy
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: nginx
+  minReplicas: 2
+  maxReplicas: 2
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: AverageValue
+          averageValue: 150m

@@ -1,0 +1,149 @@
+# ============================================================
+# The new front door (Envoy Gateway) — Alert Rules
+# docs/ingress-replacement. Scraped by servicemonitors/edge-monitors.yaml.
+# Every rule needs the front door's own series, so none fires before it is
+# installed. Runbook entries: infra/runbooks/alerts.md.
+# ============================================================
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: hire-adda-edge-alerts
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  groups:
+    - name: hire-adda.edge
+      rules:
+        # ── The proxy ──
+        - alert: EdgeProxyDown
+          expr: |
+            max(up{job="envoy-edge"}) == 0
+          for: 2m
+          labels:
+            severity: critical
+            team: infra
+          annotations:
+            summary: 'The Envoy front door is not answering its metrics port'
+            description: 'Every site already moved to Envoy Gateway is likely down. Rollback: docs/ingress-replacement/RUNBOOK.md.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#edgeproxydown'
+
+        - alert: EdgeProxyNotReady
+          expr: |
+            max(kube_daemonset_status_number_ready{namespace="envoy-gateway-system", daemonset="envoy-edge"})
+              < max(kube_daemonset_status_desired_number_scheduled{namespace="envoy-gateway-system", daemonset="envoy-edge"})
+          for: 5m
+          labels:
+            severity: critical
+            team: infra
+          annotations:
+            summary: 'The Envoy front door DaemonSet has a pod that is not ready'
+            description: 'On a single node that is the only proxy. kubectl -n envoy-gateway-system describe pod -l app.kubernetes.io/component=proxy'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#edgeproxydown'
+
+        - alert: EnvoyGatewayControllerDown
+          expr: |
+            (max(up{job="envoy-gateway"}) == 0)
+              or (max(kube_deployment_status_replicas_available{namespace="envoy-gateway-system", deployment="envoy-gateway"}) < 1)
+          for: 10m
+          labels:
+            severity: warning
+            team: infra
+          annotations:
+            summary: 'The Envoy Gateway controller is down'
+            description: 'The proxies keep serving their last configuration, but no route, policy or renewed certificate reaches them until it is back.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#envoygatewaycontrollerdown'
+
+        # ── Errors ──
+        # Every answer the front door gives on HTTPS, its own included.
+        - alert: EdgeHigh5xxRate
+          expr: |
+            (
+              sum(rate(envoy_http_downstream_rq_xx{job="envoy-edge", envoy_http_conn_manager_prefix="https-10443", envoy_response_code_class="5"}[5m]))
+                / sum(rate(envoy_http_downstream_rq_total{job="envoy-edge", envoy_http_conn_manager_prefix="https-10443"}[5m]))
+            ) > 0.05
+            and sum(rate(envoy_http_downstream_rq_total{job="envoy-edge", envoy_http_conn_manager_prefix="https-10443"}[5m])) > 0.2
+          for: 10m
+          labels:
+            severity: warning
+            team: infra
+          annotations:
+            summary: 'Over 5% of the Envoy front door answers are 5xx ({{ $value | humanizePercentage }})'
+            description: 'Per site: the Envoy dashboard, or the access log (job envoy-edge: status, flags, upstream_cluster).'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#edgehigh5xxrate'
+
+        # One app behind the front door failing (the test host's echo app
+        # answers whatever code it is asked for, so it is left out).
+        - alert: EdgeUpstream5xx
+          expr: |
+            (
+              sum by (envoy_cluster_name) (rate(envoy_cluster_upstream_rq_xx{job="envoy-edge", envoy_response_code_class="5", envoy_cluster_name!~".*edge-test.*"}[5m]))
+                / sum by (envoy_cluster_name) (rate(envoy_cluster_upstream_rq_total{job="envoy-edge", envoy_cluster_name!~".*edge-test.*"}[5m]))
+            ) > 0.10
+            and sum by (envoy_cluster_name) (rate(envoy_cluster_upstream_rq_total{job="envoy-edge", envoy_cluster_name!~".*edge-test.*"}[5m])) > 0.05
+          for: 10m
+          labels:
+            severity: warning
+            team: infra
+          annotations:
+            summary: '{{ $labels.envoy_cluster_name }}: over 10% of answers are 5xx'
+            description: 'The app behind this route is failing, or Envoy cannot reach it (flags UF, UH, URX in the access log).'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#edgehigh5xxrate'
+
+        # ── The firewall ──
+        # Envoy could not get an answer from the firewall. The API then answers
+        # 503 (it never lets a request through unchecked); the other sites
+        # carry on, unchecked.
+        - alert: EdgeFirewallUnavailable
+          expr: |
+            sum(increase(envoy_http_ext_authz_error{job="envoy-edge"}[10m])) > 5
+          for: 5m
+          labels:
+            severity: critical
+            team: infra
+          annotations:
+            summary: 'Envoy cannot reach the firewall ({{ $value | humanize }} failed checks in 10 minutes)'
+            description: 'api.hireadda.in answers 503 while this lasts. kubectl -n hire-adda get pods -l app=waf; kubectl -n hire-adda logs deploy/waf --tail=50'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#edgefirewallunavailable'
+
+        - alert: EdgeFirewallPodsDown
+          expr: |
+            max(kube_deployment_status_replicas_available{namespace="hire-adda", deployment="waf"}) < 1
+          for: 2m
+          labels:
+            severity: critical
+            team: infra
+          annotations:
+            summary: 'No firewall pod is available'
+            description: 'api.hireadda.in answers 503 through the new front door until one is.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#edgefirewallunavailable'
+
+        # Many more blocks than usual (about 11 an hour in Nov-Dec 2026): an
+        # attack, or a rule now blocking real visitors.
+        - alert: EdgeFirewallBlocksSpike
+          expr: |
+            sum(increase(envoy_http_ext_authz_denied{job="envoy-edge"}[15m])) > 100
+          for: 5m
+          labels:
+            severity: warning
+            team: infra
+          annotations:
+            summary: 'The firewall blocked {{ $value | humanize }} requests in 15 minutes'
+            description: 'Check which rules and paths: the firewall log (rule ids, messages and variable names only, never values).'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#edgefirewallblocksspike'
+
+        # ── Certificates ──
+        # What Envoy is actually serving, whoever issued it (the counterpart of
+        # IngressCertificateExpiringSoon). cert-manager renews 30 days ahead.
+        - alert: EdgeCertificateExpiringSoon
+          expr: |
+            min(envoy_server_days_until_first_cert_expiring{job="envoy-edge"}) < 14
+          for: 1h
+          labels:
+            severity: warning
+            team: infra
+          annotations:
+            summary: 'A certificate the Envoy front door serves expires in {{ $value | humanize }} days'
+            description: 'Renewals have been failing for two weeks, or the controller is not passing renewed certificates on (EnvoyGatewayControllerDown).'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#edgecertificateexpiringsoon'

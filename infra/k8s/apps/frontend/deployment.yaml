@@ -125,6 +125,19 @@ spec:
                   name: backend-config
                   key: REDIS_URL
                   optional: true
+            # Page cache inside the website (lib/page-cache; docs/ingress-replacement,
+            # Phase 2): public pages rendered once and served to later visitors
+            # with a fresh CSP nonce each. Off until switched on: set ENABLED to
+            # 'true', then widen GROUPS one step at a time (home,jobs → companies
+            # → static, or 'all'), watching frontend_page_cache_events. Pages are
+            # Buffers outside the JS heap, capped at MAX_MB per copy (the 4Gi limit
+            # leaves ~0.8Gi above the heap, see below).
+            - name: PAGE_CACHE_ENABLED
+              value: 'false'
+            - name: PAGE_CACHE_GROUPS
+              value: 'home,jobs'
+            - name: PAGE_CACHE_MAX_MB
+              value: '128'
           # Left to itself Node caps the JS heap at about half the memory limit. At a
           # 1Gi limit that was ~560MB, and live external jobs lifted the idle heap to
           # ~465MB, so a burst of page loads took both pods down within a minute

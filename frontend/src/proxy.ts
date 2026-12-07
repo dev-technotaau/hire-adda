@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { accountLinkTarget, isAccountLink } from '@/lib/account-links';
 import { loginPathFor } from '@/lib/login-path';
+import { answerFromPageCache, isPageCacheFill, PLACEHOLDER_NONCE } from '@/lib/page-cache';
 
 /**
  * Create a NextResponse.next() with CSP nonce headers attached.
@@ -28,10 +29,24 @@ import { loginPathFor } from '@/lib/login-path';
  *   DOM sinks without TT policies. Rolling this out safely needs a long
  *   report-only observation period first.
  */
-function nextWithCsp(framable = false): NextResponse {
-  const nonce = Buffer.from(crypto.randomUUID()).toString('base64');
+function nextWithCsp(
+  framable = false,
+  nonce = Buffer.from(crypto.randomUUID()).toString('base64'),
+): NextResponse {
   const response = NextResponse.next();
+  for (const [name, value] of Object.entries(securityHeaders(nonce, framable))) {
+    response.headers.set(name, value);
+  }
+  return response;
+}
 
+/**
+ * The per-response security headers for a nonce: the CSP, the Reporting API
+ * endpoints and `x-nonce` (read by the root layout through headers()). The
+ * page cache (lib/page-cache) calls this too, so a cached page gets exactly
+ * the headers a fresh render would, with its own nonce.
+ */
+function securityHeaders(nonce: string, framable: boolean): Record<string, string> {
   const apiUrl = process.env.NEXT_PUBLIC_SOCKET_URL || 'http://localhost:5000';
   const reportUri = `${apiUrl}/api/csp-report`;
 
@@ -311,11 +326,6 @@ function nextWithCsp(framable = false): NextResponse {
     'report-to csp-endpoint',
   ].join('; ');
 
-  // Set request headers (readable by layout via headers())
-  response.headers.set('x-nonce', nonce);
-
-  // Set response headers (sent to client)
-  response.headers.set('Content-Security-Policy', csp);
   // Reporting API v1 endpoint header (modern browsers use this instead of report-uri).
   //
   // All THREE groups are emitted, not just csp-endpoint. next.config.ts:73
@@ -329,12 +339,21 @@ function nextWithCsp(framable = false): NextResponse {
   // `reportUri` is the API origin (line 31), which is where CSP's own
   // `report-uri`/`report-to` already point — so this also removes the
   // origin mismatch with next.config.ts, which used the app origin.
-  response.headers.set(
-    'Reporting-Endpoints',
-    `default="${reportUri}", csp-endpoint="${reportUri}", nel-endpoint="${reportUri}"`,
-  );
+  return {
+    // Readable by the layout via headers()
+    'x-nonce': nonce,
+    'Content-Security-Policy': csp,
+    'Reporting-Endpoints': `default="${reportUri}", csp-endpoint="${reportUri}", nel-endpoint="${reportUri}"`,
+  };
+}
 
-  return response;
+/**
+ * A public page: from the page cache when it can answer (PAGE_CACHE_ENABLED),
+ * else rendered as usual. Called only after this file's redirects.
+ */
+async function page(request: NextRequest, framable: boolean): Promise<NextResponse> {
+  const cached = await answerFromPageCache(request, { framable, securityHeaders });
+  return cached ?? nextWithCsp(framable);
 }
 
 const publicPaths = [
@@ -418,11 +437,17 @@ function getRoleFromToken(token: string): string | null {
   }
 }
 
-export function proxy(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   // The app has no server actions, so a request naming one is a scanner probing
   // for the server-action exploit: turn it away before Next tries to decode it.
   if (request.headers.has('next-action')) {
     return new NextResponse(null, { status: 404 });
+  }
+
+  // The page cache asking this process for a page to store: render it with
+  // the placeholder nonce, which every visitor's copy replaces with their own.
+  if (isPageCacheFill(request)) {
+    return nextWithCsp(false, PLACEHOLDER_NONCE);
   }
 
   const { pathname } = request.nextUrl;
@@ -459,12 +484,12 @@ export function proxy(request: NextRequest) {
         return NextResponse.redirect(new URL(dashboard, request.url));
       }
     }
-    return nextWithCsp(framable);
+    return page(request, framable);
   }
 
   // Other public paths (about, contact, etc.) — no auth check needed
   if (publicPaths.includes(pathname)) {
-    return nextWithCsp(framable);
+    return page(request, framable);
   }
 
   // Auth/portal paths: redirect authenticated users away from login/register pages
@@ -533,7 +558,9 @@ export function proxy(request: NextRequest) {
     }
   }
 
-  return nextWithCsp(framable);
+  // Everything else: the job, company and other public pages among them
+  // (the page cache answers only its own groups, lib/page-cache/policy.ts).
+  return page(request, framable);
 }
 
 export const config = {

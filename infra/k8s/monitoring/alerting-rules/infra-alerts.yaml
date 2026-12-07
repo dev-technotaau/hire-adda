@@ -26,6 +26,22 @@ spec:
             description: 'Current CPU usage: {{ $value | humanize }}%'
             runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#highcpuusage'
 
+        # Hostinger caps a VPS's CPU by itself after hours of heavy use (2 Nov
+        # 2026), and with the site able to scale to 3 copies of each app
+        # (7 Dec 2026) it can now run hotter for longer. This warns well before
+        # 85%, while there's still time to find the cause.
+        - alert: NodeCPUSustained
+          expr: |
+            100 - (avg by(instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 70
+          for: 30m
+          labels:
+            severity: warning
+            team: infra
+          annotations:
+            summary: 'CPU usage above 70% for 30 minutes'
+            description: 'Current CPU usage: {{ $value | humanize }}%. Hostinger may cap the server if this lasts for hours.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#nodecpusustained'
+
         # ── Memory ──
         # This node normally runs at 88-92%, so a 90% critical held for ~56% of
         # a week (Oct 2026). 95% means OOM kills are close; the chart's
