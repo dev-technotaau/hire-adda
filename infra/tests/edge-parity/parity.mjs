@@ -481,6 +481,7 @@ if (INCLUDE_LIMITS) {
 // E14 — body size limits (origin only: Cloudflare waits for a body that never comes)
 const LIMITS = [
   { host: H.api, path: `/api/v1${PROBE}`, bytes: 10 * 1024 * 1024, label: 'api 10 MB' },
+  { host: H.api, path: `/api/v1/webhooks${PROBE}`, bytes: 10 * 1024 * 1024, label: 'api webhooks 10 MB (no firewall there)' },
   { host: H.api, path: '/api/v1/auth/login', bytes: 1024 * 1024, label: 'login 1 MB' },
   { host: H.web, path: PROBE, bytes: 20 * 1024 * 1024, label: 'website 20 MB' },
   { host: H.web, path: `/otel${PROBE}`, bytes: 64 * 1024, label: '/otel/ 64 KB' },

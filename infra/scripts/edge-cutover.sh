@@ -165,7 +165,9 @@ status() {
       echo "  $ipt: off"
     fi
   done
-  echo "== Boot-time unit: $(systemctl is-enabled "$UNIT" 2>/dev/null || echo absent)"
+  local unit_state
+  unit_state=$(systemctl is-enabled "$UNIT" 2>/dev/null) || true
+  echo "== Boot-time unit: ${unit_state:-absent}"
   echo "== Firewall rules for $HTTPS_PORT/$HTTP_PORT"
   ufw status | grep -E "($HTTPS_PORT|$HTTP_PORT)/tcp" | sed 's/^/  /' || echo "  none"
 }

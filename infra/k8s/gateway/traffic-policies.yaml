@@ -79,7 +79,7 @@ spec:
       name: api
     - group: gateway.networking.k8s.io
       kind: HTTPRoute
-      name: api-exempt
+      name: api-socketio
   # E20: SERVERID keeps a browser on one API copy (Socket.IO's long-polling
   # fallback). Max-Age=3600; Path=/; Secure; HttpOnly, as today. During a
   # canary the same cookie also keeps the browser on the same version.
@@ -93,6 +93,86 @@ spec:
         attributes:
           Path: /
           Secure: ''
+  rateLimit:
+    local:
+      rules:
+        - clientSelectors:
+            - sourceCIDR:
+                type: Distinct
+                value: 0.0.0.0/0
+          limit:
+            requests: 20
+            unit: Second
+        - clientSelectors:
+            - sourceCIDR:
+                type: Distinct
+                value: 0.0.0.0/0
+          limit:
+            requests: 600
+            unit: Minute
+        - clientSelectors:
+            - sourceCIDR:
+                type: Distinct
+                value: '::/0'
+          limit:
+            requests: 20
+            unit: Second
+        - clientSelectors:
+            - sourceCIDR:
+                type: Distinct
+                value: '::/0'
+          limit:
+            requests: 600
+            unit: Minute
+  responseOverride:
+    - match:
+        statusCodes:
+          - type: Value
+            value: 429
+      source: Local
+      response:
+        statusCode: 503
+        contentType: text/plain; charset=utf-8
+        body:
+          type: Inline
+          inline: "503 Service Temporarily Unavailable\n"
+  timeout:
+    tcp:
+      connectTimeout: 5s
+    http:
+      requestTimeout: 0s
+      streamIdleTimeout: 3600s
+      connectionIdleTimeout: 55s
+  retry:
+    numRetries: 2
+    retryOn:
+      triggers:
+        - connect-failure
+        - reset-before-request
+    perRetry:
+      backOff:
+        baseInterval: 100ms
+        maxInterval: 1s
+---
+# ── api.hireadda.in webhooks and partner API (E11, E14, E16) ──
+# The same limits and timeouts as the rest of the API, plus the 10 MB body limit
+# ingress-nginx enforced on every API path. These routes skip the firewall, whose
+# body check enforces the limit elsewhere, so a buffer does it here (413 above
+# 10 MB). Never on Socket.IO: a buffered WebSocket upgrade would wait forever.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: api-exempt
+  namespace: hire-adda
+  labels:
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: api-exempt
+  requestBuffer:
+    limit: 10Mi
   rateLimit:
     local:
       rules:

@@ -125,9 +125,20 @@ spec:
       canaryService: backend-canary
       stableService: backend
       scaleDownDelaySeconds: 0
+      # Both front doors split canary traffic while sites move between them
+      # (docs/ingress-replacement): ingress-nginx through its canary Ingress, Envoy
+      # Gateway through these routes' weights (Gateway API plugin).
       trafficRouting:
         nginx:
           stableIngress: api-ingress
+        plugins:
+          argoproj-labs/gatewayAPI:
+            namespace: hire-adda
+            httpRoutes:
+              - name: api
+              - name: api-exempt
+              - name: api-socketio
+              - name: api-auth
       steps:
         - setWeight: 20
         - pause: { duration: 60s }

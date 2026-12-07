@@ -3,33 +3,31 @@
 # Prometheus-based canary validation (error rate, latency, resources)
 # All metrics use inconclusiveLimit to handle zero-traffic scenarios
 # ============================================================
-# The nginx_ingress_controller_* series only exist since ingress-nginx was
-# scraped (Oct 2026); before that every check here read `or vector(...)`.
-# So that real data can't abort a canary on noise:
-#   - latency and comparisons need at least 20 requests in the 2m window
-#     (one cold server render at night is not a regression);
+# Every request check reads the website's own request metrics
+# (frontend_http_request_duration_seconds, lib/request-metrics.ts), scraped per
+# pod by frontend-pods-monitor.yaml, so the checks work the same behind any
+# front door. Until 7 Dec 2026 they read ingress-nginx's metrics, which stop
+# once the sites move to Envoy Gateway (docs/ingress-replacement).
+#   - `canary-hash` is the new pods' template hash (the Rollout passes
+#     podTemplateHashValue: Latest): the canary's own pods are measured, and the
+#     comparisons tell canary from stable by it. Left out, it matches every pod.
+#   - Page requests are pages and their data (route_class page|rsc); error rates
+#     also count the BFF and API routes (bff|api).
+#   - Latency and comparisons need at least 20 requests in the 2m window (one
+#     cold server render at night is not a regression).
 #   - `>= 0` drops the NaN of 0/0 and histogram_quantile on no data, which
-#     `or vector(...)` alone lets through as a failing value;
-#   - the stable error ratio has a 1% floor, so a canary with a stray 5xx
-#     isn't measured against an exact zero;
-#   - the backend Service is `exported_service`: Prometheus keeps `service`
-#     for the scraped Service (ingress-nginx-controller-metrics), so
-#     `service="frontend-canary"` never matched and both comparisons always
-#     read `or vector(1)`.
-#   - CPU and memory are the canary's own pods (23 Nov 2026): `canary-hash`
-#     is the new pods' template hash (the Rollout passes podTemplateHashValue:
-#     Latest). Over every frontend pod, the old pods sitting at 92% of their
-#     memory aborted the 23 Nov deploy whatever the new version did. Left
-#     out, it matches every pod, as before.
+#     `or vector(...)` alone lets through as a failing value.
+#   - The stable error ratio has a 1% floor, so a canary with a stray 5xx isn't
+#     measured against an exact zero.
+#   - CPU and memory are the canary's own pods (23 Nov 2026): over every
+#     frontend pod, the old pods sitting at 92% of their memory aborted the 23 Nov
+#     deploy whatever the new version did.
 apiVersion: argoproj.io/v1alpha1
 kind: AnalysisTemplate
 metadata:
   name: frontend-success-rate
   namespace: hire-adda
 spec:
-  dryRun:
-    - metricName: app-error-rate
-    - metricName: app-latency-p95
   args:
     - name: canary-hash
       value: '[0-9a-z]+'
@@ -44,9 +42,9 @@ spec:
           address: http://kube-prometheus-stack-prometheus.monitoring:9090
           query: |
             (
-              sum(rate(nginx_ingress_controller_requests{host="hireadda.in",status=~"5.."}[2m]))
+              sum(rate(frontend_http_request_duration_seconds_count{job="frontend-pods",route_class=~"page|rsc|bff|api",status_class="5xx",pod=~"frontend-{{args.canary-hash}}-.+"}[2m]))
               /
-              sum(rate(nginx_ingress_controller_requests{host="hireadda.in"}[2m]))
+              sum(rate(frontend_http_request_duration_seconds_count{job="frontend-pods",route_class=~"page|rsc|bff|api",pod=~"frontend-{{args.canary-hash}}-.+"}[2m]))
             ) >= 0
             or vector(0)
       successCondition: result[0] < 0.05
@@ -60,9 +58,9 @@ spec:
           address: http://kube-prometheus-stack-prometheus.monitoring:9090
           query: |
             (
-              histogram_quantile(0.95, sum(rate(nginx_ingress_controller_request_duration_seconds_bucket{host="hireadda.in"}[2m])) by (le))
+              histogram_quantile(0.95, sum by (le) (rate(frontend_http_request_duration_seconds_bucket{job="frontend-pods",route_class=~"page|rsc",pod=~"frontend-{{args.canary-hash}}-.+"}[2m])))
               and on ()
-              sum(increase(nginx_ingress_controller_requests{host="hireadda.in"}[2m])) >= 20
+              sum(increase(frontend_http_request_duration_seconds_count{job="frontend-pods",route_class=~"page|rsc",pod=~"frontend-{{args.canary-hash}}-.+"}[2m])) >= 20
             ) >= 0
             or vector(0)
       successCondition: result[0] < 3
@@ -76,9 +74,9 @@ spec:
           address: http://kube-prometheus-stack-prometheus.monitoring:9090
           query: |
             (
-              histogram_quantile(0.99, sum(rate(nginx_ingress_controller_request_duration_seconds_bucket{host="hireadda.in"}[2m])) by (le))
+              histogram_quantile(0.99, sum by (le) (rate(frontend_http_request_duration_seconds_bucket{job="frontend-pods",route_class=~"page|rsc",pod=~"frontend-{{args.canary-hash}}-.+"}[2m])))
               and on ()
-              sum(increase(nginx_ingress_controller_requests{host="hireadda.in"}[2m])) >= 20
+              sum(increase(frontend_http_request_duration_seconds_count{job="frontend-pods",route_class=~"page|rsc",pod=~"frontend-{{args.canary-hash}}-.+"}[2m])) >= 20
             ) >= 0
             or vector(0)
       successCondition: result[0] < 5
@@ -112,43 +110,6 @@ spec:
               max(kube_pod_container_resource_limits{namespace="hire-adda",container="frontend",resource="memory",pod=~"frontend-{{args.canary-hash}}-.+"})
             ) or vector(0)
       successCondition: result[0] < 0.90
-    # The website's own request metrics (lib/request-metrics.ts, scraped per
-    # pod by frontend-pods-monitor.yaml): the same checks, behind any front
-    # door. Dry run (recorded, never deciding) beside the ingress-nginx ones
-    # until they agree; then they replace them, before hireadda.in moves to the
-    # new front door (docs/ingress-replacement/PLAN.md, step 8.1b).
-    - name: app-error-rate
-      count: 3
-      failureLimit: 2
-      inconclusiveLimit: 3
-      interval: 30s
-      provider:
-        prometheus:
-          address: http://kube-prometheus-stack-prometheus.monitoring:9090
-          query: |
-            (
-              sum(rate(frontend_http_request_duration_seconds_count{job="frontend-pods",route_class=~"page|rsc|bff|api",status_class="5xx",pod=~"frontend-{{args.canary-hash}}-.+"}[2m]))
-              /
-              sum(rate(frontend_http_request_duration_seconds_count{job="frontend-pods",route_class=~"page|rsc|bff|api",pod=~"frontend-{{args.canary-hash}}-.+"}[2m]))
-            ) >= 0
-            or vector(0)
-      successCondition: result[0] < 0.05
-    - name: app-latency-p95
-      count: 3
-      failureLimit: 1
-      inconclusiveLimit: 3
-      interval: 30s
-      provider:
-        prometheus:
-          address: http://kube-prometheus-stack-prometheus.monitoring:9090
-          query: |
-            (
-              histogram_quantile(0.95, sum by (le) (rate(frontend_http_request_duration_seconds_bucket{job="frontend-pods",route_class=~"page|rsc",pod=~"frontend-{{args.canary-hash}}-.+"}[2m])))
-              and on ()
-              sum(increase(frontend_http_request_duration_seconds_count{job="frontend-pods",route_class=~"page|rsc",pod=~"frontend-{{args.canary-hash}}-.+"}[2m])) >= 20
-            ) >= 0
-            or vector(0)
-      successCondition: result[0] < 3
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: AnalysisTemplate
@@ -156,71 +117,11 @@ metadata:
   name: frontend-canary-comparison
   namespace: hire-adda
 spec:
-  dryRun:
-    - metricName: app-canary-vs-stable-error-rate
-    - metricName: app-canary-vs-stable-latency
-  # The new pods' template hash (the Rollout passes podTemplateHashValue:
-  # Latest); the app-* comparisons tell canary pods from stable ones by it.
   args:
     - name: canary-hash
       value: '[0-9a-z]+'
   metrics:
     - name: canary-vs-stable-error-rate
-      count: 3
-      failureLimit: 2
-      inconclusiveLimit: 3
-      interval: 30s
-      provider:
-        prometheus:
-          address: http://kube-prometheus-stack-prometheus.monitoring:9090
-          query: |
-            (
-              (
-                (
-                  (sum(rate(nginx_ingress_controller_requests{host="hireadda.in",exported_service="frontend-canary",status=~"5.."}[2m])) or vector(0))
-                  / sum(rate(nginx_ingress_controller_requests{host="hireadda.in",exported_service="frontend-canary"}[2m]))
-                )
-                / clamp_min(
-                  (
-                    (sum(rate(nginx_ingress_controller_requests{host="hireadda.in",exported_service="frontend",status=~"5.."}[2m])) or vector(0))
-                    / sum(rate(nginx_ingress_controller_requests{host="hireadda.in",exported_service="frontend"}[2m]))
-                  ),
-                  0.01
-                )
-              )
-              and on ()
-              sum(increase(nginx_ingress_controller_requests{host="hireadda.in",exported_service="frontend-canary"}[2m])) >= 20
-            ) >= 0
-            or vector(1)
-      successCondition: result[0] <= 1.5
-    - name: canary-vs-stable-latency
-      count: 3
-      failureLimit: 2
-      inconclusiveLimit: 3
-      interval: 30s
-      provider:
-        prometheus:
-          address: http://kube-prometheus-stack-prometheus.monitoring:9090
-          query: |
-            (
-              (
-                histogram_quantile(0.95,
-                  sum(rate(nginx_ingress_controller_request_duration_seconds_bucket{host="hireadda.in",exported_service="frontend-canary"}[2m])) by (le)
-                )
-                /
-                histogram_quantile(0.95,
-                  sum(rate(nginx_ingress_controller_request_duration_seconds_bucket{host="hireadda.in",exported_service="frontend"}[2m])) by (le)
-                )
-              )
-              and on ()
-              sum(increase(nginx_ingress_controller_requests{host="hireadda.in",exported_service="frontend-canary"}[2m])) >= 20
-              and on ()
-              sum(increase(nginx_ingress_controller_requests{host="hireadda.in",exported_service="frontend"}[2m])) >= 20
-            ) >= 0
-            or vector(1)
-      successCondition: result[0] <= 3.0
-    # The same comparisons from the website's own metrics, in dry run (above).
-    - name: app-canary-vs-stable-error-rate
       count: 3
       failureLimit: 2
       inconclusiveLimit: 3
@@ -248,7 +149,7 @@ spec:
             ) >= 0
             or vector(1)
       successCondition: result[0] <= 1.5
-    - name: app-canary-vs-stable-latency
+    - name: canary-vs-stable-latency
       count: 3
       failureLimit: 2
       inconclusiveLimit: 3
