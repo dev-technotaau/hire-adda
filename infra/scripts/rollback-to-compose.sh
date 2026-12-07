@@ -26,10 +26,13 @@ echo -e "${RED}  ROLLBACK: Reverting from K3s to Docker Compose${NC}"
 echo -e "${RED}═══════════════════════════════════════════════${NC}"
 echo ""
 
-# Step 1: Scale down K3s ingress to free ports 80/443
-log "Step 1: Scaling down K3s ingress controller..."
-kubectl scale daemonset ingress-nginx-controller -n ingress-nginx --replicas=0 2>/dev/null || \
-  warn "Could not scale down ingress (may not be running)"
+# Step 1: Free ports 80/443. Envoy (the front door) listens on 10443/10080 and
+# gets 443/80 only through the server's redirect (infra/scripts/edge-cutover.sh);
+# ingress-nginx, which used to hold them, is gone since 7 Dec 2026.
+log "Step 1: Removing the 443/80 redirect to the K3s front door..."
+sudo systemctl disable --now hireadda-edge-redirect.service 2>/dev/null || true
+sudo /usr/local/sbin/hireadda-edge-cutover redirect-off 2>/dev/null || \
+  warn "Could not remove the redirect (may not be set)"
 sleep 3
 
 # Step 2: Restart Docker Compose

@@ -53675,6 +53675,13 @@ Service and Ingress with its annotations, the storage layer, and every CronJob.
 
 ### 32.1 The cluster
 
+> **Since 7 Dec 2026 the front door is Envoy Gateway, and ingress-nginx is removed.** Every site
+> reaches Envoy (the server redirects 443 → 10443 and 80 → 10080), the firewall is ModSecurity +
+> OWASP CRS 4.25.2 behind it, and the web certificates are explicit cert-manager Certificates in
+> `infra/k8s/gateway/`. Where this chapter or section 36 describes ingress-nginx, its Ingress objects or its
+> annotations, read it as history; the current setup is in `infra/k8s/gateway/` and
+> `docs/ingress-replacement/` (PLAN.md, RUNBOOK.md).
+
 k3s is installed by `infra/ansible/playbooks/02-k3s-install.yml` in `server` mode (a single
 combined control-plane + worker node). The pinned version and the disabled built-ins live
 in `infra/ansible/group_vars/all.yml`:
@@ -55459,20 +55466,21 @@ edits that Helm `--set-string` and re-runs the play, or patches the live ConfigM
 kubectl patch configmap ingress-nginx-controller -n ingress-nginx
 ```
 
-#### The replacement: Envoy Gateway (built 7 Dec 2026, moving site by site)
+#### The replacement: Envoy Gateway (live and sole front door since 7 Dec 2026)
 
-ingress-nginx was retired upstream on 24 Mar 2026, so it is being replaced (docs/ingress-replacement:
-`PLAN.md` for why and what, `BASELINE.md` for what today's front door measurably does,
-`RUNBOOK.md` for each production step and its rollback). The new front door lives in
-`infra/k8s/gateway/` (Argo CD app `hire-adda-gateway`) and runs beside ingress-nginx until every
-site has moved:
+ingress-nginx was retired upstream on 24 Mar 2026, so it was replaced (docs/ingress-replacement:
+`PLAN.md` for why and what, `BASELINE.md` for what the old front door measurably did,
+`RUNBOOK.md` for each production step). The front door lives in `infra/k8s/gateway/` (Argo CD
+app `hire-adda-gateway`). Every site moved to it at once on 7 Dec 2026 (the port swap below), and
+ingress-nginx was uninstalled the same day, so there is no second front door to fall back to:
 
 - **Envoy Gateway v1.9.4** (Helm, `envoy-gateway-system`; values in `envoy-gateway-values.yaml`).
   Its proxy, Envoy 1.39.6, is a DaemonSet on the node's own network, like ingress-nginx, listening
   on **10443** (HTTPS) and **10080** (HTTP) on IPv4 and IPv6. Proxied sites move one at a time with a
   Cloudflare Origin Rule to port 10443; at the port swap the server redirects 443 → 10443 and
   80 → 10080 (`infra/scripts/edge-cutover.sh`, installed as `hireadda-edge-cutover`), which is
-  also how mail, autoconfig and autodiscover move. Removing the redirect is the rollback.
+  also how mail, autoconfig and autodiscover moved. With ingress-nginx gone the redirect is the
+  only way in, and the tool refuses to remove it.
 - **One HTTPS listener for every site**, with every certificate; Envoy picks the certificate by SNI
   and the route by Host, as nginx does. TLS 1.2 and 1.3 with X25519MLKEM768 first.
 - **Routes** (`routes.yaml`) mirror the Ingresses, and set what ingress-nginx sent the apps:
@@ -60470,6 +60478,13 @@ better recovery story than broker log files would.
 ---
 
 ## 36. Mail Server, Edge, Networking and TLS
+
+> **Since 7 Dec 2026 the front door is Envoy Gateway, and ingress-nginx is removed.** Every site
+> reaches Envoy (the server redirects 443 → 10443 and 80 → 10080), the firewall is ModSecurity +
+> OWASP CRS 4.25.2 behind it, and the web certificates are explicit cert-manager Certificates in
+> `infra/k8s/gateway/`. Where this chapter describes ingress-nginx, its Ingress objects or its
+> annotations, read it as history; the current setup is in `infra/k8s/gateway/` and
+> `docs/ingress-replacement/` (PLAN.md, RUNBOOK.md).
 
 Hire Adda does not rent its email. The platform runs its own SMTP/IMAP server on the
 VPS, signs everything it sends with DKIM, publishes strict SPF/DMARC/MTA-STS policy,

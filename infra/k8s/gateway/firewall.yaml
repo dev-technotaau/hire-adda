@@ -1,7 +1,7 @@
 # ============================================================
-# The new front door's firewall: ModSecurity + OWASP CRS, asked by Envoy
+# The front door's firewall: ModSecurity + OWASP CRS, asked by Envoy
 # ============================================================
-# Today ModSecurity runs inside ingress-nginx (PLAN.md §2.3 E21-E24, §8.4).
+# Until 7 Dec 2026 ModSecurity ran inside ingress-nginx (PLAN.md §2.3 E21-E24, §8.4).
 # Here it runs in its own small service, OWASP's ModSecurity CRS image (CRS
 # 4.25.2, the long-term-support line, on nginx 1.30 and ModSecurity 3.0.17),
 # and Envoy asks it about every request before routing it (ext_authz): the same
@@ -147,9 +147,8 @@ data:
     }
 
   # api.hireadda.in: the same as ingress-nginx's api-ingress and
-  # api-auth-ingress modsecurity-snippet (infra/k8s/ingress/ingress.yaml, where
-  # each rule is explained). Keep the two in step until ingress-nginx is
-  # removed. One SecRule per line. Rules 1010, 1012 and 1014 are also covered
+  # api-auth-ingress modsecurity-snippet (git history: infra/k8s/ingress/
+  # ingress.yaml, before 7 Dec 2026, explains each rule). One SecRule per line. Rules 1010, 1012 and 1014 are also covered
   # by routes that never ask the firewall (routes.yaml, api-exempt); they stay
   # here in case a route changes. Rule 1011 (any "Upgrade: websocket" request)
   # is left out on purpose: Socket.IO is covered by its path, and anywhere

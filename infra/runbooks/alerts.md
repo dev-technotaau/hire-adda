@@ -778,12 +778,6 @@ A certificate expires in under 3 days. If cert-manager still can't renew it,
 fix the issuer now. The mail certificate also has to reach the host (mail-tls
 CronJob).
 
-### IngressCertificateExpiringSoon
-
-The certificate ingress-nginx serves for a host expires in under 14 days. That
-is the origin certificate behind Cloudflare. See CertificateNotReady for its
-Certificate.
-
 ### CertManagerDown
 
 cert-manager is down, so nothing renews. Run
@@ -818,15 +812,14 @@ node-agent problems are the usual causes.
 No successful backup of a schedule for over 26 hours. Check the schedule
 (`velero schedule get`) and the last backup's status.
 
-## Edge (the new front door, Envoy Gateway)
+## Edge (the front door, Envoy Gateway)
 
-The Envoy proxy replaces ingress-nginx site by site
-(docs/ingress-replacement/RUNBOOK.md). While a site's Cloudflare Origin Rule
-points at port 10443 it is served here; deleting that rule sends it back to
-ingress-nginx within seconds, and after the port swap
-`sudo hireadda-edge-cutover unswap --yes` does the same for every site.
-Dashboard: "Edge (Envoy Gateway)". Access log in Loki: `job="envoy-edge"`
-(fields `status`, `flags`, `route`, `upstream_cluster`, `client_ip`).
+Envoy serves every site since 7 Dec 2026 (docs/ingress-replacement): the server
+redirects 443 and 80 to its ports 10443 and 10080. ingress-nginx is gone, so
+there is no second front door to fall back to: a problem here is fixed in
+infra/k8s/gateway. Dashboard: "Edge (Envoy Gateway)". Access log in Loki:
+`{kubernetes_namespace_name="envoy-gateway-system", kubernetes_container_name="envoy"}`
+(JSON fields `status_code`, `flags`, `route`, `upstream_cluster`, `client_ip`).
 
 ### EdgeProxyDown
 
@@ -894,7 +887,7 @@ A public URL fails through Cloudflare. Compare it with the internal probe of
 the same app (Platform Health → Probe results):
 
 - **Internal passes:** the edge is the problem. Check Cloudflare status, the
-  ingress-nginx pods and the origin certificate.
+  Envoy pod (EdgeProxyDown) and the origin certificate.
 - **Internal fails too:** the app is down. See InternalEndpointDown.
 
 ### InternalEndpointDown

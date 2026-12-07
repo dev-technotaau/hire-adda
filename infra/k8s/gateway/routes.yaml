@@ -12,7 +12,7 @@
 #     reads X-Real-IP first; the API trusts private hops only (app.ts).
 #   X-Forwarded-Proto/-Scheme, X-Scheme: https. X-Forwarded-Host: the Host.
 #   X-Forwarded-Port: 443 (Envoy itself listens on 10443).
-#   Proxy: removed (httpoxy), as ingress-nginx does.
+#   Proxy: removed (httpoxy), as ingress-nginx did.
 # Each site's security headers (E6) are set on its rules; HSTS and nosniff are
 # added to every HTTPS answer in gateway.yaml.
 #
@@ -109,7 +109,7 @@ spec:
           weight: 0
 ---
 # ── api.hireadda.in: webhooks and the partner API, which the firewall never inspects ──
-# ingress-nginx turns ModSecurity off for these (rules 1012, 1014): provider
+# ingress-nginx turned ModSecurity off for these (rules 1012, 1014): provider
 # webhooks (signed, IP-checked, rate-limited by the API) and the partner push API
 # (keyed, allow-listed, up to 5 MB of job HTML). Socket.IO (rule 1010) is
 # api-socketio below. Rule 1011 (any request with "Upgrade: websocket") is not
@@ -706,7 +706,7 @@ spec:
           weight: 1
 ---
 # ── argocd.hireadda.in: the Argo CD server, over HTTPS (E38) ──
-# ingress-nginx reaches it over HTTPS without checking its certificate. Here
+# ingress-nginx reached it over HTTPS without checking its certificate. Here
 # the certificate is checked: the server presents argocd-server-tls, a Let's
 # Encrypt certificate for argocd.hireadda.in (BackendTLSPolicy below).
 apiVersion: gateway.networking.k8s.io/v1

@@ -1,6 +1,6 @@
 # Post-quantum cryptography: what we use and how we would switch
 
-Findings and proposal, 6 Dec 2026. **Deferred by the owner on 6 Dec 2026: nothing here is built and nothing was changed.** All checks were read-only, run against the live site and server on 6 Dec 2026. Versions drift, so re-run the checks in section 8 before starting any item.
+Findings and proposal, 6 Dec 2026. **Deferred by the owner on 6 Dec 2026.** Since then three items are done by other work (7 Dec 2026, [docs/ingress-replacement](../ingress-replacement/PLAN.md)): **item 1** (post-quantum key exchange is pinned on Envoy Gateway, X25519MLKEM768 first), **item 2** (every web certificate is ECDSA P-256, Argo CD's included) and **item 5** (ingress-nginx is replaced and removed). The rest is not built. All checks were read-only, run against the live site and server on 6 Dec 2026. Versions drift, so re-run the checks in section 8 before starting any item.
 
 ## 1. Summary
 
@@ -63,6 +63,8 @@ Items 1 to 4 are small and independent. Item 5 is its own project. Every helm or
 
 ### Item 1. Pin post-quantum key exchange on the server
 
+**Done 7 Dec 2026** by the new front door: Envoy Gateway's ClientTrafficPolicy pins X25519MLKEM768, then X25519, P-256 and P-384 (infra/k8s/gateway/gateway.yaml). The notes below describe ingress-nginx, now removed.
+
 **Why.** The server offers X25519MLKEM768 today only because ingress-nginx's `ssl-ecdh-curve` is left at `auto` and OpenSSL 3.5's default list includes it. A controller or OpenSSL update could drop it without anyone noticing.
 
 **Change.** Set the controller setting `ssl-ecdh-curve` to `X25519MLKEM768:X25519:prime256v1:secp384r1`.
@@ -88,6 +90,8 @@ Items 1 to 4 are small and independent. Item 5 is its own project. Every helm or
 **Note.** This applies to every host on the controller, including mail.hireadda.in, autoconfig and autodiscover, which visitors reach directly (not through Cloudflare). Clients without X25519 still get P-256 or P-384.
 
 ### Item 2. Switch the server certificates from RSA-2048 to ECDSA P-256
+
+**Done 7 Dec 2026** (decision D6 of docs/ingress-replacement): every web certificate, Argo CD's two included, has an ECDSA P-256 key (infra/k8s/gateway/certificates.yaml).
 
 **Why.** It removes the RSA-2048 certificates, and it is the key type the mail certificate already uses. It is not post-quantum: a quantum computer breaks ECDSA too. Item 11 is the post-quantum step; this one makes the keys smaller and retires RSA in the meantime.
 
@@ -162,7 +166,7 @@ Confirm the annotation names in the cert-manager docs for the running version (v
 
 ### Item 5. Replace ingress-nginx (its own project, the most urgent finding)
 
-**Planned separately on 7 Dec 2026:** [docs/ingress-replacement/PLAN.md](../ingress-replacement/PLAN.md). That plan supersedes the notes below and also pins post-quantum key exchange (item 1).
+**Done 7 Dec 2026:** [docs/ingress-replacement](../ingress-replacement/PLAN.md). Envoy Gateway serves every site and ingress-nginx is uninstalled. That plan superseded the notes below and also pinned post-quantum key exchange (item 1).
 
 **Why.** Kubernetes retired ingress-nginx in March 2026, so it gets no more releases, bug fixes or security patches. It is the front door for every site.
 

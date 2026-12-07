@@ -22,7 +22,7 @@ Results: `PASS`, `FAIL`, or `GAP` (a known gap in that phase, listed in BASELINE
 
 GETs and POSTs to paths that don't exist (`/__edge_probe`), one real read-only job search, bodies of at most 1 KB, and the size-limit probes:
 
-- **baseline:** a `Content-Length` one byte over each limit with no body; ingress-nginx refuses on the header alone.
+- **baseline:** a `Content-Length` one byte over each limit with no body; ingress-nginx refused on the header alone. (ingress-nginx is gone since 7 Dec 2026: this phase only documents what it did.)
 - **gateway:** a real body one byte over each limit (about 58 MB in all). Envoy holds a body up to the site's limit for the firewall and refuses once it goes over, so it has to see the bytes. Nothing reaches an app.
 
 The test host `edge-test.hireadda.in` (an echo app, `infra/k8s/gateway/edge-test.yaml`) shows what an app receives: the gateway phase uses it to check `X-Real-IP`, `X-Forwarded-For` and `X-Forwarded-Proto` (E8 to E10, with forged values that must be ignored) and a 12 KB response header (E15).

@@ -47,7 +47,7 @@ config:
     extensionApis:
       # infra/k8s/gateway/firewall.yaml patches the firewall check (ext_authz)
       # so that every request header reaches the OWASP rules, as ingress-nginx's
-      # in-process ModSecurity saw them. Envoy Gateway's API can only list
+      # in-process ModSecurity used to see them. Envoy Gateway's API can only list
       # header names one by one.
       enableEnvoyPatchPolicy: true
 

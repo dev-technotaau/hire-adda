@@ -131,12 +131,12 @@
 6. **Reinstall Helm charts:**
    ```bash
    helm install cert-manager jetstack/cert-manager --namespace cert-manager --set installCRDs=true
-   helm install ingress-nginx ingress-nginx/ingress-nginx --namespace ingress-nginx -f ...
    helm install kube-prometheus-stack prometheus-community/kube-prometheus-stack -n monitoring --version 82.13.6 -f infra/k8s/monitoring/kube-prometheus-values.yaml
    helm install argocd argo/argo-cd --namespace argocd -f ...
    ```
-   The new front door (Envoy Gateway, docs/ingress-replacement) once installed: the Ansible
-   playbooks reinstall it (`Install Envoy Gateway`, then the Argo CD app `hire-adda-gateway`).
+   The front door is Envoy Gateway (docs/ingress-replacement; ingress-nginx was removed on
+   7 Dec 2026): the Ansible playbooks reinstall it (`Install Envoy Gateway`, then the Argo CD
+   app `hire-adda-gateway`, which also brings the web certificates).
    If `edge_stage` in `infra/ansible/group_vars/all.yml` is `swapped`, `01-harden.yml` also puts
    back the 443 → 10443 and 80 → 10080 redirect; by hand: `sudo hireadda-edge-cutover swap --yes`.
    ```bash

@@ -11,10 +11,9 @@
 # playbook ran (docs/ingress-replacement/PLAN.md G8); both are pinned now.
 # Change the chart version, the image tag and its digest together.
 #
-# The Gateway API traffic-router plugin lets canaries split traffic on the new
-# front door (Envoy Gateway) as they do on ingress-nginx; a Rollout uses it
-# only once its spec names it (RUNBOOK.md step 7), so adding it here changes
-# nothing for today's deploys. It is copied from a pinned image by an init
+# The Gateway API traffic-router plugin splits canary traffic on the front door
+# (Envoy Gateway): both Rollouts name it, and since ingress-nginx went (7 Dec
+# 2026) it is their only traffic router. It is copied from a pinned image by an init
 # container instead of being downloaded from GitHub at every controller start.
 # Its permissions on the routes: infra/k8s/gateway/canary-plugin-rbac.yaml.
 # ============================================================

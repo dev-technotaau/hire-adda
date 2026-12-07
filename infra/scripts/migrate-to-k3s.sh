@@ -44,9 +44,9 @@ if [[ "$PODS_NOT_READY" -gt 0 ]]; then
 fi
 log "  All application pods: Running"
 
-# Verify ingress controller is running
-kubectl get pods -n ingress-nginx --no-headers | grep -q "Running" || fail "Ingress controller not running"
-log "  Ingress controller: Running"
+# Verify the front door (Envoy Gateway; ingress-nginx until 7 Dec 2026) is running
+kubectl get pods -n envoy-gateway-system --no-headers | grep -q "Running" || fail "Front door (Envoy) not running"
+log "  Front door (Envoy): Running"
 
 # Verify cert-manager is running
 kubectl get pods -n cert-manager --no-headers | grep -q "Running" || fail "cert-manager not running"

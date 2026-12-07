@@ -3,8 +3,8 @@
  * Edge parity suite: what the front door does, checked from outside.
  *
  * Every check maps to an item in docs/ingress-replacement/PLAN.md §2.3 (E1–E38)
- * or a gap from §2.4 (G1–G8). The same suite runs against today's ingress-nginx
- * ("baseline") and the new Envoy Gateway front door ("gateway"); the phase only
+ * or a gap from §2.4 (G1–G8). The same suite ran against ingress-nginx ("baseline",
+ * until its removal on 7 Dec 2026) and runs against Envoy Gateway ("gateway"); the phase only
  * changes the few expectations the owner decided to change (D3, D5).
  *
  * Modes:

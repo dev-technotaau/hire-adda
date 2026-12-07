@@ -2,7 +2,7 @@
 # Certificate — mail.hireadda.in (docker-mailserver SMTP/IMAP)
 # ============================================================
 # Issued by `letsencrypt-prod-dns` (DNS-01 via Cloudflare) so we
-# don't need port 80 free on the host — ingress-nginx is on it.
+# don't need port 80 free on the host: it is redirected to Envoy, the front door.
 #
 # CRITICAL: privateKey.rotationPolicy: Never
 # -------------------------------------------------------------

@@ -1,19 +1,19 @@
 # ============================================================
-# The new front door: Envoy Gateway (docs/ingress-replacement/PLAN.md §8.3)
+# The front door: Envoy Gateway (docs/ingress-replacement/PLAN.md §8.3)
 # ============================================================
 # One Envoy per node (a DaemonSet on the server's own network, like
-# ingress-nginx), listening on 10443 (HTTPS) and 10080 (HTTP) on IPv4 and IPv6.
-# ingress-nginx keeps 443 and 80 until the port swap (RUNBOOK.md step 9), when
-# the server redirects 443 -> 10443 and 80 -> 10080; until then sites move here
-# one at a time through Cloudflare Origin Rules (port 10443).
+# ingress-nginx was), listening on 10443 (HTTPS) and 10080 (HTTP) on IPv4 and
+# IPv6. Since the port swap (7 Dec 2026, RUNBOOK.md step 9) the server redirects
+# 443 -> 10443 and 80 -> 10080, and ingress-nginx, which held 443 and 80 until
+# then, is removed (step 11): the redirect is the only way in.
 #
 # One HTTPS listener serves every host, with every site's certificate: Envoy
 # picks the certificate by the name the client asks for (SNI) and the route by
 # the Host header, as nginx does. A missing or broken certificate only takes its
 # own site down (Envoy Gateway programs the listener with the valid ones).
 #
-# What each part does today on ingress-nginx is listed in PLAN.md §2.3 (E1-E38);
-# infra/tests/edge-parity/parity.mjs checks them against either front door.
+# What each part did on ingress-nginx is listed in PLAN.md §2.3 (E1-E38);
+# infra/tests/edge-parity/parity.mjs checks them against this front door.
 # ============================================================
 
 # ── The proxy fleet ──
@@ -224,10 +224,9 @@ spec:
       name: argocd-server
 ---
 # ── Certificates for the hosts ingress-nginx never served ──
-# The existing sites' certificates are made by cert-manager from the Ingress
-# annotations until ingress-nginx is removed (RUNBOOK.md step 11 adds explicit
-# Certificates with the same secret names). All issue over DNS-01, so they need
-# no DNS record for the name and no front door.
+# The other sites' certificates are in certificates.yaml (cert-manager made
+# them from the Ingresses until ingress-nginx was removed). All issue over
+# DNS-01, so they need no DNS record for the name and no front door.
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
@@ -327,7 +326,7 @@ spec:
     withUnderscoresAction: DropHeader
     # Keep a request id a client or Cloudflare sent, as ingress-nginx did.
     requestID: PreserveOrGenerate
-    # ingress-nginx sends no X-RateLimit headers.
+    # ingress-nginx sent no X-RateLimit headers.
     disableRateLimitHeaders: true
     # On every HTTPS answer, the front door's own included (firewall 403s,
     # rate-limit 503s, size 413s). E5: one year, as served today (G2). Each
@@ -338,7 +337,7 @@ spec:
           value: max-age=31536000; includeSubDomains
         - name: X-Content-Type-Options
           value: nosniff
-  # Paths reach the apps as sent, %2F included (ingress-nginx passes the
+  # Paths reach the apps as sent, %2F included (ingress-nginx passed the
   # original URI); dot segments and double slashes are still normalised.
   path:
     escapedSlashesAction: KeepUnchanged

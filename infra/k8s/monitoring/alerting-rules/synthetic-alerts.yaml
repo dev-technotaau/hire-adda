@@ -42,10 +42,10 @@ spec:
             team: infra
           annotations:
             summary: '{{ $labels.instance }} is down for users'
-            description: 'The probe through Cloudflare has failed for 3 minutes. If the matching internal probe still passes, the fault is in Cloudflare, ingress-nginx or TLS rather than the app.'
+            description: 'The probe through Cloudflare has failed for 3 minutes. If the matching internal probe still passes, the fault is in Cloudflare, Envoy (the front door) or TLS rather than the app.'
             runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#publicendpointdown'
 
-        # The apps' own Services, bypassing Cloudflare and the ingress.
+        # The apps' own Services, bypassing Cloudflare and the front door.
         - alert: InternalEndpointDown
           expr: |
             max by (instance) (probe_success{job="blackbox-http",group="internal"}) == 0

@@ -1,7 +1,7 @@
 # ============================================================
 # The new front door: timeouts, limits and sticky sessions
 # ============================================================
-# What ingress-nginx does today (docs/ingress-replacement/PLAN.md §2.3):
+# What ingress-nginx did, kept the same here (docs/ingress-replacement/PLAN.md §2.3):
 #   E11 api:            10 requests/s per visitor, bursts of 20, 20 connections
 #   E12 login/register: 1 request/s, bursts of 5, 5 connections
 #   E13 /otel/:         2 requests/s, bursts of 10
