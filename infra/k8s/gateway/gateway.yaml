@@ -54,14 +54,17 @@ spec:
             type: JSON
             # One line per request, shipped by fluent-bit to Loki and OpenSearch.
             # The path is logged without its query string (sign-in and reset
-            # links carry tokens there).
+            # links carry tokens there). status_code, not status: OpenSearch
+            # types a field per daily index from its first value, and the API
+            # logs Alertmanager's status ("firing", "resolved"), so a numeric
+            # status from here got those lines refused (7 Dec 2026).
             json:
               time: '%START_TIME%'
               host: '%REQ(:AUTHORITY)%'
               method: '%REQ(:METHOD)%'
               path: '%REQ_WITHOUT_QUERY(X-ENVOY-ORIGINAL-PATH?:PATH)%'
               protocol: '%PROTOCOL%'
-              status: '%RESPONSE_CODE%'
+              status_code: '%RESPONSE_CODE%'
               flags: '%RESPONSE_FLAGS%'
               details: '%RESPONSE_CODE_DETAILS%'
               bytes_in: '%BYTES_RECEIVED%'

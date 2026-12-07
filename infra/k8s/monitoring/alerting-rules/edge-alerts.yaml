@@ -70,7 +70,7 @@ spec:
             team: infra
           annotations:
             summary: 'Over 5% of the Envoy front door answers are 5xx ({{ $value | humanizePercentage }})'
-            description: 'Per site: the Envoy dashboard, or the access log in Loki ({kubernetes_namespace_name="envoy-gateway-system", kubernetes_container_name="envoy"}: status, flags, upstream_cluster).'
+            description: 'Per site: the Envoy dashboard, or the access log in Loki ({kubernetes_namespace_name="envoy-gateway-system", kubernetes_container_name="envoy"}: status_code, flags, upstream_cluster).'
             runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#edgehigh5xxrate'
 
         # One app behind the front door failing (the test host's echo app
