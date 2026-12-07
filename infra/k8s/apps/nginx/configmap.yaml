@@ -2,7 +2,7 @@
 # Nginx — ConfigMap (adapted from infra/docker/nginx/)
 # ============================================================
 # K8s adaptation of Docker's nginx reverse proxy:
-#   - TLS termination handled by ingress-nginx (not here)
+#   - TLS termination handled by the front door, Envoy Gateway (not here)
 #   - Upstreams point to K8s service names (not blue/green)
 #   - Same rate limiting, security headers, gzip, WebSocket
 # ============================================================
@@ -67,9 +67,9 @@ data:
         server_tokens off;
 
         # Who a request counts against: the visitor, by X-Real-IP.
-        # - $binary_remote_addr is the ingress pod behind ingress-nginx, and the
-        #   frontend pod behind the frontend's BFF, so the X-Real-IP that both
-        #   send is used instead.
+        # - $binary_remote_addr is the front door (Envoy, on the node's own
+        #   network) or the frontend pod behind the frontend's BFF, so the
+        #   X-Real-IP that both send is used instead.
         # - The BFF sends it since 12 Nov 2026 (frontend
         #   app/api/auth/_lib/visitor-ip.ts). Before that, every visitor on a
         #   frontend pod shared that pod's budget, and one busy super-admin
@@ -143,8 +143,11 @@ data:
 
         # ─────────────────────────────────────────────
         # API server (api.hireadda.in)
-        # TLS is terminated by ingress-nginx; this handles
-        # internal proxying, rate limiting, and headers.
+        # Public api.hireadda.in traffic goes from Envoy (the front
+        # door, where TLS ends) straight to the API, and the
+        # website's own calls (http://nginx:80/api/v1) land on the
+        # default server below, so this block serves only in-cluster
+        # requests sent with this Host: proxying, limits, headers.
         # ─────────────────────────────────────────────
         server {
             listen 80;
@@ -276,7 +279,7 @@ data:
 
         # ─────────────────────────────────────────────
         # Webmail (mail.hireadda.in)
-        # TLS terminated by ingress-nginx
+        # TLS terminated by Envoy Gateway (the front door)
         # ─────────────────────────────────────────────
         server {
             listen 80;
@@ -301,7 +304,7 @@ data:
 
         # ─────────────────────────────────────────────
         # Grafana (grafana.hireadda.in)
-        # TLS terminated by ingress-nginx
+        # TLS terminated by Envoy Gateway (the front door)
         # ─────────────────────────────────────────────
         server {
             listen 80;
@@ -332,7 +335,7 @@ data:
 
         # ─────────────────────────────────────────────
         # OpenSearch Dashboards (logs.hireadda.in)
-        # TLS terminated by ingress-nginx
+        # TLS terminated by Envoy Gateway (the front door)
         # ─────────────────────────────────────────────
         server {
             listen 80;

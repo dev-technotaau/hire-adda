@@ -213,7 +213,10 @@
 
     - name: Install ArgoCD
       ansible.builtin.shell: |
+        # Pinned: keep argocd_chart_version in step with any helm upgrade made
+        # on the server.
         helm upgrade --install argocd argo/argo-cd \
+          --version {{ argocd_chart_version }} \
           --namespace argocd \
           --create-namespace \
           -f /root/hire_adda/infra/k8s/cd/argocd-values.yaml \

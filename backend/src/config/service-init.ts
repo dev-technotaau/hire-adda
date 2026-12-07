@@ -1033,7 +1033,8 @@ export const initializeServices = async (): Promise<void> => {
       });
       registerService('Nginx', 'connected', 'K8s service (nginx:80)');
     } catch {
-      registerService('Nginx', 'ready', 'K8s nginx-ingress');
+      // The usual case: backend-policy.yaml gives the API no route to nginx.
+      registerService('Nginx', 'ready', 'K8s: Envoy Gateway in front; nginx:80 closed to the API');
     }
   } else if (isDocker) {
     registerService('Nginx', 'ready', 'Reverse proxy (separate container)');

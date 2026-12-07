@@ -132,7 +132,7 @@
    ```bash
    helm install cert-manager jetstack/cert-manager --namespace cert-manager --set installCRDs=true
    helm install kube-prometheus-stack prometheus-community/kube-prometheus-stack -n monitoring --version 82.13.6 -f infra/k8s/monitoring/kube-prometheus-values.yaml
-   helm install argocd argo/argo-cd --namespace argocd -f ...
+   helm install argocd argo/argo-cd --namespace argocd --version 9.5.9 -f infra/k8s/cd/argocd-values.yaml
    ```
    The front door is Envoy Gateway (docs/ingress-replacement; ingress-nginx was removed on
    7 Dec 2026): the Ansible playbooks reinstall it (`Install Envoy Gateway`, then the Argo CD

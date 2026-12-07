@@ -26,8 +26,8 @@ timezone: Asia/Kolkata
 # ── K3s ──
 k3s_version: 'v1.31.4+k3s1'
 k3s_disable:
-  - traefik # We use nginx-ingress instead
-  - servicelb # We use hostNetwork for ingress
+  - traefik # Envoy Gateway is the front door (docs/ingress-replacement)
+  - servicelb # Envoy listens on the node's own network (hostNetwork)
 kubeconfig_mode: '644'
 
 # ── Kubernetes Namespaces ──
@@ -43,6 +43,7 @@ k8s_namespaces:
 # ── Pinned Helm charts (keep in step with any helm upgrade made on the server) ──
 envoy_gateway_chart_version: 'v1.9.4'
 argo_rollouts_chart_version: '2.40.9'
+argocd_chart_version: '9.5.9' # since RUNBOOK step 11 (7 Dec 2026)
 
 # ── The front door (Envoy Gateway; docs/ingress-replacement/RUNBOOK.md) ──
 # Envoy listens on these ports on the server itself; the server redirects 443

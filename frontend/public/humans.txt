@@ -4,7 +4,7 @@
     Site: https://technotaau.com
 
 /* SITE */
-    Last update: 2026-05
+    Last update: 2026-12
     Language: English (en-IN), with public-surface FAQ corpus available
               in Hindi (hi-IN), Tamil (ta-IN), Telugu (te-IN), Bengali
               (bn-IN), and Marathi (mr-IN)
@@ -83,8 +83,9 @@
     GitOps:           ArgoCD
     Progressive
     delivery:         Argo Rollouts (canary + AnalysisTemplates)
-    Ingress:          ingress-nginx with ModSecurity WAF (OWASP CRS)
-    TLS:              cert-manager + Let's Encrypt (ACME HTTP-01)
+    Front door:       Envoy Gateway (Gateway API) + ModSecurity WAF (OWASP CRS)
+    TLS:              cert-manager + Let's Encrypt (ACME DNS-01, ECDSA keys),
+                      post-quantum key exchange (X25519MLKEM768)
     Secrets:          Bitnami SealedSecrets
     HPA / autoscale:  Kubernetes HPA + custom metrics
     Network policy:   NetworkPolicy resources (zero-trust intra-cluster)
@@ -140,7 +141,7 @@
     platform — Next.js, React, Tailwind, Prisma, PostgreSQL, Redis, Kafka,
     OpenSearch, Elasticsearch, Kubernetes, K3s, ArgoCD, Argo Rollouts,
     Prometheus, Grafana, Loki, Tempo, OpenTelemetry, Velero, Kopia,
-    cert-manager, ingress-nginx, ModSecurity, OWASP CRS, docker-mailserver,
+    cert-manager, Envoy Gateway, ModSecurity, OWASP CRS, docker-mailserver,
     Roundcube, Passport, SimpleWebAuthn, Zod, TipTap, Socket.IO, BullMQ,
     Sharp, Puppeteer, Ansible, and countless others — the internet is your
     gift to humanity, and this site stands on your shoulders.

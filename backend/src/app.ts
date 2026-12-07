@@ -26,12 +26,13 @@ const app: Application = express();
 // API v1 Router (for versioning)
 const apiV1Router = Router();
 
-// Trust proxy. Every hop in front of the app is inside the cluster
-// (ingress-nginx, the internal nginx, the frontend's BFF), so trust private
-// addresses and take the first public one in X-Forwarded-For: the visitor, as
-// ingress-nginx sets it from Cloudflare's CF-Connecting-IP. (Trusting one hop
-// meant the website's calls, which come through the BFF and the internal
-// nginx, all showed the BFF pod's 10.42.x.x.)
+// Trust proxy. Every hop in front of the app has a private address (Envoy
+// Gateway, the front door, on the node's own network; the internal nginx; the
+// frontend's BFF), so trust private addresses and take the first public one in
+// X-Forwarded-For: the visitor, which Envoy sends alone, taken from
+// Cloudflare's X-Forwarded-For only on connections from Cloudflare's ranges.
+// (Trusting one hop meant the website's calls, which come through the BFF and
+// the internal nginx, all showed the BFF pod's 10.42.x.x.)
 app.set('trust proxy', 'loopback, linklocal, uniquelocal');
 
 import { env } from './config/env';

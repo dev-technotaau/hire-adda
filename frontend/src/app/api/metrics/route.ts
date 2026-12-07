@@ -8,10 +8,11 @@
  * including canaries, frontend-pods-monitor.yaml.
  *
  * Only Prometheus may read it, and it calls the pod directly: by IP, with no
- * proxy headers. Anything that came through ingress-nginx, the nginx pod or
- * Cloudflare is addressed to a hostname and carries the client's address, so
- * it gets a 404. (Next.js itself fills in x-forwarded-for with the socket's
- * address on direct requests, so that header alone can't tell them apart.)
+ * proxy headers. Anything that came through Envoy (the front door), the nginx
+ * pod or Cloudflare is addressed to a hostname and carries the client's
+ * address, so it gets a 404. (Next.js itself fills in x-forwarded-for with
+ * the socket's address on direct requests, so that header alone can't tell
+ * them apart.)
  */
 import { type NextRequest, NextResponse } from 'next/server';
 import { metricsRegistry } from '@/lib/server-metrics';

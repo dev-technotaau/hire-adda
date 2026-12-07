@@ -2,8 +2,9 @@
 # ArgoCD Helm Values — Minimal for Single-Node K3s
 # GitOps continuous deployment
 # ============================================================
-# Install:
-#   helm install argocd argo/argo-cd \
+# Install (chart pinned: argocd_chart_version in
+# infra/ansible/group_vars/all.yml; change both together):
+#   helm upgrade --install argocd argo/argo-cd --version 9.5.9 \
 #     --namespace argocd -f argocd-values.yaml
 # ============================================================
 

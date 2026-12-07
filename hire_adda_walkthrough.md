@@ -55476,11 +55476,12 @@ ingress-nginx was uninstalled the same day, so there is no second front door to 
 
 - **Envoy Gateway v1.9.4** (Helm, `envoy-gateway-system`; values in `envoy-gateway-values.yaml`).
   Its proxy, Envoy 1.39.6, is a DaemonSet on the node's own network, like ingress-nginx, listening
-  on **10443** (HTTPS) and **10080** (HTTP) on IPv4 and IPv6. Proxied sites move one at a time with a
-  Cloudflare Origin Rule to port 10443; at the port swap the server redirects 443 → 10443 and
-  80 → 10080 (`infra/scripts/edge-cutover.sh`, installed as `hireadda-edge-cutover`), which is
-  also how mail, autoconfig and autodiscover moved. With ingress-nginx gone the redirect is the
-  only way in, and the tool refuses to remove it.
+  on **10443** (HTTPS) and **10080** (HTTP) on IPv4 and IPv6. The plan moved proxied sites one at a
+  time with Cloudflare Origin Rules to port 10443; in the end only the test host went that way, and
+  at the port swap (12:24 UTC, 7 Dec 2026) the server started redirecting 443 → 10443 and
+  80 → 10080 for every site at once (`infra/scripts/edge-cutover.sh`, installed as
+  `hireadda-edge-cutover`), mail, autoconfig and autodiscover included. With ingress-nginx gone
+  the redirect is the only way in, and the tool refuses to remove it.
 - **One HTTPS listener for every site**, with every certificate; Envoy picks the certificate by SNI
   and the route by Host, as nginx does. TLS 1.2 and 1.3 with X25519MLKEM768 first.
 - **Routes** (`routes.yaml`) mirror the Ingresses, and set what ingress-nginx sent the apps:
@@ -55499,8 +55500,8 @@ ingress-nginx was uninstalled the same day, so there is no second front door to 
   sign-up included), detection everywhere else. It also enforces the body-size limits (413).
   An EnvoyPatchPolicy makes Envoy send it every header.
 - **Canaries**: Argo Rollouts' Gateway API plugin (pinned in `infra/k8s/cd/argo-rollouts-values.yaml`)
-  moves the routes' stable/canary weights; the website's canary checks move to its own request
-  metrics (`frontend_http_request_duration_seconds`).
+  moves the routes' stable/canary weights; the website's canary checks read its own request
+  metrics (`frontend_http_request_duration_seconds`) since 7 Dec 2026.
 - **Checks**: `infra/tests/edge-parity/parity.mjs` checks every behaviour (E1–E38) against either
   front door; CI validates the manifests against the pinned CRDs and runs `nginx -t` on the
   firewall's config. Alerts `hire-adda.edge` (`edge-alerts.yaml`), dashboard "Edge (Envoy Gateway)".

@@ -10,8 +10,12 @@
 #     -f infra/k8s/gateway/envoy-gateway-values.yaml --wait --timeout 5m
 #
 # The chart also installs the Envoy Gateway CRDs and the Gateway API v1.6.1
-# CRDs (experimental channel: BackendTLSPolicy and the route rule names are
-# used). Argo CD never syncs this file (excluded in hire-adda-gateway).
+# CRDs, experimental channel (the chart's default). Nothing here needs it:
+# BackendTLSPolicy (used as v1) and named route rules have been in the
+# standard channel since Gateway API v1.4.0, and no TCPRoute, TLSRoute,
+# UDPRoute or XBackendTrafficPolicy exists. The standard channel would mean
+# installing the CRDs apart from the chart; left as is (PLAN.md section 16).
+# Argo CD never syncs this file (excluded in hire-adda-gateway).
 #
 # The proxy itself (a DaemonSet on the server's own network, listening on
 # 10443 and 10080) is described by the EnvoyProxy in gateway.yaml, not here.
