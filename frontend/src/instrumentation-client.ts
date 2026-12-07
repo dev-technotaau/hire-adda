@@ -9,6 +9,7 @@ import { initBrowserOtel } from './lib/otel-browser';
 import { isHeatmapPreview } from './lib/analytics/no-track-path';
 import { announceNavigationStart } from './lib/navigation-start';
 import { guardInjectedListenerMethods, type ListenerMethod } from './lib/injected-listener-guard';
+import { guardDomMoves, type DomMove } from './lib/dom-move-guard';
 import { loadFailureKind } from './lib/load-failure';
 
 // A browser add-on's own window.addEventListener that throws no longer stops the
@@ -32,6 +33,32 @@ function tellOfAddOnThrow(error: unknown, method: ListenerMethod): void {
   );
 }
 guardInjectedListenerMethods(window, tellOfAddOnThrow);
+
+// Text that page translation (or an add-on) rewrote no longer crashes the page
+// when React updates it: the moved node is handled where it now is (Sentry
+// HIRE-ADDA-WEB-16, 7 Dec 2026; lib/dom-move-guard.ts). Sentry hears of it once a
+// page, as a warning, with whether Chrome had marked the page translated.
+let domMoveTold = false;
+function tellOfDomMove(method: DomMove): void {
+  if (domMoveTold || !Sentry.getClient()) return;
+  domMoveTold = true;
+  const html = document.documentElement;
+  Sentry.captureMessage('React updated a node something else had moved, and the page carried on', {
+    level: 'warning',
+    fingerprint: ['dom-move-guard'],
+    extra: {
+      method,
+      translated:
+        html.classList.contains('translated-ltr') || html.classList.contains('translated-rtl'),
+      pageLang: html.lang,
+    },
+  });
+}
+try {
+  guardDomMoves(tellOfDomMove);
+} catch {
+  // the page carries on unguarded
+}
 
 // The visitor console's heatmap preview frames the live page (?ha_heatmap=1) only to
 // draw clicks over it. That frame is no visit: it sends Sentry nothing (errors, traces,
