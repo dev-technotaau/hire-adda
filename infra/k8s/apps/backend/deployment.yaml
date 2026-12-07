@@ -73,6 +73,9 @@ spec:
         # of PodVolumeBackups per backup run plus the noise of an
         # always-empty volume showing up in Kopia.
         backup.velero.io/backup-volumes-excludes: tmp
+        # Changing this rolls the same image through the canary steps. 7 Dec 2026:
+        # the first canary through Envoy Gateway (docs/ingress-replacement).
+        hireadda.in/rolled-at: '2026-12-07T13:30Z'
     spec:
       serviceAccountName: backend-sa
       securityContext:

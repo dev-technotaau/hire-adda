@@ -205,7 +205,7 @@ For each site, in this order, the owner adds one Origin Rule (Hostname equals th
 
 **(your PC)** The public run for a moved site: `node infra/tests/edge-parity/parity.mjs --mode public --phase gateway --only <ids>`.
 
-While watching, compare with the Phase 0 numbers (BASELINE.md §5): 5xx share, p95 and p99 (Edge dashboard), firewall blocks (`EdgeFirewallBlocksSpike`; about 11 blocks an hour on the API before), sign-ins and sign-outs (sticky cookie), and the access log (`job="envoy-edge"` in Loki: `status`, `flags`, `route`).
+While watching, compare with the Phase 0 numbers (BASELINE.md §5): 5xx share, p95 and p99 (Edge dashboard), firewall blocks (`EdgeFirewallBlocksSpike`; about 11 blocks an hour on the API before), sign-ins and sign-outs (sticky cookie), and the access log (in Loki: `{kubernetes_namespace_name="envoy-gateway-system", kubernetes_container_name="envoy"}`, JSON fields `status`, `flags`, `route`; `job="envoy-edge"` is the Prometheus job, not a Loki label).
 
 **Rollback for any site:** delete its Origin Rule. Traffic is back on ingress-nginx within seconds.
 
