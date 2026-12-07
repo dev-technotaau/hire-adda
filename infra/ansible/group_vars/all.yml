@@ -56,7 +56,7 @@ edge_http_port: 10080
 #               sites move one by one with Cloudflare Origin Rules
 #   swapped     443 -> 10443 and 80 -> 10080 redirected on the server (IPv4
 #               and IPv6), and Envoy's ports open to everyone
-edge_stage: 'cloudflare' # since 7 Dec 2026 (RUNBOOK step 5)
+edge_stage: 'swapped' # since 7 Dec 2026 12:24 UTC (RUNBOOK step 9)
 # Cloudflare's published ranges (www.cloudflare.com/ips, checked 7 Dec 2026).
 # The same list is in ingress-nginx's proxy-real-ip-cidr (03-post-install.yml)
 # and infra/k8s/gateway (gateway.yaml, firewall.yaml): update all together.

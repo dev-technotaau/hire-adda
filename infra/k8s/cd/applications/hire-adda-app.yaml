@@ -191,7 +191,12 @@ spec:
       selfHeal: true
     syncOptions:
       - CreateNamespace=false
-      - RespectIgnoreDifferences=true # syncs leave the ignored fields below as they are
+      # A sync applies only the objects that differ from git, so a sync for some
+      # other change leaves the canary weights below alone. Not
+      # RespectIgnoreDifferences: the weights sit inside the rules list, so Argo CD
+      # copied the whole live list over git's and rule changes never reached the
+      # routes (7 Dec 2026).
+      - ApplyOutOfSyncOnly=true
     retry:
       limit: 3
       backoff:
@@ -200,7 +205,9 @@ spec:
         maxDuration: 3m
   ignoreDifferences:
     # Argo Rollouts' Gateway API plugin moves the stable/canary weights during
-    # a canary; self-heal would put them back mid-deploy.
+    # a canary. They don't count as drift, so self-heal leaves them alone. A route
+    # whose rules change in git mid-canary is applied with git's weights, and the
+    # Rollouts controller sets them again the next time it reconciles the Rollout.
     - group: gateway.networking.k8s.io
       kind: HTTPRoute
       jqPathExpressions:

@@ -2,6 +2,8 @@
 
 How to carry out [PLAN.md](PLAN.md) Phase 3 on the server, one step at a time. Everything in the repository is ready (section 1); this document is the order in which it goes live, with the check that must pass before the next step and the way back from each.
 
+**Where it stands (7 Dec 2026):** steps 0 to 7 and step 9 are done. Every site has run through Envoy Gateway since **12:24 UTC on 7 Dec 2026**. After step 6 the owner chose to swap at once instead of moving the proxied sites one by one (step 8). Before the swap, the website's canary checks moved to the app's own metrics (the first paragraph of step 8; commit 099b731d). After it, both parity runs passed: public 52 of 52, origin 83 of 83 (with every body limit). ingress-nginx keeps running untouched as the way back (step 9's rollback). Next: remove the `edge-test` Origin Rule (step 9.5; it is the only one), then the soak (step 10) until 21 Dec 2026, then step 11 with the owner's OK.
+
 **Rules for every step**
 
 - Every `kubectl`, `helm` or firewall change needs the owner's OK, one step at a time. Read-only commands (`get`, `describe`, `logs`, `top`, `diff`) don't.
@@ -21,7 +23,7 @@ How to carry out [PLAN.md](PLAN.md) Phase 3 on the server, one step at a time. E
 | Certificates over DNS-01, ECDSA keys                         | `infra/k8s/ingress/cluster-issuer.yaml`, `ingress.yaml`             | the next push: cert-manager re-issues every web certificate with an ECDSA key over DNS-01 within minutes |
 | Sign-in and sign-up blocked (D3)                             | `api-auth-ingress` in `ingress.yaml`                                | the next push                                                                                            |
 | Website request metrics in the app                           | `frontend/src/lib/request-metrics.ts`, `frontend-pods-monitor.yaml` | the next deploy                                                                                          |
-| Canary checks on the app's metrics                           | `analysis-templates.yaml` (dry run beside the old checks)           | the next push; switched over in step 8                                                                   |
+| Canary checks on the app's metrics                           | `analysis-templates.yaml` (the only checks since 099b731d)          | switched over in step 8 (done 7 Dec 2026)                                                                |
 | Argo Rollouts pinned + Gateway API plugin                    | `infra/k8s/cd/argo-rollouts-values.yaml`, Ansible                   | step 1                                                                                                   |
 | Envoy Gateway controller                                     | `infra/k8s/gateway/envoy-gateway-values.yaml`, Ansible              | step 2                                                                                                   |
 | The front door: proxy, routes, policies, firewall, test host | `infra/k8s/gateway/` (Argo CD app `hire-adda-gateway`)              | step 3                                                                                                   |
@@ -174,10 +176,13 @@ trafficRouting:
       httpRoutes:
         - name: api
         - name: api-exempt
+        - name: api-socketio
         - name: api-auth
 ```
 
-Commit, then watch the next deploy of each: during the 20% and 50% steps the routes' weights move (`kubectl -n hire-adda get httproute website -o jsonpath='{.spec.rules[0].backendRefs}'`) and go back to 100/0 when it completes. Argo CD ignores these weights (`hire-adda-gateway`). While a site is still on ingress-nginx, this changes nothing for visitors.
+Commit, then watch the next deploy of each: during the 20% and 50% steps the routes' weights move (`kubectl -n hire-adda get httproute website -o jsonpath='{.spec.rules[0].backendRefs}'`) and go back to 100/0 when it completes. Argo CD ignores these weights (`hire-adda-gateway`): they don't count as drift, and a sync applies only the objects that differ from git (`ApplyOutOfSyncOnly`). Never `RespectIgnoreDifferences` on that app: the weights sit inside each route's list of rules, so Argo CD copied the whole live list over git's and rule changes never reached the routes (7 Dec 2026). While a site is still on ingress-nginx, this changes nothing for visitors.
+
+Done 7 Dec 2026 (099b731d): the plugin controls all six routes, and their weights stayed 100/0.
 
 **Rollback:** revert the commit (the routes keep 100/0).
 
@@ -217,6 +222,8 @@ mail, autoconfig and autodiscover are not behind Cloudflare, so they move when t
 5. Remove the Origin Rules one at a time (443 now reaches Envoy too); re-run the public suite after the last one.
 
 **Rollback:** `sudo hireadda-edge-cutover unswap --yes` (immediate; ingress-nginx still listens on 443/80) and `edge_stage: 'cloudflare'`.
+
+Done 7 Dec 2026 at 12:24 UTC, straight after step 6 (the owner's call), with step 8's canary-check switch made first. Before swapping, the script also made sure Socket.IO's WebSocket upgrade answered 101 through Envoy. Then every host answered through the server's own 443, Envoy logged no 5xx in its first minute, the public run passed 52 of 52 and the origin run 83 of 83.
 
 Ansible from here on: `01-harden.yml` refuses to reset the firewall while the redirect is on and `edge_stage` is not `swapped`, so a stale value can't close Envoy's ports.
 
