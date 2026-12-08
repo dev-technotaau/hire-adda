@@ -1115,6 +1115,20 @@ async function reviewPagesWhere() {
   };
 }
 
+/**
+ * Which of these companies (by page slug) have review pages search engines
+ * may index: the sitemap's rule above, for the search for AI agents, which
+ * offers only those (8 Dec 2026).
+ */
+export async function companiesWithReviewPages(slugs: readonly string[]): Promise<Set<string>> {
+  if (slugs.length === 0) return new Set();
+  const rows = await prisma.companyProfile.findMany({
+    where: { AND: [await reviewPagesWhere(), { slug: { in: [...slugs] } }] },
+    select: { slug: true },
+  });
+  return new Set(rows.map((r) => r.slug).filter((slug): slug is string => Boolean(slug)));
+}
+
 const REVIEW_PAGE_COLUMNS = {
   id: true,
   slug: true,

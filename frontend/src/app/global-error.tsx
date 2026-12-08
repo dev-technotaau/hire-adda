@@ -2,6 +2,7 @@
 
 import type { CSSProperties } from 'react';
 import type { ErrorScreenProps } from '@/components/common/SectionError';
+import AgentMetaTags from '@/components/seo/AgentMetaTags';
 import { useErrorScreen } from '@/hooks/use-error-screen';
 
 /**
@@ -85,6 +86,9 @@ export default function GlobalError({ error, reset, retry }: ErrorScreenProps) {
   return (
     <html lang="en">
       <body style={styles.body}>
+        {/* The agent: tags every page has (the layout this replaces had them);
+            React moves them into the head */}
+        <AgentMetaTags />
         <main style={styles.card}>
           <p style={styles.wordmark}>
             <span style={{ color: ORANGE }}>HIRE</span> <span style={{ color: BLUE }}>ADDA</span>

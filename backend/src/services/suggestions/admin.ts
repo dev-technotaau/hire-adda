@@ -13,6 +13,7 @@ import { AppError } from '../../middleware/error';
 import { listOrderBy, type ListSort } from '../../utils/list-sort';
 import { AuditService } from '../audit.service';
 import { SUGGESTIONS_TAG, bumpTags } from '../cache-tags';
+import { placeSearchCounts } from '../places/place-index';
 import {
   ENTRY_REF,
   LIVE_PEOPLE,
@@ -273,7 +274,11 @@ export async function listEntries(query: EntryListQuery) {
   };
 }
 
-/** Every list with its numbers, the review queue and the last rebuild. */
+/**
+ * Every list with its numbers, the review queue and the last rebuild, and
+ * the place search's own numbers: its places come from government data, not
+ * these lists (8 Dec 2026).
+ */
 export async function listsOverview() {
   const rows = await prisma.$queryRaw<
     Array<{ category: string; status: string; source: string; live: boolean; n: number }>
@@ -331,11 +336,12 @@ export async function listsOverview() {
   const sum = (k: keyof (typeof all)[number]) =>
     all.reduce((n, l) => n + (typeof l[k] === 'number' ? (l[k] as number) : 0), 0);
   const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-  const [addedThisWeek, groupItems] = await Promise.all([
+  const [addedThisWeek, groupItems, placeSearch] = await Promise.all([
     prisma.suggestionEntry.count({
       where: { source: { in: ['USER', 'JOB_FEED'] }, createdAt: { gte: weekAgo } },
     }),
     prisma.suggestionGroupItem.count(),
+    placeSearchCounts(),
   ]);
   return {
     lists: all,
@@ -354,6 +360,7 @@ export async function listsOverview() {
     },
     liveRule: { people: LIVE_PEOPLE },
     rebuild: await rebuildStatus(),
+    placeSearch,
   };
 }
 

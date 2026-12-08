@@ -3,47 +3,60 @@
 import { useEffect, useState } from 'react';
 import api from '@/lib/api';
 import { API } from '@/constants/api';
+import {
+  PUBLIC_COUNT_FIELDS,
+  publicCountText,
+  readPublicCounts,
+  type PublicCounts,
+} from '@/lib/public-count-text';
 
-interface PublicStats {
-  activeJobs: number;
-  companies: number;
-  /** Cities and towns with open jobs */
-  cities: number;
-  /** Job roles with open jobs */
-  roles: number;
-}
-
-const fallbackStats: PublicStats = {
-  activeJobs: 0,
-  companies: 0,
-  cities: 0,
-  roles: 0,
-};
-
-function formatNumber(n: number): string {
-  if (n >= 1000) return `${(n / 1000).toFixed(n >= 10000 ? 0 : 1).replace(/\.0$/, '')}k+`;
-  return `${n}+`;
-}
-
-export default function StatsSection({ variant = 'inline' }: { variant?: 'inline' | 'card' }) {
-  const [stats, setStats] = useState<PublicStats>(fallbackStats);
+/**
+ * The site's counts: live jobs, companies, and the cities and job roles with
+ * open jobs (About's "Our Impact in Numbers").
+ *
+ * The page reads them on the server and passes them in (`counts`), so they're
+ * in its HTML for search engines and AI agents as well as people. Until 8 Dec
+ * 2026 this fetched them only in the browser and the HTML said "0+". Only a
+ * count the server couldn't read is fetched here; until it arrives, or if it
+ * can't be read either, that count shows a dash, never 0.
+ */
+export default function StatsSection({
+  variant = 'inline',
+  counts = null,
+}: {
+  variant?: 'inline' | 'card';
+  /** As the server read them (lib/public-counts.ts); null when it couldn't */
+  counts?: PublicCounts | null;
+}) {
+  const [fetched, setFetched] = useState<PublicCounts | null>(null);
+  const missing = PUBLIC_COUNT_FIELDS.some((field) => counts?.[field] === undefined);
 
   useEffect(() => {
+    if (!missing) return;
+    let current = true;
     api
       .get(API.PUBLIC_STATS)
-      // Over the defaults, so a count the answer lacks shows 0+, never "undefined+"
-      .then((res) => setStats({ ...fallbackStats, ...(res.data?.data ?? {}) }))
+      .then((res) => {
+        if (current) setFetched(readPublicCounts(res.data?.data));
+      })
       .catch(() => {});
-  }, []);
+    return () => {
+      current = false;
+    };
+  }, [missing]);
+
+  // The server's counts first; the browser's only fill the gaps
+  const shown: PublicCounts = {};
+  for (const field of PUBLIC_COUNT_FIELDS) shown[field] = counts?.[field] ?? fetched?.[field];
 
   const items = [
-    { label: 'Active Jobs', value: formatNumber(stats.activeJobs), color: 'text-primary' },
-    { label: 'Companies', value: formatNumber(stats.companies), color: 'text-secondary' },
+    { label: 'Active Jobs', value: publicCountText(shown.activeJobs), color: 'text-primary' },
+    { label: 'Companies', value: publicCountText(shown.companies), color: 'text-secondary' },
     // Cities and job roles with open jobs, counted and refreshed like the two
     // above (GET /public/stats). They replaced candidates and applications
     // submitted on 13 Nov 2026.
-    { label: 'Cities', value: formatNumber(stats.cities), color: 'text-accent' },
-    { label: 'Job Roles', value: formatNumber(stats.roles), color: 'text-primary' },
+    { label: 'Cities', value: publicCountText(shown.cities), color: 'text-accent' },
+    { label: 'Job Roles', value: publicCountText(shown.roles), color: 'text-primary' },
   ];
 
   if (variant === 'card') {

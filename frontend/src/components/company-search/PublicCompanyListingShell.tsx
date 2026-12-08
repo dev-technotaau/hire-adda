@@ -548,7 +548,8 @@ export default function PublicCompanyListingShell({
 
       <section className="px-4 py-8 sm:px-6 lg:px-8">
         <div className="mx-auto grid max-w-7xl gap-6 lg:grid-cols-[260px_1fr_300px]">
-          <aside className="hidden flex-col gap-3 lg:flex">
+          {/* The filters: not in the page as Markdown (data-agent-skip, lib/agent/html/to-markdown.ts) */}
+          <aside data-agent-skip className="hidden flex-col gap-3 lg:flex">
             <div className="flex items-center justify-between text-sm font-semibold text-[var(--text)]">
               <span className="inline-flex items-center gap-2">
                 <SlidersHorizontal className="h-4 w-4" /> Filters

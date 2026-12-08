@@ -10,11 +10,50 @@
  *   ?location=Pune, Maharashtra|wakad&place=in.maharashtra.pune|
  */
 
+import type { PlaceScope, PlaceSuggestion } from '@/types/search';
+
 export interface PlaceEntry {
   /** The place's id, when picked from the suggestions */
   id?: string;
   /** As shown: the place's label, or the text typed */
   label: string;
+}
+
+/** "18 jobs", "1 candidate", "3 companies": what a location box's scope counts */
+export function placeCountText(scope: PlaceScope, count: number): string {
+  const one = count === 1;
+  const noun =
+    scope === 'candidates'
+      ? one
+        ? 'candidate'
+        : 'candidates'
+      : scope === 'companies'
+        ? one
+          ? 'company'
+          : 'companies'
+        : one
+          ? 'job'
+          : 'jobs';
+  return `${count.toLocaleString()} ${noun}`;
+}
+
+/**
+ * A place suggestion's second line and number as a location box shows them:
+ * what it is and how much it holds ("City in Sri Ganganagar District,
+ * Rajasthan" · 5). A place that searches its district (a tehsil, village,
+ * pincode or post office: nothing is filed under those) says so in words,
+ * not with a bare number beside the small place: "Tehsil in Sri Ganganagar
+ * District, Rajasthan · 18 jobs in Sri Ganganagar District" (8 Dec 2026).
+ */
+export function placeSuggestionLines(
+  suggestion: Pick<PlaceSuggestion, 'kind' | 'count' | 'searches'>,
+  scope: PlaceScope,
+): { description: string; count?: number } {
+  const { kind, count, searches } = suggestion;
+  if (searches && count !== undefined) {
+    return { description: `${kind} · ${placeCountText(scope, count)} in ${searches.name}` };
+  }
+  return { description: kind, ...(count !== undefined ? { count } : {}) };
 }
 
 /** The hybrid work mode, which a location box hands to the Work mode filter */

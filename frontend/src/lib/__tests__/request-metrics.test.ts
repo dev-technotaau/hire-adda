@@ -19,6 +19,8 @@ describe('routeClass', () => {
     ['/_next/image?url=x', {}, 'static'],
     ['/robots.txt', {}, 'static'],
     ['/jobs', { 'x-page-cache-fill': 'x' }, 'cache_fill'],
+    ['/about', { 'x-agent-markdown-render': 'x' }, 'markdown_render'],
+    ['/.well-known/search?q=python', {}, 'agent_search'],
   ])('%s %j → %s', (url, headers, cls) => {
     expect(routeClass(url, headers as http.IncomingHttpHeaders)).toBe(cls);
   });

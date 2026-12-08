@@ -9,6 +9,7 @@
  */
 import v8 from 'node:v8';
 import client from 'prom-client';
+import { agentMarkdownStats, agentSearchEvents } from '@/lib/agent/markdown-store';
 import { pageCacheStats } from '@/lib/page-cache/store';
 
 const scope = globalThis as typeof globalThis & {
@@ -53,6 +54,35 @@ export function metricsRegistry(): client.Registry {
       registers: [register],
       collect() {
         this.set(pageCacheStats().entries);
+      },
+    });
+    // Pages served to AI agents as Markdown, and their kept copies (lib/agent)
+    new client.Gauge({
+      name: 'frontend_agent_markdown_events',
+      help: 'Pages asked for as Markdown since the process started (hit, miss, not_modified, store, not_stored, busy, fallback, evict, expired)',
+      labelNames: ['event'],
+      registers: [register],
+      collect() {
+        for (const [event, count] of Object.entries(agentMarkdownStats().events))
+          this.set({ event }, count);
+      },
+    });
+    new client.Gauge({
+      name: 'frontend_agent_markdown_bytes',
+      help: 'Bytes of pages kept as Markdown',
+      registers: [register],
+      collect() {
+        this.set(agentMarkdownStats().bytes);
+      },
+    });
+    new client.Gauge({
+      name: 'frontend_agent_search_events',
+      help: 'Questions to /.well-known/search since the process started (answered, nothing_found, partial, docs, bad_request, rate_limited, unavailable)',
+      labelNames: ['event'],
+      registers: [register],
+      collect() {
+        for (const [event, count] of Object.entries(agentSearchEvents()))
+          this.set({ event }, count);
       },
     });
     scope.__hireAddaMetrics = register;

@@ -1,4 +1,4 @@
-import { placeById } from './model';
+import { placeById, searchedPlaceOf } from './model';
 import type { PlaceResolution } from './resolve';
 
 /**
@@ -17,6 +17,13 @@ export interface PlaceSearchSummary {
     text: string;
     picked: boolean;
     corrected?: boolean;
+    /**
+     * The wider place the search was, when not this one: a sub-district's, a
+     * village's, a pincode's or a post-office area's district, a Delhi
+     * neighbourhood's Delhi ("Jobs in Suratgarh Tehsil: all of Sri
+     * Ganganagar District")
+     */
+    searches?: { id: string; name: string; label: string; level: string };
   }>;
   /** Entries no place answers: searched as words of the address */
   unresolved: string[];
@@ -36,16 +43,20 @@ export interface PlaceSearchSummary {
 /** The summary's entries, before any count */
 export function placeSummaryOf(resolution: PlaceResolution): PlaceSearchSummary {
   return {
-    resolved: resolution.places.map(({ place, text, picked, corrected }) => ({
-      id: place.id,
-      name: place.name,
-      label: place.label,
-      level: place.level,
-      kind: place.kind,
-      text,
-      picked,
-      ...(corrected ? { corrected } : {}),
-    })),
+    resolved: resolution.places.map(({ place, text, picked, corrected }) => {
+      const searches = searchedPlaceOf(place);
+      return {
+        id: place.id,
+        name: place.name,
+        label: place.label,
+        level: place.level,
+        kind: place.kind,
+        text,
+        picked,
+        ...(corrected ? { corrected } : {}),
+        ...(searches ? { searches } : {}),
+      };
+    }),
     unresolved: resolution.unresolved,
     hybrid: resolution.hybrid,
   };

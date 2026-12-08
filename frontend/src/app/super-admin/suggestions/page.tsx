@@ -26,6 +26,7 @@ import { AddEntriesDialog } from '@/components/super-admin/suggestions/Dialogs';
 import {
   ListsPanel,
   OverviewCards,
+  PlaceSearchNote,
   RebuildNote,
 } from '@/components/super-admin/suggestions/Overview';
 import { errorOf } from '@/components/super-admin/suggestions/labels';
@@ -142,7 +143,11 @@ export default function SuggestionListsPage() {
             <Loader2 className="h-5 w-5 animate-spin" aria-hidden /> Counting…
           </div>
         ) : overview.data ? (
-          <OverviewCards data={overview.data} onReview={() => setTab('review')} />
+          <>
+            <OverviewCards data={overview.data} onReview={() => setTab('review')} />
+            {/* The place search's own numbers: its places aren't in these lists */}
+            {overview.data.placeSearch && <PlaceSearchNote counts={overview.data.placeSearch} />}
+          </>
         ) : (
           <div className="text-error rounded-xl border border-[var(--border)] bg-white p-6 text-sm">
             The lists couldn’t be loaded. Refresh the page to try again.

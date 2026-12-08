@@ -183,6 +183,13 @@ const STATIC_ENTRIES: SitemapEntry[] = [
     changeFrequency: 'monthly',
     priority: 0.5,
   },
+  // Search and Markdown for AI agents (8 Dec 2026)
+  {
+    path: '/developers/agents',
+    source: 'src/app/developers/agents/page.tsx',
+    changeFrequency: 'monthly',
+    priority: 0.5,
+  },
 
   // No sign-in or register pages: they tell search engines not to index them,
   // and a sitemap shouldn't list a page it asks to have skipped.
@@ -389,6 +396,9 @@ import { COMMUNITY_SETTINGS_TAG, COMMUNITY_TAG } from '@/lib/cache-tags';
 import { parseJobSearchSlug, presetFromSlug } from '@/lib/job-slug-resolver';
 import { landingWorthIndexing } from '@/lib/landing-index';
 import { nameToAddress } from '@/lib/company-landing-names';
+// A curated listing's page, as this sitemap lists it: shared with the search
+// for AI agents (lib/agent/search), so it offers the same addresses
+import { curatedSlugToPath } from '@/lib/site-pages';
 // A vendor place page's address (shared with /site-map and the vendor pages' links)
 import { vendorPlaceSlug } from '@/lib/site-lists';
 import { fetchOnceMore } from '@/lib/fetch-once-more';
@@ -812,41 +822,6 @@ async function fetchCompanyLandingItems(): Promise<ShardItem[]> {
       return page(base && under(`${base}/in`, place), count, 0.5);
     }),
   ];
-}
-
-function curatedSlugToPath(slug: string, type: string): string | null {
-  switch (type) {
-    case 'JOB_LOCATION':
-      return `/jobs/in/${slug.replace(/^jobs-in-/, '')}`;
-    case 'JOB_CATEGORY':
-      return `/jobs/category/${slug.replace(/-jobs$/, '')}`;
-    case 'JOB_DEPARTMENT':
-      // Strip both the `dept-` prefix (added to avoid collision with
-      // JOB_CATEGORY slugs in the seed) AND the `-jobs` suffix.
-      return `/jobs/department/${slug.replace(/^dept-/, '').replace(/-jobs$/, '')}`;
-    case 'JOB_QUALIFICATION':
-      return `/jobs/qualification/${slug.replace(/-jobs$/, '')}`;
-    case 'JOB_DEMAND':
-      return `/jobs/${slug}`;
-    case 'JOB_COLLECTION':
-      return `/jobs/collection/${slug}`;
-    case 'COMPANY_CATEGORY':
-      return `/companies/category/${slug.replace(/^companies-/, '')}`;
-    case 'COMPANY_COLLECTION':
-      return `/companies/collection/${slug}`;
-    // Companies-by-city: maps COMPANY_LOCATION curated entries to the
-    // /companies/in/{city} surface. The route exists at
-    // app/companies/in/[city]/page.tsx with full JSON-LD.
-    case 'COMPANY_LOCATION':
-      return `/companies/in/${slug.replace(/^companies-in-/, '').replace(/^companies-/, '')}`;
-    // Companies-by-industry: maps COMPANY_INDUSTRY curated entries to
-    // /companies/industry/{ind}. The route exists at
-    // app/companies/industry/[ind]/page.tsx.
-    case 'COMPANY_INDUSTRY':
-      return `/companies/industry/${slug.replace(/^companies-industry-/, '').replace(/^companies-/, '')}`;
-    default:
-      return null;
-  }
 }
 
 /**

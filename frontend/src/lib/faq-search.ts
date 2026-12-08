@@ -56,6 +56,17 @@ export function searchFaqs(
   text: string,
   opts: { audience?: FaqAudience | 'any'; limit?: number } = {},
 ): FaqEntry[] {
+  return searchFaqsScored(text, opts).map((t) => t.entry);
+}
+
+/**
+ * The same, each with how well it matched (0 to 1: its matches over the
+ * words searched), for the agent search (lib/agent/search, 8 Dec 2026).
+ */
+export function searchFaqsScored(
+  text: string,
+  opts: { audience?: FaqAudience | 'any'; limit?: number } = {},
+): Array<{ entry: FaqEntry; score: number }> {
   const terms = searchTerms(text);
   if (terms.length === 0) return [];
   const fuse = fuseFor(opts.audience ?? 'any');
@@ -75,5 +86,5 @@ export function searchFaqs(
     .filter((t) => t.hits >= minHits)
     .sort((a, b) => b.score - a.score)
     .slice(0, opts.limit ?? 3)
-    .map((t) => t.entry);
+    .map((t) => ({ entry: t.entry, score: Math.min(1, t.score / terms.length) }));
 }

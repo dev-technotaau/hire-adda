@@ -168,7 +168,7 @@ const GROUPS: DocGroup[] = [
     label: 'Developer docs',
     title: 'Developer documentation',
     description:
-      'Connect your applicant tracking system, HR software or automations to Hire Adda. Webhooks and the API come with paid employer plans.',
+      'Connect your applicant tracking system, HR software, automations or AI agents to Hire Adda. Webhooks and the API come with paid employer plans; search for AI agents is free.',
     icon: Braces,
     docs: [
       {
@@ -194,6 +194,14 @@ const GROUPS: DocGroup[] = [
         audience: 'Developers',
         description:
           'Read your jobs and applications, with candidate details and CVs, using an API key: endpoints, paging, limits and errors.',
+      },
+      {
+        title: 'Search and Markdown for AI agents',
+        href: '/developers/agents',
+        icon: Bot,
+        audience: 'AI agents',
+        description:
+          'The /.well-known/search API for AI agents, every page as Markdown, and the agent meta tags that point to them.',
       },
     ],
   },
@@ -238,6 +246,21 @@ const FILES: { name: string; href: string; description: string }[] = [
     description: 'Every public page, for search engines',
   },
   { name: 'llms.txt', href: '/llms.txt', description: 'A guide to Hire Adda for AI assistants' },
+  {
+    name: '.well-known/search',
+    href: '/.well-known/search',
+    description: 'Search for AI agents: a question in, Markdown with links and scores out',
+  },
+  {
+    name: '.well-known/api-catalog',
+    href: '/.well-known/api-catalog',
+    description: 'Every public API we offer, with its documentation, for machines (RFC 9727)',
+  },
+  {
+    name: 'developers/agents/openapi.json',
+    href: '/developers/agents/openapi.json',
+    description: 'The search for AI agents, described in OpenAPI 3.1',
+  },
   {
     name: 'ai.txt',
     href: '/ai.txt',

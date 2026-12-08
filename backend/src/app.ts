@@ -36,6 +36,7 @@ const apiV1Router = Router();
 app.set('trust proxy', 'loopback, linklocal, uniquelocal');
 
 import { env } from './config/env';
+import { apiCatalogRedirect } from './controllers/well-known.controller';
 
 import { accountSecretsGuard } from './middleware/account-secrets';
 import { xssSanitize } from './middleware/xss-sanitize';
@@ -868,6 +869,10 @@ apiV1Router.use((_req, res, next) => {
 });
 
 app.use('/api/v1', apiV1Router);
+
+// Our API catalog (RFC 9727, 8 Dec 2026) lives on the website: this host's
+// address for it sends a client there (GET and HEAD)
+app.get('/.well-known/api-catalog', apiCatalogRedirect);
 
 // Root route — content-negotiated: browsers get a styled landing page,
 // JSON clients (curl default, API consumers) keep the existing response.

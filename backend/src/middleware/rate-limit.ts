@@ -287,6 +287,28 @@ export const searchLimiter = rateLimit({
 });
 
 /**
+ * The agent search (GET /public/agent-search, 8 Dec 2026): what the website's
+ * /.well-known/search answers from. Each question searches jobs, companies,
+ * the community feed and the landing pages at once, so it has a budget of its
+ * own beside the public one. The website passes on the agent's address and
+ * never marks these as its own renders, so every agent counts for itself; and
+ * a server render is not let off here either.
+ */
+export const agentSearchLimiter = rateLimit({
+  windowMs: 60 * 1000, // 1 minute
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: accountOrIp,
+  store: createRedisStore('agent-search'),
+  message: {
+    status: 'fail',
+    code: 'AGENT_SEARCH_RATE_LIMITED',
+    message: 'Too many searches from this address: at most 30 a minute.',
+  },
+});
+
+/**
  * Review-submission limiter — caps the same IP at 1 review submission
  * per company per 24h. The unique-index dedup is the hard guarantee;
  * this limiter just degrades the abuse signal earlier so the DB

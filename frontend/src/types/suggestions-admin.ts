@@ -103,6 +103,27 @@ export interface SuggestionsOverview {
   };
   liveRule: { people: number };
   rebuild: RebuildStatus;
+  /**
+   * The place search's own numbers (8 Dec 2026): its places come from
+   * government data, not these lists. Null or missing when its index can't
+   * be read (or the API is older).
+   */
+  placeSearch?: PlaceSearchCounts | null;
+}
+
+/** How many places the location boxes offer, by kind */
+export interface PlaceSearchCounts {
+  total: number;
+  villages: number;
+  /** Head, sub and branch post offices' areas */
+  postOffices: number;
+  pincodes: number;
+  /** Tehsils, talukas, mandals, blocks and circles */
+  subDistricts: number;
+  /** India's towns and cities */
+  towns: number;
+  /** Neighbourhoods, districts, states, regions, and the world's places */
+  others: number;
 }
 
 export interface SuggestionEntryDetail {

@@ -1,6 +1,11 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { accountLinkTarget, isAccountLink } from '@/lib/account-links';
+import { answerAsMarkdown, wantsMarkdownPage } from '@/lib/agent/markdown-page';
+import { agentSearchResponse } from '@/lib/agent/search/handler';
+import { AGENT_SEARCH_PATH } from '@/lib/agent/site';
+import { API_CATALOG_PATH } from '@/lib/api-catalog';
+import { apiCatalogResponse } from '@/lib/api-catalog-response';
 import { loginPathFor } from '@/lib/login-path';
 import { answerFromPageCache, isPageCacheFill, PLACEHOLDER_NONCE } from '@/lib/page-cache';
 
@@ -356,6 +361,19 @@ async function page(request: NextRequest, framable: boolean): Promise<NextRespon
   return cached ?? nextWithCsp(framable);
 }
 
+/**
+ * A page's answer depends on Accept: an agent that asks for text/markdown
+ * gets it as Markdown (lib/agent/markdown-page.ts), so every page says so.
+ * Next adds its own Vary values to the response after this one.
+ */
+function varyAccept(response: NextResponse): NextResponse {
+  const vary = response.headers.get('vary');
+  if (!vary) response.headers.set('Vary', 'Accept');
+  else if (!/(?:^|,)\s*accept\s*(?:,|$)/i.test(vary))
+    response.headers.set('Vary', `${vary}, Accept`);
+  return response;
+}
+
 const publicPaths = [
   '/',
   '/about',
@@ -371,6 +389,11 @@ const publicPaths = [
   '/security',
   // Legal & Docs: every policy and docs page in one place
   '/legal',
+  // For developers, and search and Markdown for AI agents (8 Dec 2026)
+  '/developers',
+  '/developers/webhooks',
+  '/developers/api',
+  '/developers/agents',
   // The community feed, with no sign-in (posts' own pages are public like any other)
   '/community',
   '/community-guidelines',
@@ -444,6 +467,16 @@ export async function proxy(request: NextRequest) {
     return new NextResponse(null, { status: 404 });
   }
 
+  // Search for AI agents (lib/agent/search/handler.ts): every method is
+  // answered here, the HTTP QUERY method too, which route handlers don't take
+  if (request.nextUrl.pathname === AGENT_SEARCH_PATH) {
+    return agentSearchResponse(request);
+  }
+  // Our API catalog (RFC 9727, lib/api-catalog.ts): the APIs we offer, for machines
+  if (request.nextUrl.pathname === API_CATALOG_PATH) {
+    return apiCatalogResponse(request);
+  }
+
   // The page cache asking this process for a page to store: render it with
   // the placeholder nonce, which every visitor's copy replaces with their own.
   if (isPageCacheFill(request)) {
@@ -466,6 +499,23 @@ export async function proxy(request: NextRequest) {
     return nextWithCsp(framable);
   }
 
+  // An AI agent asking for this page as Markdown (lib/agent/markdown-page.ts):
+  // the page as a signed-out visitor sees it, whoever asks, so before any
+  // sign-in redirect. When it can't be read as Markdown, the HTML page.
+  if (wantsMarkdownPage(request)) {
+    const markdown = await answerAsMarkdown(request);
+    if (markdown) return markdown;
+  }
+
+  return varyAccept(await routePage(request, pathname, framable));
+}
+
+/** A page request's answer: its redirects and sign-in checks, then the page itself. */
+async function routePage(
+  request: NextRequest,
+  pathname: string,
+  framable: boolean,
+): Promise<NextResponse> {
   const token = request.cookies.get('ha_access_token')?.value;
 
   // Homepage: authenticated users go to their dashboard, guests see
@@ -569,5 +619,9 @@ export const config = {
     // excluded here — Sentry's docs warn that if the middleware matches the
     // tunnel route, client-side error reporting fails (the /monitoring 500s).
     '/((?!_next/static|_next/image|favicon.ico|monitoring|\\.well-known|.*\\.(?:svg|png|jpg|jpeg|gif|webp|txt|xml|woff2)$).*)',
+    // Search for AI agents and the API catalog: the /.well-known addresses answered
+    // here (lib/agent, lib/api-catalog.ts)
+    '/.well-known/search',
+    '/.well-known/api-catalog',
   ],
 };

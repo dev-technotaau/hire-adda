@@ -6,6 +6,7 @@ import {
   GitMerge,
   ListChecks,
   Loader2,
+  MapPin,
   XCircle,
   CalendarPlus,
 } from 'lucide-react';
@@ -17,6 +18,7 @@ import {
   type DataTableColumn,
 } from '@/components/ui/data-table';
 import type {
+  PlaceSearchCounts,
   RebuildStatus,
   SuggestionListStats,
   SuggestionsOverview,
@@ -109,6 +111,41 @@ export function OverviewCards({
         value={t.contextualLists}
         note={`${fmtNum(t.contextualItems)} entries shown first by the forms`}
       />
+    </div>
+  );
+}
+
+/**
+ * The place search's own numbers (8 Dec 2026), read only: its villages,
+ * tehsils, towns, pincodes and post offices come from government data, not
+ * these lists, so the totals above don't count them. The Places list holds
+ * the places people use; rejecting one there hides it from the search too.
+ */
+export function PlaceSearchNote({ counts }: { counts: PlaceSearchCounts }) {
+  const kinds = [
+    plural(counts.villages, 'village', 'villages'),
+    plural(counts.postOffices, 'post office', 'post offices'),
+    plural(counts.pincodes, 'pincode', 'pincodes'),
+    plural(counts.subDistricts, 'tehsil', 'tehsils'),
+    plural(counts.towns, 'town or city', 'towns and cities'),
+    plural(counts.others, 'other', 'others'),
+  ];
+  return (
+    <div className="flex items-start gap-3 rounded-xl border border-[var(--border)] bg-white px-4 py-3">
+      <span className="bg-primary/10 text-primary shrink-0 rounded-lg p-2">
+        <MapPin className="h-5 w-5" aria-hidden />
+      </span>
+      <div className="min-w-0 text-sm">
+        <p className="text-[var(--text)]">
+          <span className="font-semibold tabular-nums">{fmtNum(counts.total)}</span> places in the
+          place search the location boxes use: {kinds.join(', ')}.
+        </p>
+        <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+          They come from government data, not from these lists, so the numbers above don’t count
+          them. The Places list holds the places people use. To stop a place being suggested, add it
+          here and reject it.
+        </p>
+      </div>
     </div>
   );
 }

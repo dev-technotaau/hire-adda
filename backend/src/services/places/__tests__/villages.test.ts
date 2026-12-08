@@ -72,7 +72,9 @@ describe('sub-districts and towns', () => {
   it('every sub-district in its district, named as its state names them', () => {
     const subs = [...placeModel().byId.values()].filter((p) => p.level === 'subdistrict');
     expect(subs.length).toBeGreaterThan(7000);
-    expect(subs.length).toBe(subDistrictRows().length);
+    // Each row is a place, or another code of one (LGD lists Dwarka twice)
+    const twins = [...placeModel().aliasIds.keys()].filter((id) => id.startsWith('sub.'));
+    expect(subs.length + twins.length).toBe(subDistrictRows().length);
     for (const sub of subs) {
       expect(sub.filterId).toBe(sub.parents[0]);
       expect(sub.parents).toContain('in');

@@ -5,7 +5,7 @@
 # URL we want indexable by AI engines. This file is the "deep crawl"
 # manifest.
 #
-# Updated: 2026-10-28
+# Updated: 2026-12-08
 # Operator: Opportunity Makers Group (parent of TechnoTaau Technologies)
 # Policy:   See /llms.txt for the full ingest policy. TL;DR — citation,
 #           answer-composition AND training-corpus ingestion are allowed
@@ -95,6 +95,10 @@
 # Discovery + machine-readable resources
 # ────────────────────────────────────────────────────────────────────
 
+- [Search for AI agents](https://hireadda.in/.well-known/search) — `?q=` a question, Markdown answers with links and relevance scores; search instead of crawling
+- [Search and Markdown for AI agents (docs)](https://hireadda.in/developers/agents) — and every page as Markdown with `Accept: text/markdown`
+- [Search for AI agents (OpenAPI 3.1)](https://hireadda.in/developers/agents/openapi.json) — the search described for tools
+- [API catalog (RFC 9727)](https://hireadda.in/.well-known/api-catalog) — every public API we offer, with its documentation
 - [Sitemap index (XML)](https://hireadda.in/sitemap.xml)
 - [Job feed (RSS 2.0)](https://hireadda.in/feed.xml)
 - [Job feed (Atom 1.0)](https://hireadda.in/feed.atom)

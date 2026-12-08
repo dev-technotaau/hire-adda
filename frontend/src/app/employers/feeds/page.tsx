@@ -7,6 +7,7 @@ import JsonLd from '@/components/seo/JsonLd';
 import { generateMetadata as buildMetadata } from '@/components/common/SEO';
 import { graph, webPageSchema } from '@/lib/json-ld';
 import { ROUTES } from '@/constants/routes';
+import { PARTNER_API } from '@/lib/api-catalog';
 
 /**
  * /employers/feeds — how an employer, staffing firm or partner sends us its
@@ -32,7 +33,8 @@ const jsonLd = graph(
   }),
 );
 
-const API_BASE = 'https://api.hireadda.in/api/v1/partner';
+// The API's address, as the API catalog (/.well-known/api-catalog) lists it
+const API_BASE = PARTNER_API;
 
 const FEED_RULES = [
   'Complete, every time: the feed lists every open job. A job that leaves the feed is closed on Hire Adda.',

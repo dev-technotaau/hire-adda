@@ -33,6 +33,7 @@ import Providers from '@/contexts/providers';
 import { SiteLinksProvider } from '@/components/layout/SiteLinksContext';
 import { fetchSiteLinks } from '@/lib/site-links';
 import { communityOn } from '@/lib/community/switch';
+import AgentMetaTags from '@/components/seo/AgentMetaTags';
 import { organizationSchema, softwareApplicationSchema, websiteSchema } from '@/lib/json-ld';
 import { OG_IMAGE_VARIANTS, TWITTER_IMAGE_URL } from '@/constants/og-images';
 import { SEO_CONFIG, realOrUndef } from '@/constants/seo';
@@ -304,6 +305,12 @@ export default async function RootLayout({
         />
 
         <GTMHead nonce={nonce} />
+
+        {/* ── AI agents (lib/agent/site.ts, 8 Dec 2026): ask the search API
+            instead of crawling, and ask for any page as Markdown. The tag
+            names are Cloudflare's "Search for Agents" ones; the crash page
+            (global-error.tsx) renders the same component. ── */}
+        <AgentMetaTags />
 
         {/* ── Favicons ── */}
         <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />

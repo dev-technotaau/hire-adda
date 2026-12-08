@@ -41,7 +41,7 @@
  * entries people pick for their profiles.
  */
 import { createHash } from 'crypto';
-import { createReadStream, existsSync, writeFileSync } from 'fs';
+import { createReadStream, existsSync, readFileSync, writeFileSync } from 'fs';
 import path from 'path';
 import { createInterface } from 'readline';
 import { INDIAN_CITIES } from '../data/indian-cities';
@@ -324,6 +324,24 @@ const SUBDISTRICT_FIX: Record<number, [string, string]> = {
   15: ['Ladakh', 'Zanskar'],
 };
 
+/**
+ * Pincodes India Post itself files in the wrong state or district, by
+ * pincode → [state, district]. The build lists the likely ones ("Pincodes
+ * filed far from their state's others") for review.
+ */
+const PINCODE_FIX: Record<number, [string, string]> = {
+  // "NDC BIKANER" filed under Raipur, Chhattisgarh: 334002 is Bikaner's
+  334002: ['Rajasthan', 'Bikaner'],
+  // Agartala's head office filed under Nirmal, Telangana
+  799001: ['Tripura', 'West Tripura'],
+  // Indervelli (Adilabad) filed under Prakasam, Andhra Pradesh
+  504346: ['Telangana', 'Adilabad'],
+  // Kansa (Visnagar, Mehsana) filed under Nagaur, Rajasthan
+  384316: ['Gujarat', 'Mehsana'],
+  // Melanikuzhi (Ariyalur) filed under Kozhikode, Kerala
+  612906: ['Tamil Nadu', 'Ariyalur'],
+};
+
 /** A field as text, spaces tidied ("" for null) */
 const text = (v: unknown): string =>
   (v === null || v === undefined ? '' : String(v)).replace(/\s+/g, ' ').trim();
@@ -391,9 +409,14 @@ function fixTable(
 
 const postFixes = fixTable(POST_DISTRICT_FIX, 'POST_DISTRICT_FIX');
 const lgdFixes = fixTable(LGD_DISTRICT_FIX, 'LGD_DISTRICT_FIX');
-for (const [code, [state, district]] of Object.entries(SUBDISTRICT_FIX)) {
-  if (!knownDistrict(state, district)) {
-    throw new Error(`SUBDISTRICT_FIX ${code}: unknown ${state} / ${district}`);
+for (const [label, table] of [
+  ['SUBDISTRICT_FIX', SUBDISTRICT_FIX],
+  ['PINCODE_FIX', PINCODE_FIX],
+] as const) {
+  for (const [code, [state, district]] of Object.entries(table)) {
+    if (!knownDistrict(state, district)) {
+      throw new Error(`${label} ${code}: unknown ${state} / ${district}`);
+    }
   }
 }
 
@@ -442,6 +465,36 @@ function namesOf(raw: string): { name: string; alias: string } {
   return { name, alias: second && compactKey(second) !== compactKey(name) ? second : '' };
 }
 
+/**
+ * The word in a name's brackets ("Nagpur (Urban)": "Urban", "Sambalpur (M)":
+ * "M"), or "": what tells two sub-districts of one name in one district apart
+ */
+function bracketWord(raw: string): string {
+  const inside = /\(([^)]*)\)/.exec(raw)?.[1]?.replace(/\s+/g, ' ').trim() ?? '';
+  return /[a-z]/i.test(inside) ? inside : '';
+}
+
+/** Bracket words written out, as names say them ("Srinagar North") */
+const SIDE_WORDS: Record<string, string> = {
+  n: 'North',
+  s: 'South',
+  e: 'East',
+  w: 'West',
+  north: 'North',
+  south: 'South',
+  east: 'East',
+  west: 'West',
+  central: 'Central',
+  rural: 'Rural',
+  urban: 'Urban',
+};
+
+/** A name with the word that tells it from its namesake: "Nagpur Urban", "Sambalpur (M)" */
+function withBracketWord(name: string, word: string): string {
+  const side = SIDE_WORDS[word.toLowerCase().replace(/[^a-z]/g, '')];
+  return side ? `${name} ${side}` : `${name} (${word})`;
+}
+
 /** A name in a script other than Latin ("पुणे"), or "" (LGD often repeats the English name) */
 function localName(raw: unknown, english: string): string {
   // Brackets go, as in English names ("रामपुर (220)")
@@ -481,6 +534,12 @@ const printTally = (title: string, map: Map<string, number>, max = 60) => {
   for (const [key, n] of [...map].sort((a, b) => b[1] - a[1]).slice(0, max)) {
     console.info(`  ${n}\t${key}`);
   }
+};
+
+const printList = (title: string, list: readonly string[], max = 60) => {
+  if (list.length === 0) return;
+  console.info(`\n${title} (${list.length}):`);
+  for (const line of list.slice(0, max)) console.info(`  ${line}`);
 };
 
 /**
@@ -581,6 +640,8 @@ async function main(): Promise<void> {
 
   // ── Sub-districts, and LGD's district codes ──
   const subs = new Map<number, SubDistrict>();
+  // Each sub-district's bracket word ("Urban"), for namesakes in one district
+  const subWords = new Map<number, string>();
   const lgdDistricts = new Map<number, [string, string] | null>();
   const districtLocal = new Map<string, string>(); // "State|District" → local name
   const stateLocal = new Map<string, string>();
@@ -604,8 +665,10 @@ async function main(): Promise<void> {
     const sLocal = localName(r.state_name_local, home[0]);
     if (sLocal && !stateLocal.has(home[0])) stateLocal.set(home[0], sLocal);
     // "Balsamand St": a sub-tehsil; the name is the place
-    const { name, alias } = namesOf(text(r.subdistrict_name_english).replace(/\s+st\.?$/i, ''));
+    const rawName = text(r.subdistrict_name_english).replace(/\s+st\.?$/i, '');
+    const { name, alias } = namesOf(rawName);
     if (!name) continue;
+    if (bracketWord(rawName)) subWords.set(subCode, bracketWord(rawName));
     subs.set(subCode, {
       code: subCode,
       state: home[0],
@@ -653,8 +716,10 @@ async function main(): Promise<void> {
     if (!subs.has(subCode) && subCode > 0) {
       const place = districtOf(stateOf(r.stateNameEnglish), text(r.districtNameEnglish), lgdFixes);
       const home = SUBDISTRICT_FIX[subCode] ?? place;
-      const sub = namesOf(text(r.subdistrictNameEnglish).replace(/\s+st\.?$/i, ''));
+      const rawName = text(r.subdistrictNameEnglish).replace(/\s+st\.?$/i, '');
+      const sub = namesOf(rawName);
       if (home && sub.name) {
+        if (bracketWord(rawName)) subWords.set(subCode, bracketWord(rawName));
         subs.set(subCode, {
           code: subCode,
           state: home[0],
@@ -694,6 +759,32 @@ async function main(): Promise<void> {
     };
     sameName.set(key, village);
     villages.push(village);
+  }
+
+  // Sub-districts of one name in one district ("Nagpur (Urban)" and "Nagpur
+  // (Rural)" were two "Nagpur Taluka"s): the bracket word that tells them
+  // apart stays in the name (8 Dec 2026)
+  const namesakes = new Map<string, SubDistrict[]>();
+  for (const s of subs.values()) {
+    const key = `${s.state}|${s.district}|${compactKey(s.name)}`;
+    namesakes.set(key, [...(namesakes.get(key) ?? []), s]);
+  }
+  let subsToldApart = 0;
+  const subsStillAlike: string[] = [];
+  for (const group of namesakes.values()) {
+    if (group.length < 2) continue;
+    for (const s of group) {
+      const word = subWords.get(s.code);
+      if (!word) continue;
+      // The name they share stays its other name: "Nagpur Taluka" still names both
+      if (!s.alias) s.alias = s.name;
+      s.name = withBracketWord(s.name, word);
+      subsToldApart++;
+    }
+    const names = new Set(group.map((s) => compactKey(s.name)));
+    if (names.size < group.length) {
+      subsStillAlike.push(group.map((s) => `${s.code} ${s.name}`).join(' = '));
+    }
   }
 
   // ── Towns: the urban local bodies, in the district most of what they cover is in ──
@@ -829,9 +920,36 @@ async function main(): Promise<void> {
     return best;
   };
 
-  // Each pincode's district: its head or sub office's town's, else most offices'
+  // The first three digits of the pincodes India Post files under each
+  // district: the area of the country its post offices are in
+  const filedAreas = new Map<string, Set<string>>();
+  for (const [pin, list] of offices) {
+    for (const o of list) {
+      if (!o.district) continue;
+      const areas = filedAreas.get(o.district) ?? new Set<string>();
+      areas.add(String(pin).slice(0, 3));
+      filedAreas.set(o.district, areas);
+    }
+  }
+  /**
+   * Whether a town's district can be a pincode's: India Post files pincodes
+   * of its area there, or files none there at all (a district made since,
+   * whose offices it still files under the one it came from). A sub office
+   * named like a town far away isn't that town: "Suraj Pur SO" (276306, Mau)
+   * isn't Surajpur, Gautam Buddh Nagar (8 Dec 2026).
+   */
+  const townFits = (district: string, pin: number) => {
+    const areas = filedAreas.get(district);
+    return !areas || areas.has(String(pin).slice(0, 3));
+  };
+
+  // Each pincode's district: its head or sub office's town's where that
+  // fits (India Post's own name can be one from before a district split),
+  // else the one India Post files most of its offices under, else the town's
   const pinDistrict = new Map<number, string | null>();
   const pinState = new Map<number, string | null>();
+  const townRefused: string[] = [];
+  let pinsFixed = 0;
   for (const [pin, list] of offices) {
     const byTown = new Map<string, number>();
     const byFiled = new Map<string, number>();
@@ -844,9 +962,35 @@ async function main(): Promise<void> {
         if (district) tally(byTown, `${o.state}|${district}`);
       }
     }
-    const district = top(byTown) ?? top(byFiled);
+    const fitting = new Map([...byTown].filter(([district]) => townFits(district, pin)));
+    const fixed = PINCODE_FIX[pin];
+    if (fixed) pinsFixed++;
+    const district = fixed ? fixed.join('|') : (top(fitting) ?? top(byFiled) ?? top(byTown));
+    const town = top(byTown);
+    if (!fixed && town && town !== district) townRefused.push(`${pin}: ${town} → ${district}`);
     pinDistrict.set(pin, district);
     pinState.set(pin, district ? district.split('|')[0] : top(byState));
+  }
+
+  // Pincodes filed in a state none of whose other pincodes begin with the
+  // same two digits: likely India Post's own slip ("NDC BIKANER", 334002,
+  // filed under Raipur, Chhattisgarh), for PINCODE_FIX. Enclaves (Mahe,
+  // Yanam) are real and stay as filed
+  const firstTwo = new Map<string, Map<string, number>>(); // state → first two digits → pincodes
+  for (const [pin, state] of pinState) {
+    if (!state) continue;
+    const counts = firstTwo.get(state) ?? new Map<string, number>();
+    tally(counts, String(pin).slice(0, 2));
+    firstTwo.set(state, counts);
+  }
+  const strayPins: string[] = [];
+  for (const [pin, state] of pinState) {
+    if (!state || PINCODE_FIX[pin]) continue;
+    if ((firstTwo.get(state)?.get(String(pin).slice(0, 2)) ?? 0) <= 2) {
+      strayPins.push(
+        `${pin}: ${pinDistrict.get(pin) ?? state} (${(offices.get(pin) ?? []).map((o) => o.name).join(', ')})`
+      );
+    }
   }
 
   // Branch offices that are a village of the same name (its pincode's, or its district's) aren't areas too
@@ -942,13 +1086,28 @@ async function main(): Promise<void> {
   }
 
   // ── Write ──
-  const today = new Date().toISOString().slice(0, 10);
+  // The day the sources were fetched (their meta.json), not the day of the build
+  const fetchedOn = (...names: string[]): string => {
+    let newest = '';
+    for (const name of names) {
+      try {
+        const meta = JSON.parse(readFileSync(path.join(folder, name, 'meta.json'), 'utf8')) as {
+          fetched?: string;
+        };
+        const day = String(meta.fetched ?? '').slice(0, 10);
+        if (/^\d{4}-\d\d-\d\d$/.test(day) && day > newest) newest = day;
+      } catch {
+        // No meta.json: the day of the build
+      }
+    }
+    return newest || new Date().toISOString().slice(0, 10);
+  };
   const pinContent = { states, districts: districtList, pincodes: pinRows, towns: derivedTowns };
   writeRows(
     OUT_PINCODES,
     {
       version: versionOf(pinContent),
-      source: `India Post, All India Pincode Directory (data.gov.in, GODL-India), read ${today}; mapped onto data/india-districts-all.ts by scripts/build-place-data.ts`,
+      source: `India Post, All India Pincode Directory (data.gov.in, GODL-India), read ${fetchedOn('pincodes')}; mapped onto data/india-districts-all.ts by scripts/build-place-data.ts`,
       states,
       districts: districtList,
     },
@@ -968,7 +1127,7 @@ async function main(): Promise<void> {
     OUT_ADMIN,
     {
       version: versionOf(adminContent),
-      source: `Local Government Directory, Ministry of Panchayati Raj (data.gov.in, GODL-India), read ${today}; sub-districts and urban local bodies, mapped onto data/india-districts-all.ts by scripts/build-place-data.ts`,
+      source: `Local Government Directory, Ministry of Panchayati Raj (data.gov.in, GODL-India), read ${fetchedOn('subdistricts', 'localbodies')}; sub-districts and urban local bodies, mapped onto data/india-districts-all.ts by scripts/build-place-data.ts`,
     },
     {
       // "LGD code|State|District|Name|Local name|Other name"
@@ -992,7 +1151,7 @@ async function main(): Promise<void> {
     OUT_VILLAGES,
     {
       version: versionOf(villageRows),
-      source: `Local Government Directory, Ministry of Panchayati Raj (data.gov.in, GODL-India), villages and villages with PIN codes, read ${today}; built by scripts/build-place-data.ts`,
+      source: `Local Government Directory, Ministry of Panchayati Raj (data.gov.in, GODL-India), villages and villages with PIN codes, read ${fetchedOn('villages', 'village-pins')}; built by scripts/build-place-data.ts`,
     },
     // "LGD code|Name|Sub-district LGD code|Pincode|Local name|Other name", by name
     { villages: villageRows }
@@ -1005,6 +1164,13 @@ async function main(): Promise<void> {
       `Pincodes: ${pinRows.length} (${withDistrict} with a district); branch offices: ${branchVillages} are villages, ${branchAreas} kept as areas; ` +
       `gazetteer towns placed: ${derivedTowns.length}.`
   );
+  console.info(
+    `Pincode districts: ${townRefused.length} kept as India Post files them over a sub office's namesake town elsewhere, ${pinsFixed} from PINCODE_FIX.\n` +
+      `Sub-districts: ${subsToldApart} named apart by their bracket word; ${subsStillAlike.length} groups still alike (the place model keeps one of each).`
+  );
+  printList("Pincodes left in India Post's district, not a namesake town's", townRefused, 40);
+  printList("Pincodes filed far from their state's others (check them; PINCODE_FIX)", strayPins);
+  printList('Sub-districts of one district still alike', subsStillAlike, 40);
   printTally('LGD districts not placed (sub-districts)', unplacedDistricts);
   printTally('India Post districts not placed (offices)', unplacedOffices);
   printTally('Local body types (all)', bodyTypes, 80);

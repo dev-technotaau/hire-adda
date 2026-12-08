@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { KeyRound, Rss, Webhook } from 'lucide-react';
+import { Bot, KeyRound, Rss, Webhook } from 'lucide-react';
 import PublicLayout from '@/components/layout/PublicLayout';
 import Breadcrumbs from '@/components/common/Breadcrumbs';
 import JsonLd from '@/components/seo/JsonLd';
@@ -9,13 +9,14 @@ import { graph, webPageSchema } from '@/lib/json-ld';
 
 /**
  * /developers — the ways a company's systems work with Hire Adda (11 Nov
- * 2026): webhooks, the integrations API, and sending jobs in.
+ * 2026): webhooks, the integrations API, and sending jobs in; and since 8 Dec
+ * 2026, search and Markdown for AI agents.
  */
 
 export const metadata: Metadata = buildMetadata({
   title: 'Hire Adda for developers',
   description:
-    'Connect your systems to Hire Adda: webhooks for live events, a read-only API for your jobs and applications, and feeds or a push API to send your jobs in.',
+    'Connect your systems to Hire Adda: webhooks for live events, a read-only API for your jobs and applications, feeds or a push API to send your jobs in, and search and Markdown for AI agents.',
   url: '/developers',
 });
 
@@ -24,7 +25,7 @@ const jsonLd = graph(
     url: '/developers',
     name: 'Hire Adda for developers',
     description:
-      'Webhooks, the integrations API and job feeds: how employers connect their systems to Hire Adda.',
+      'Webhooks, the integrations API, job feeds, and search for AI agents: how systems connect to Hire Adda.',
     speakableCssSelectors: ['h1'],
   }),
 );
@@ -48,6 +49,12 @@ const CARDS = [
     title: 'Send jobs in',
     text: 'Connect your applicant tracking system, give us a job feed, or push jobs through the partner API.',
   },
+  {
+    href: '/developers/agents',
+    icon: Bot,
+    title: 'AI agents',
+    text: 'Search jobs, companies and help from an AI agent, and read any page as Markdown. Free, no key.',
+  },
 ];
 
 export default function DevelopersPage() {
@@ -66,7 +73,7 @@ export default function DevelopersPage() {
         </div>
       </section>
       <section className="bg-white py-10 sm:py-14">
-        <div className="mx-auto grid max-w-4xl gap-4 px-4 sm:grid-cols-3 sm:px-6 lg:px-8">
+        <div className="mx-auto grid max-w-4xl gap-4 px-4 sm:grid-cols-2 sm:px-6 lg:px-8">
           {CARDS.map(({ href, icon: Icon, title, text }) => (
             <Link
               key={href}

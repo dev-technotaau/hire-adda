@@ -1,10 +1,10 @@
 # Post-quantum cryptography: what we use and how we would switch
 
-Findings and proposal, 6 Dec 2026. **Deferred by the owner on 6 Dec 2026.** Since then three items are done by other work (7 Dec 2026, [docs/ingress-replacement](../ingress-replacement/PLAN.md)): **item 1** (post-quantum key exchange is pinned on Envoy Gateway, X25519MLKEM768 first), **item 2** (every web certificate is ECDSA P-256, Argo CD's included) and **item 5** (ingress-nginx is replaced and removed). The rest is not built. All checks were read-only, run against the live site and server on 6 Dec 2026. Versions drift, so re-run the checks in section 8 before starting any item.
+Findings and proposal, 6 Dec 2026; **re-checked live on 8 Dec 2026**. **Deferred by the owner on 6 Dec 2026.** Three items are done by other work ([docs/ingress-replacement](../ingress-replacement/PLAN.md), 7 Dec 2026): **item 1** (post-quantum key exchange pinned on our server), **item 2** (every web certificate is ECDSA P-256) and **item 5** (ingress-nginx replaced and removed). Items 3, 4 and 6 to 9 and the side finding (section 6) are open; items 10 to 12 wait for outside standards. All checks were read-only. Versions drift, so re-run the checks in section 8 before starting any item.
 
 ## 1. Summary
 
-**Short answer.** We still use RSA-2048, but only in a few places, and none of them encrypts connections. Most of our traffic already uses post-quantum key exchange.
+**Short answer.** RSA-2048 is left in only a few places, and none of them encrypts our connections: DKIM email signing, WhatsApp Flows (Meta's protocol), Google's service-account sign-in and the RS256 passkey option. The web certificates moved to ECDSA P-256 on 7 Dec 2026. All web traffic uses post-quantum key exchange, now pinned on our server.
 
 **Is RSA-2048 still safe?** It isn't broken today: no existing quantum computer can break it. But the estimate of what it would take has dropped fast:
 
@@ -17,114 +17,63 @@ Findings and proposal, 6 Dec 2026. **Deferred by the owner on 6 Dec 2026.** Sinc
 - **NIST IR 8547** (final, October 2026) deprecates RSA and elliptic-curve crypto after 2030 and disallows them after 2035.
 - **India's national roadmap** (DST, May 2026) asks ordinary companies for foundations by 2028, high-priority systems by 2030 and full post-quantum adoption by 2033.
 
-**What matters most.** Anything encrypted today, because an attacker can record it now and decrypt it once a quantum computer exists ("harvest now, decrypt later"). Two things are open to that today:
+**What matters most.** Anything encrypted today, because an attacker can record it now and decrypt it once a quantum computer exists ("harvest now, decrypt later"). Two things are open to that, and both were still open on 8 Dec 2026:
 
-- the secrets stored in git (Sealed Secrets, RSA-4096). These matter most, because they stay in the repository and its history for years;
-- mail transport (SMTP/IMAP), which still uses classical key exchange.
+- the secrets stored in git (Sealed Secrets, RSA-4096). These matter most, because they stay in the repository and its history for years (items 4 and 8);
+- mail transport (SMTP/IMAP), which still uses classical key exchange (item 6).
 
 Signatures and certificates only need to be safe on the day such a computer exists, so they can wait for the new standards.
 
-## 2. What we use today (checked 6 Dec 2026)
+## 2. What we use today (re-checked 8 Dec 2026)
 
-| Where                                              | What it uses                                                                 | Post-quantum?                                                                                                   | Item  |
-| -------------------------------------------------- | ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | ----- |
-| Browser ↔ Cloudflare                               | TLS 1.3 with X25519MLKEM768                                                  | Yes (checked on hireadda.in and api.hireadda.in)                                                                | —     |
-| Cloudflare ↔ our server                            | ingress-nginx accepts X25519MLKEM768; Cloudflare prefers it when offered     | Yes, but only because of a default                                                                              | 1     |
-| Our server's TLS certificates                      | RSA-2048 (Let's Encrypt through cert-manager, whose default key is RSA-2048) | Only proves who the server is                                                                                   | 2, 11 |
-| Mail server certificate (SMTP/IMAP)                | ECDSA P-256, same key kept across renewals (DANE)                            | Only proves who the server is                                                                                   | —     |
-| Cloudflare's own certificate                       | ECDSA P-256                                                                  | Waits for post-quantum certificates (Chrome plans them for 2027)                                                | 10    |
-| SSH to the server                                  | sntrup761x25519 hybrid                                                       | Yes (the newer ML-KEM version needs OpenSSH 9.9; we have 9.6)                                                   | 7     |
-| Kubernetes (k3s)                                   | Built with Go 1.24, post-quantum by default                                  | Yes                                                                                                             | —     |
-| App → Twilio, Razorpay, Meta, Google               | Node 24 with OpenSSL 3.5.9, which offers X25519MLKEM768                      | Yes, where the provider supports it                                                                             | —     |
-| Email transport (SMTP/IMAP)                        | OpenSSL 3.0.17, classical only                                               | **No**                                                                                                          | 6     |
-| Email signing (DKIM, `mail._domainkey`)            | RSA-2048                                                                     | Only proves the sender                                                                                          | 12    |
-| Secrets stored in git (Sealed Secrets)             | RSA-4096 OAEP plus AES-256-GCM                                               | **No**: our main "record now, decrypt later" exposure                                                           | 4, 8  |
-| Sign-in tokens                                     | HS256 (a shared secret, not RSA)                                             | Yes, but unused RSA keys sit in the sealed secret, and the code falls back to RS256 if the setting goes missing | 3     |
-| WhatsApp Flows                                     | RSA-2048 OAEP plus AES-128-GCM                                               | Meta's protocol, not ours to change                                                                             | 12    |
-| Google Indexing API sign-in                        | RS256 service-account token (`backend/src/ingest/seo/ramp.ts`)               | Google's protocol, not ours to change                                                                           | —     |
-| Personal data, passwords, one-time codes, webhooks | AES-256-GCM, bcrypt, HMAC-SHA256, TOTP                                       | Yes: quantum computers don't break these                                                                        | —     |
-| Passkeys                                           | Ed25519, ES256, RS256 (the `@simplewebauthn` defaults)                       | Waiting on the WebAuthn standard                                                                                | 12    |
-| Inside the cluster (Postgres, Redis, OpenSearch)   | Plain connections                                                            | Not a network exposure: the traffic never leaves the server                                                     | —     |
-| Backups                                            | R2 encrypts them at rest (AES-256); we don't encrypt them before upload      | Fine at rest                                                                                                    | 9     |
+| Where                                              | What it uses                                                                                                                            | Post-quantum?                                                                                                                   | Item         |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------ |
+| Browser ↔ Cloudflare                               | TLS 1.3 with X25519MLKEM768 for every client that offers it (all current browsers)                                                      | Yes (checked on hireadda.in and api.hireadda.in with a client that offers it)                                                   | —            |
+| Cloudflare ↔ our server                            | Envoy Gateway pins X25519MLKEM768, then X25519, P-256 and P-384 (`infra/k8s/gateway/gateway.yaml`)                                      | Yes, pinned                                                                                                                     | 1 (done)     |
+| Our server's TLS certificates                      | ECDSA P-256 for all of them (Let's Encrypt through cert-manager, renewed over DNS-01)                                                   | Only proves who the server is                                                                                                   | 2 (done), 11 |
+| Mail server certificate (SMTP/IMAP)                | ECDSA P-256, same key kept across renewals (DANE)                                                                                       | Only proves who the server is                                                                                                   | —            |
+| Cloudflare's own certificate                       | ECDSA P-256                                                                                                                             | Waits for post-quantum certificates (Chrome plans them for 2027)                                                                | 10           |
+| SSH to the server                                  | sntrup761x25519 hybrid                                                                                                                  | Yes (the newer ML-KEM version needs OpenSSH 9.9; we have 9.6)                                                                   | 7            |
+| Kubernetes (k3s)                                   | Built with Go 1.24, post-quantum by default                                                                                             | Yes                                                                                                                             | —            |
+| App → Twilio, Razorpay, Meta, Google               | Node 24.23 with OpenSSL 3.5.9, which offers X25519MLKEM768                                                                              | Yes, where the provider supports it                                                                                             | —            |
+| Email transport (SMTP/IMAP)                        | docker-mailserver v15.1.0 with OpenSSL 3.0.17, classical only                                                                           | **No**                                                                                                                          | 6            |
+| Email signing (DKIM, `mail._domainkey`)            | RSA-2048                                                                                                                                | Only proves the sender                                                                                                          | 12           |
+| Secrets stored in git (Sealed Secrets)             | RSA-4096 OAEP plus AES-256-GCM: 9 files, 270 values, about 55 of them real secrets (the rest are settings sealed along with the `.env`) | **No**: our main "record now, decrypt later" exposure                                                                           | 4, 8         |
+| Sign-in tokens                                     | HS256 (a shared secret, not RSA)                                                                                                        | Yes, but the unused RSA keys are still in the sealed secret, and the code still falls back to RS256 if the setting goes missing | 3            |
+| WhatsApp Flows                                     | RSA-2048 OAEP plus AES-128-GCM                                                                                                          | Meta's protocol, not ours to change                                                                                             | 12           |
+| Google Indexing API sign-in                        | RS256 service-account token (`backend/src/ingest/seo/ramp.ts`)                                                                          | Google's protocol, not ours to change                                                                                           | —            |
+| Personal data, passwords, one-time codes, webhooks | AES-256-GCM, bcrypt, HMAC-SHA256, TOTP                                                                                                  | Yes: quantum computers don't break these                                                                                        | —            |
+| Passkeys                                           | Ed25519, ES256, RS256 (the `@simplewebauthn` defaults)                                                                                  | Waiting on the WebAuthn standard                                                                                                | 12           |
+| Inside the cluster (Postgres, Redis, OpenSearch)   | Plain connections                                                                                                                       | Not a network exposure: the traffic never leaves the server                                                                     | —            |
+| Backups                                            | R2 encrypts them at rest (AES-256); we don't encrypt them before upload                                                                 | Fine at rest                                                                                                                    | 9            |
 
-**Versions seen on 6 Dec 2026:**
+**Versions seen on 8 Dec 2026:**
 
 - Server: Ubuntu 24.04.4, OpenSSL 3.0.13, OpenSSH 9.6p1.
-- k3s v1.34.5, built with Go 1.24.13.
-- ingress-nginx controller v1.15.1 (Helm chart 4.15.1), built with OpenSSL 3.5.5.
-- App pods: Node 24.23 with OpenSSL 3.5.9.
-- Mail: `docker-mailserver:latest`, OpenSSL 3.0.17; it offers X25519, X448, P-256 and other classical groups.
-- Postgres 16.13 (ssl off); sealed-secrets 0.36.6; cert-manager v1.20.2; Argo CD v3.3.8.
-- Keys: origin certificates RSA-2048; DKIM RSA-2048; mail certificate ECDSA P-256; Cloudflare edge certificate ECDSA P-256; deploy SSH key Ed25519.
+- k3s v1.34.5 (built with Go 1.24.13, seen on 6 Dec).
+- Front door: Envoy Gateway v1.9.4 with Envoy 1.39.6, which is built on BoringSSL. ingress-nginx is gone (7 Dec 2026).
+- App pods: Node 24.23.0 with OpenSSL 3.5.9.
+- Mail: docker-mailserver v15.1.0 under the tag `latest` (image built 12 Aug 2025), with Debian 12.11, Postfix 3.7.11, Dovecot 2.3.19.1 and OpenSSL 3.0.17. It offers X25519, X448, P-256 and other classical groups. Newer releases: v16.0.0 (30 Aug 2026, Debian 13), v16.0.1 and v17.0.0 (5 Nov 2026).
+- Postgres 16 (`postgres:16-alpine`, 16.13 on 6 Dec; ssl off), sealed-secrets 0.36.6, cert-manager v1.20.2, Argo CD v3.3.8 (chart 9.5.9).
+- Keys: web certificates ECDSA P-256; DKIM RSA-2048; mail certificate ECDSA P-256; Cloudflare edge certificate ECDSA P-256; deploy SSH key Ed25519.
 
 ## 3. Phase 1: now, all small changes
 
-Items 1 to 4 are small and independent. Item 5 is its own project. Every helm or kubectl write needs the owner's OK, one change at a time, with the rollback ready.
+Items 1, 2 and 5 are done. Items 3 and 4 are small and independent. Every helm or kubectl write needs the owner's OK, one change at a time, with the rollback ready.
 
 ### Item 1. Pin post-quantum key exchange on the server
 
-**Done 7 Dec 2026** by the new front door: Envoy Gateway's ClientTrafficPolicy pins X25519MLKEM768, then X25519, P-256 and P-384 (infra/k8s/gateway/gateway.yaml). The notes below describe ingress-nginx, now removed.
-
-**Why.** The server offers X25519MLKEM768 today only because ingress-nginx's `ssl-ecdh-curve` is left at `auto` and OpenSSL 3.5's default list includes it. A controller or OpenSSL update could drop it without anyone noticing.
-
-**Change.** Set the controller setting `ssl-ecdh-curve` to `X25519MLKEM768:X25519:prime256v1:secp384r1`.
-
-1. On the server (the chart file for the live release was `/root/charts/ingress-nginx-4.15.1.tgz` on 6 Dec):
-
-   ```sh
-   helm upgrade ingress-nginx <chart 4.15.1> --version 4.15.1 \
-     --namespace ingress-nginx --reuse-values \
-     --set-string 'controller.config.ssl-ecdh-curve=X25519MLKEM768:X25519:prime256v1:secp384r1' \
-     --wait --timeout 5m
-   ```
-
-2. Add the same `--set-string` line to the "Install ingress-nginx" task in `infra/ansible/playbooks/03-post-install.yml`, and update the Helm revision named in its comment. The "Enable the ingress-nginx ServiceMonitor" task uses `--reuse-values`, so it keeps the setting.
-
-**Check.**
-
-- ingress-nginx tests each new `nginx.conf` before it reloads. If OpenSSL rejected a group name, the reload is refused, the error appears in the controller log and the old settings keep serving. Read the log straight after the change.
-- An X25519MLKEM768-only handshake and an X25519-only handshake to the server both succeed (section 8).
-
-**Roll back.** `helm rollback ingress-nginx <previous revision> --namespace ingress-nginx`.
-
-**Note.** This applies to every host on the controller, including mail.hireadda.in, autoconfig and autodiscover, which visitors reach directly (not through Cloudflare). Clients without X25519 still get P-256 or P-384.
+**Done 7 Dec 2026.** Envoy Gateway's ClientTrafficPolicy pins X25519MLKEM768, then X25519, P-256 and P-384 (`infra/k8s/gateway/gateway.yaml`). On 8 Dec a handshake straight to the server negotiated X25519MLKEM768 over TLS 1.3, and an X25519-only handshake also succeeded. Clients without X25519 still get P-256 or P-384. It applies to every host, including mail.hireadda.in, autoconfig and autodiscover, which visitors reach directly.
 
 ### Item 2. Switch the server certificates from RSA-2048 to ECDSA P-256
 
-**Done 7 Dec 2026** (decision D6 of docs/ingress-replacement): every web certificate, Argo CD's two included, has an ECDSA P-256 key (infra/k8s/gateway/certificates.yaml).
+**Done 7 Dec 2026** (decision D6 of docs/ingress-replacement). Every web certificate, Argo CD's two included, has an ECDSA P-256 key and is written out in `infra/k8s/gateway/certificates.yaml`. It is not post-quantum: a quantum computer breaks ECDSA too. Item 11 is the post-quantum step; this one made the keys smaller and retired RSA in the meantime.
 
-**Why.** It removes the RSA-2048 certificates, and it is the key type the mail certificate already uses. It is not post-quantum: a quantum computer breaks ECDSA too. Item 11 is the post-quantum step; this one makes the keys smaller and retires RSA in the meantime.
-
-**Change.** Add two annotations to each Ingress in `infra/k8s/ingress/ingress.yaml`:
-
-```yaml
-cert-manager.io/private-key-algorithm: ECDSA
-cert-manager.io/private-key-size: '256'
-```
-
-Ingresses that share a TLS secret must carry identical annotations:
-
-- `api-hireadda-tls`: api-ingress and api-auth-ingress;
-- `frontend-hireadda-tls`: frontend-ingress and otel-ingress;
-- `mail-hireadda-tls`, `grafana-hireadda-tls` and `logs-hireadda-tls`: one Ingress each.
-
-Confirm the annotation names in the cert-manager docs for the running version (v1.20.2) first.
-
-**Don't touch `infra/k8s/mail-tls/`.** That certificate (secret `mail-tls`, for SMTP and IMAP) is already ECDSA P-256. It keeps the same key across renewals because the DANE/TLSA records in DNS pin it. `mail-hireadda-tls` is a different certificate, for the mail web hosts on port 443.
-
-**Deploy.** Argo CD syncs `infra/k8s/ingress`. cert-manager sees the new key settings and reissues each of the 5 certificates with a new key over HTTP-01 (`letsencrypt-prod`), well inside Let's Encrypt's limits.
-
-**Check.**
-
-- `kubectl get certificate -A`: every certificate is Ready.
-- The certificate's public key is `id-ecPublicKey` (section 8).
-- The site and API still load through Cloudflare, and webmail still loads on mail.hireadda.in.
-
-**Roll back.** Remove the annotations; cert-manager reissues RSA certificates.
+**Don't touch `infra/k8s/mail-tls/`.** That certificate (secret `mail-tls`, for SMTP and IMAP) keeps the same ECDSA key across renewals because the DANE/TLSA records in DNS pin it. `mail-hireadda-tls` is a different certificate, for the mail web hosts on port 443.
 
 ### Item 3. Remove the unused RSA sign-in keys and make HS256 the code's default
 
-**Today.**
+**Today (still true on 8 Dec 2026).**
 
 - Production signs tokens with HS256:
   - `infra/k8s/apps/backend/configmap.yaml` sets `JWT_ALGORITHM: 'HS256'`;
@@ -149,79 +98,57 @@ Confirm the annotation names in the cert-manager docs for the running version (v
 
 ### Item 4. Rotate the long-lived secrets kept in git once a year
 
-**Why.** If the Sealed Secrets RSA-4096 key is ever broken, every value ever sealed into git history can be read. Rotating makes those old copies worthless.
+**Why.** If the Sealed Secrets RSA-4096 key is ever broken, every value ever sealed into git history can be read. Rotating changes the real values, so the old copies decrypt to values that no longer work.
 
-**What to rotate:**
+**When.** Once a year, and straight away when someone with access to the repository or the cluster leaves.
 
-- **`JWT_SECRET` and `JWT_REFRESH_SECRET`.** `jwt.ts` checks tokens against one secret, so rotating either one signs every user out (access tokens last 15 minutes, refresh tokens 30 days). To avoid that, first teach `jwt.ts` and `socket.ts` to accept the previous secret for 30 days while signing with the new one.
-- **`FIELD_ENCRYPTION_KEY`.** Follow the steps in `backend/src/scripts/reencrypt-fields.ts`:
-  1. keep the old key in `FIELD_ENCRYPTION_KEYS`;
-  2. set the new key and `FIELD_ENCRYPTION_KEY_ID`, then deploy;
-  3. run `npm run reencrypt` (with `-- --dry-run` first) until it reports 0 rows on the old key;
-  4. drop the old key.
-- **Database passwords.** Change the role's password and every place that uses it together, so find all of them first.
-- **Not the Redis password: it stays as it is (owner's decision).**
+**What's there (8 Dec 2026).** 9 sealed-secret files, 270 values. About 55 are real secrets; the rest are settings sealed along with the `.env`.
 
-**How.** Seal each new value with `kubeseal --raw`, never print values, and rotate one secret at a time, checking the app after each.
+**What to rotate, and what each needs first:**
 
-### Item 5. Replace ingress-nginx (its own project, the most urgent finding)
+- **Our own secrets** (we generate a new value, seal it and deploy):
+  - **`JWT_SECRET` and `JWT_REFRESH_SECRET`.** `jwt.ts` checks tokens against one secret, so rotating either one signs every user out (access tokens last 15 minutes, refresh tokens 30 days). First teach `jwt.ts` and `socket.ts` to accept the previous secret for 30 days while signing with the new one. That support didn't exist on 8 Dec.
+  - **`FIELD_ENCRYPTION_KEY`.** Follow the steps in `backend/src/scripts/reencrypt-fields.ts`:
+    1. keep the old key in `FIELD_ENCRYPTION_KEYS`;
+    2. set the new key and `FIELD_ENCRYPTION_KEY_ID`, then deploy;
+    3. run `npm run reencrypt` (with `-- --dry-run` first) until it reports 0 rows on the old key;
+    4. drop the old key.
+  - **`EMAIL_UNSUBSCRIBE_SECRET`.** Unsubscribe links in emails already sent must keep working, so accept the old and new secret together first.
+  - **`COOKIE_SECRET`, `CSRF_SECRET` and `BFF_SECRET`.** Rotating can end sessions or fail forms already open; `BFF_SECRET` is shared by the website and the API (and the page cache's fill token comes from it), so both deploy together.
+  - **`AUDIT_SEAL_KEY`.** Check how old audit entries are verified before changing it.
+  - **Database passwords** (`POSTGRES_PASSWORD`, `DATABASE_URL`, `DIRECT_URL`). Change the role's password and every place that uses it together (connection strings, PgBouncer, backups, the metrics exporter), so find all of them first.
+  - **Admin and service passwords** (super-admin, Grafana, the logs site's `htpasswd`, Kafka, the mail accounts the app signs in with). The mail accounts follow the 2 Dec 2026 rotation steps, including fail2ban.
+  - **`VAPID_PRIVATE_KEY`.** Rotating it breaks every existing browser push subscription, so leave it unless it leaks.
+  - **Not the Redis password: it stays as it is (owner's decision).**
+- **Keys issued by providers** (Razorpay, Twilio, Meta/WhatsApp, Google, LinkedIn, Cloudflare, R2, Cloudinary, Sentry, PagerDuty, GSTIN and others): the owner creates a new key in each dashboard, we seal and deploy it, then the owner revokes the old one. Webhook secrets change on the provider's side at the same moment.
 
-**Done 7 Dec 2026:** [docs/ingress-replacement](../ingress-replacement/PLAN.md). Envoy Gateway serves every site and ingress-nginx is uninstalled. That plan superseded the notes below and also pinned post-quantum key exchange (item 1).
+**How.** Seal each new value with `kubeseal --raw`, never print values, and rotate one secret at a time, checking the app after each. The usual mistake is a place still using the old value, so list every user of a secret before changing it.
 
-**Why.** Kubernetes retired ingress-nginx in March 2026, so it gets no more releases, bug fixes or security patches. It is the front door for every site.
+### Item 5. Replace ingress-nginx
 
-**What the replacement must keep.** Taken from `infra/ansible/playbooks/03-post-install.yml` and `infra/k8s/ingress/ingress.yaml`:
-
-- **Post-quantum TLS:** X25519MLKEM768, from OpenSSL 3.5 or later, Go 1.24 or later, or BoringSSL/AWS-LC.
-- **The WAF:**
-  - OWASP CRS, detection-only for every host;
-  - blocking on api-ingress through its `modsecurity-snippet`, with the exemptions for the provider webhooks and the PostHog cookie.
-- **The real visitor IP** from `CF-Connecting-IP`, trusted only on connections from Cloudflare's ranges.
-- **What the annotations do today:**
-  - rate limits (`limit-rps`, `limit-connections`, `limit-burst-multiplier`);
-  - sticky sessions (`affinity`, `session-cookie-*`);
-  - body and buffer sizes (`proxy-body-size`, `proxy-buffer-size` 16k, `client-body-buffer-size`) and timeouts;
-  - HTTP/1.1 to the apps, the extra request headers (`custom-headers` ConfigMap), HSTS and the HTTPS redirects;
-  - the snippets: 5 `configuration-snippet`, 1 `server-snippet`, 1 `modsecurity-snippet`.
-- **The rest of the setup:**
-  - the mail autoconfig responses (`mail-autoconfig` ConfigMap);
-  - certificates issued by cert-manager from the routing definitions;
-  - host networking on ports 80 and 443 as a DaemonSet with no Service, memory 512Mi requested and 2Gi limit;
-  - Prometheus metrics with a ServiceMonitor, and the Grafana panels built on ingress-nginx's metric names and labels;
-  - Argo CD managing `infra/k8s/ingress`.
-
-**Options to evaluate.** This research was not finished, so check each option's current status first:
-
-- a Gateway API implementation (the direction Kubernetes recommends), converting the Ingresses with ingress2gateway;
-- Traefik, whose ingress-nginx provider reads the existing annotations, with a Coraza WAF running the OWASP CRS;
-- F5's NGINX Ingress Controller (different annotations and WAF);
-- a maintained fork of ingress-nginx, if one ships security releases.
-
-**Cutover.** With host networking, two controllers can't both listen on port 443.
-
-1. Run the new controller on another port, such as 8443.
-2. Send one hostname to it with a Cloudflare Origin Rule (destination port), and compare.
-3. Move the other proxied hosts the same way. Rolling back is deleting the rule.
-4. Last, swap the controllers on 80 and 443, which also moves the hosts visitors reach directly (mail, autoconfig, autodiscover).
-
-Keep `03-post-install.yml` in step at every step.
+**Done 7 Dec 2026:** [docs/ingress-replacement](../ingress-replacement/PLAN.md). Envoy Gateway serves every site and ingress-nginx is uninstalled. Kubernetes had retired ingress-nginx in March 2026, so it got no more security patches. The notes this item held on 6 Dec (what the replacement had to keep, the options, the cutover) are in git history; the ingress plan superseded them.
 
 ## 4. Phase 2: 2027
 
 6. **Mail server.**
-   - We run `docker-mailserver:latest` on OpenSSL 3.0. Move to a pinned release built on OpenSSL 3.5 (Debian 13 base).
-   - According to the postfix-users list, Postfix built against OpenSSL 3.5 or later does ML-KEM key exchange out of the box. Postfix later changed a default because some network equipment mishandles the larger TLS hello, so check what the new image actually negotiates (section 8).
-   - This restarts the mail server, so it needs the owner's go-ahead and a planned window.
-   - Keep `mail-tls` and its key as they are (DANE).
-   - Afterwards, check that the app's own email still sends: fail2ban can ban the cluster address.
+   - **Today:** docker-mailserver v15.1.0 under the tag `latest`, built 12 Aug 2025: Debian 12, Postfix 3.7, Dovecot 2.3, OpenSSL 3.0. It also lacks every Debian security update since August 2025, which is now the stronger reason to upgrade.
+   - **Target:** a pinned v17.0.0 (5 Nov 2026). v16.0.0 (30 Aug 2026) moved to Debian 13, which brings OpenSSL 3.5, so post-quantum key exchange for SMTP and IMAP, plus much newer Postfix, Dovecot 2.4, Fail2Ban 1.1 and Rspamd. v17 images are rebuilt weekly with current Debian security updates.
+   - **Risk: medium.** v16's notes say: "expect major breaking changes in case you run custom configs". Ours are `postfix-main.cf`, `postfix-virtual.cf`, the OpenDKIM keys, `user-patches.sh` (a startup script) and `fail2ban-jail.cf`. A newly created container loads `fail2ban-jail.cf` for the first time (today it is ignored), so read it before the switch. No mail is lost: other servers retry for days, and the app's own emails are delayed, not dropped.
+   - **Steps:**
+     1. Prepare, with no downtime: read the v16 and v17 upgrade notes against our custom files; test v17 in a throwaway container with a copy of the config and some mail, on other ports (it starts cleanly, a test account logs in, DKIM signs); back up the whole mail folder (config, mailboxes, DKIM keys); pull the v17 image in advance.
+     2. In a quiet hour, with the owner's go-ahead: pin `v17.0.0` in the compose file instead of `latest` and recreate the container. SMTP, IMAP and webmail are down for about 1 to 3 minutes.
+     3. Check: Postfix, Dovecot, OpenDKIM and Fail2Ban run; the app's mailbox logins resume and the cluster address isn't banned; a real test email goes out and comes in; the TLSA records still match (keep `mail-tls` and its key as they are); a post-quantum handshake on 587, 465 and 993 succeeds (section 8); the mail log shows no TLS errors for a day. According to the postfix-users list, Postfix built against OpenSSL 3.5 does ML-KEM out of the box, but Postfix later changed a default because some network equipment mishandles the larger TLS hello, so check what the new image actually negotiates.
+     4. Roll back, if needed, to v15.1.0 (kept on the server): another 1 to 3 minute restart. The mailbox files work with both versions.
+   - **Gain.** Few mail servers and mail apps offer post-quantum key exchange yet, so that gain grows over time. The security updates and the pinned version count from day one.
 7. **Server OS.**
-   - Move to Ubuntu 26.04 LTS for OpenSSH 10 (whose default key exchange is mlkem768x25519-sha256) and OpenSSL 3.5.
+   - Move to Ubuntu 26.04 LTS for OpenSSH 10 (whose default key exchange is mlkem768x25519-sha256) and OpenSSL 3.5. On 8 Dec the server ran Ubuntu 24.04.4 with OpenSSH 9.6, whose SSH key exchange is already a post-quantum hybrid (sntrup761x25519).
    - It upgrades the only production server, so plan it with the owner, with backups and a way back.
-8. **Secrets in git.**
-   - Option 1: move to post-quantum encryption when Sealed Secrets adds it. Its own crypto notes say replacing RSA is the highest priority for its post-quantum security.
-   - Option 2: switch to SOPS with age 1.3's post-quantum recipients (mlkem768x25519). Check that SOPS supports them first.
-   - Either way, rotate every secret afterwards: the RSA-sealed copies stay in git history.
-9. **Backups (optional).** Encrypt database backups ourselves before upload, for example with age and a post-quantum recipient. R2 already encrypts them at rest.
+8. **Secrets in git.** Replace the RSA lock itself, so copies made from then on stay safe even against a quantum computer.
+   - Option 1: move to post-quantum encryption when Sealed Secrets adds it. Its own crypto notes say replacing RSA is the highest priority for its post-quantum security. The workflow stays as it is today: re-seal every value.
+   - Option 2: switch to SOPS with age 1.3's post-quantum recipients (mlkem768x25519). Check that SOPS supports them first. Argo CD would decrypt at deploy time through a plugin (for example KSOPS) or an operator holding the age key in the cluster. That changes how secrets are edited and deployed, so migrate one file at a time and keep each SealedSecret until its replacement works.
+   - Either way, rotate every secret afterwards (item 4): the RSA-sealed copies stay in git history.
+   - Not in the original proposal: a secrets manager with the External Secrets Operator keeps no secret values in git at all, which removes this exposure, at the cost of one more service to run.
+9. **Backups (optional).** Encrypt database backups ourselves before upload, for example with age and a post-quantum recipient. R2 already encrypts them at rest. Nothing encrypts them before upload today (8 Dec).
 
 ## 5. Phase 3: 2027–2030, as standards arrive
 
@@ -239,21 +166,15 @@ That finishes well before NIST's 2030 deadline and India's 2033 target.
 
 ## 6. Side finding: the website can be reached without Cloudflare
 
-Our server accepted a TLS connection made straight to its address, not through Cloudflare. That address is public: mail.hireadda.in, autoconfig.hireadda.in and autodiscover.hireadda.in point straight at it, because mail can't go through Cloudflare. Anyone can connect to it, ask for hireadda.in and skip Cloudflare's protections. Our own WAF and rate limits still apply.
+**Still true on 8 Dec 2026.** A TLS connection made straight to the server's address, asking for hireadda.in, is answered (by Envoy now). That address is public: mail.hireadda.in, autoconfig.hireadda.in and autodiscover.hireadda.in point straight at it, because mail can't go through Cloudflare. Anyone can connect to it, ask for hireadda.in and skip Cloudflare's protections. Our own firewall (ModSecurity) and rate limits still apply.
 
-**A plain firewall rule doesn't fit.**
-
-- Allowing only Cloudflare's addresses on ports 80 and 443 would break the hosts visitors reach directly:
-  - webmail on mail.hireadda.in;
-  - autoconfig and autodiscover;
-  - the HTTP-01 renewals of `mail-hireadda-tls`, which Let's Encrypt makes straight to port 80.
-- An IP allow-list annotation doesn't work either. With the real-IP setting on, nginx sees the visitor's address, not Cloudflare's.
+**A plain firewall rule doesn't fit.** Ports 443 and 80 are redirected to Envoy's 10443 and 10080, which are open to everyone. Allowing only Cloudflare's addresses would break the hosts visitors reach directly: webmail on mail.hireadda.in, autoconfig and autodiscover. (Certificate renewals no longer need port 80: every certificate renews over DNS-01 since 7 Dec 2026.)
 
 **Options to evaluate:**
 
-- **Cloudflare Authenticated Origin Pulls.** Cloudflare presents a client certificate. The Cloudflare-proxied Ingresses (api, api-auth, frontend, otel, grafana, logs) require it with the `auth-tls-*` annotations; the mail hosts don't.
+- **Cloudflare Authenticated Origin Pulls.** Cloudflare presents a client certificate. Envoy Gateway can require one on a listener, so the proxied hosts and the directly reached mail hosts would need separate listeners.
 - **Cloudflare Tunnel** for the proxied hosts, leaving ports 80 and 443 to the mail hosts.
-- **Move the mail web pages behind Cloudflare.** SMTP and IMAP can't be proxied, but webmail and autoconfig can, on their own names. Then the firewall can allow only Cloudflare on 80 and 443, and `mail-hireadda-tls` moves to DNS-01.
+- **Move the mail web pages behind Cloudflare.** SMTP and IMAP can't be proxied, but webmail and autoconfig can, on their own names. Then the firewall can allow only Cloudflare on 80 and 443.
 
 ## 7. Rules that still apply when this is picked up
 
@@ -265,8 +186,21 @@ Our server accepted a TLS connection made straight to its address, not through C
 
 ## 8. How to check
 
-- **Browser ↔ Cloudflare.** `curl -s https://hireadda.in/cdn-cgi/trace | grep kex` shows `kex=X25519MLKEM768`. Do the same for api.hireadda.in.
-- **Cloudflare ↔ our server.** Run with Node 24 from any machine, as `node pq-check.mjs <server IP>` (mail.hireadda.in resolves to it). Both groups should print `ok`:
+- **Browser ↔ Cloudflare.** Open `https://hireadda.in/cdn-cgi/trace` in a browser and look for `kex=X25519MLKEM768`. From a script, use a client that offers it, such as Node 24 (curl shows it only when built with OpenSSL 3.5 or later; the curl on Windows shows `kex=X25519` because it doesn't offer ML-KEM):
+
+  ```js
+  import https from 'node:https';
+
+  for (const host of ['hireadda.in', 'api.hireadda.in']) {
+    https.get({ host, path: '/cdn-cgi/trace', ecdhCurve: 'X25519MLKEM768:X25519' }, (res) => {
+      let body = '';
+      res.on('data', (d) => (body += d));
+      res.on('end', () => console.log(host, body.match(/^kex=.*$/m)?.[0]));
+    });
+  }
+  ```
+
+- **Cloudflare ↔ our server.** Run with Node 24 from any machine, as `node pq-check.mjs <server IP>` (mail.hireadda.in resolves to it). Both groups should print `ok` (they did on 8 Dec, over TLS 1.3):
 
   ```js
   import tls from 'node:tls';
@@ -285,12 +219,13 @@ Our server accepted a TLS connection made straight to its address, not through C
 
   If the side finding has been fixed and direct connections are refused, run it from a backend pod against the node's address.
 
-- **Server certificate key type.** `echo | openssl s_client -connect <server IP>:443 -servername hireadda.in 2>/dev/null | openssl x509 -noout -text | grep 'Public Key Algorithm'` shows `rsaEncryption` today and `id-ecPublicKey` after item 2. It reads only the public certificate.
+- **Server certificate key type.** `echo | openssl s_client -connect <server IP>:443 -servername hireadda.in 2>/dev/null | openssl x509 -noout -text | grep 'Public Key Algorithm'` shows `id-ecPublicKey` (ECDSA) since 7 Dec. It reads only the public certificate.
 - **SSH.** `ssh -v deploy@<server IP> exit 2>&1 | grep 'kex: algorithm'`.
-- **ingress-nginx's OpenSSL.** `kubectl exec -n ingress-nginx <controller pod> -- nginx -V 2>&1 | grep -i openssl`.
-- **Mail.** From a machine with OpenSSL 3.5: `openssl s_client -starttls smtp -connect mail.hireadda.in:587 -groups X25519MLKEM768 </dev/null`. It fails today (classical only), and should succeed after item 6.
-- **DKIM.** `dig +short TXT mail._domainkey.hireadda.in`. An RSA-2048 key has about 390 base64 characters after `p=`.
-- **Sign-in algorithm.** `printenv JWT_ALGORITHM` in a backend pod shows `HS256`.
+- **Front door version.** `kubectl -n envoy-gateway-system get ds -o jsonpath='{..image}'` (Envoy is built on BoringSSL).
+- **Mail software.** `sudo docker inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' hireadda_mailserver` and `sudo docker exec hireadda_mailserver openssl version`.
+- **Mail handshake.** From a machine with OpenSSL 3.5: `openssl s_client -starttls smtp -connect mail.hireadda.in:587 -groups X25519MLKEM768 </dev/null`. It fails today (classical only), and should succeed after item 6.
+- **DKIM.** `dig +short TXT mail._domainkey.hireadda.in`. An RSA-2048 key has about 390 base64 characters after `p=` (392 on 8 Dec).
+- **Sign-in algorithm.** `printenv JWT_ALGORITHM` in a backend pod shows `HS256`; `grep JWT_ALGORITHM backend/src/config/env.ts` shows the code's default.
 
 ## 9. Sources
 
@@ -315,6 +250,11 @@ ingress-nginx retirement:
 - https://kubernetes.io/blog/2026/01/29/ingress-nginx-statement/
 - https://www.cncf.io/blog/2026/04/02/ingress-nginx-retirement-experience-from-end-users/
 - https://community.f5.com/t/the-ingress-nginx-alternative-f5-nginx-ingress-controller-for-the-long-term/76818
+
+Mail server releases:
+
+- docker-mailserver v16.0.0 (Debian 13): https://github.com/docker-mailserver/docker-mailserver/releases/tag/v16.0.0
+- docker-mailserver v17.0.0: https://github.com/docker-mailserver/docker-mailserver/releases/tag/v17.0.0
 
 SSH, mail, secrets and passkeys:
 

@@ -98,6 +98,7 @@ You chose the recommended option for all 19. They're final: the build follows th
   - (a) a link in the footer, in the same list as Browse Jobs. **Removed on 4 Dec 2026, as you asked:** the footer doesn't link to the feed;
   - (b) our WhatsApp channel as a card on this page. The floating channel box still shows only on the candidate sign-in, registration and pricing pages, as you decided on 9 Nov;
   - (c) a "Hiring? Post a job" card for recruiters, linking to employer sign-up.
+  - **Added 8 Dec 2026, as you asked:** a Community Feed section on the homepage, above "Hire your way" (`components/home/CommunityFeedSection.tsx`). It's a light panel with a drawing of the feed, three things the feed lets people do, and two buttons: Browse the feed, and See walk-ins (`/community?walkIn=any`). You chose this light version over a deep-blue first one, which was too busy and dark. Like the menu item, it shows only while the feed is on.
 
 **D15. Community Guidelines page.** The company review form already links to `/community-guidelines`, but that page doesn't exist (it gave a 404 on 30 Nov).
 
@@ -223,7 +224,7 @@ Checked on 30 Nov 2026, in the code and, where noted, on the live site (read-onl
 
 - A **Community Feed** item under Candidate Services, with its own icon, a one-line description and a "New" badge. The desktop and mobile menus share one list, so one change adds it to both.
 - "Services" is highlighted while someone is on a community page.
-- This item appears only while the page is on. It starts off (D17). The footer has no link to the feed (D14).
+- This item appears only while the page is on. It starts off (D17). The footer has no link to the feed (D14). The homepage's Community Feed section (D14) follows the same switch.
 
 ### 5.2 Banner
 

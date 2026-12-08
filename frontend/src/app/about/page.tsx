@@ -7,6 +7,7 @@ import { generateMetadata as buildMetadata } from '@/components/common/SEO';
 import Button from '@/components/ui/Button';
 import Tooltip from '@/components/ui/Tooltip';
 import { aboutPageSchema, breadcrumbSchema, graph } from '@/lib/json-ld';
+import { fetchPublicCounts } from '@/lib/public-counts';
 import {
   ArrowRight,
   // Award / Heart / Lightbulb were the Our Values card icons. That section is
@@ -157,7 +158,11 @@ const aboutJsonLd = graph(
   ]),
 );
 
-export default function AboutPage() {
+export default async function AboutPage() {
+  // The numbers in the page's HTML, which search engines and AI agents read: the
+  // section fetched them only in the browser and said "0+" until then (8 Dec 2026)
+  const counts = await fetchPublicCounts();
+
   return (
     <PublicLayout>
       <JsonLd id="jsonld-about" data={aboutJsonLd} />
@@ -272,7 +277,7 @@ export default function AboutPage() {
               Growing every day as more professionals and companies trust Hire Adda
             </p>
           </div>
-          <StatsSection variant="card" />
+          <StatsSection variant="card" counts={counts} />
         </div>
       </section>
 

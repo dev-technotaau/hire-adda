@@ -3,6 +3,7 @@ import { fetchLandingFeed, landingLabel, type JobLanding } from '@/lib/job-landi
 import { withLongTail } from '@/lib/long-tail';
 import { nameToAddress } from '@/lib/company-landing-names';
 import { displayName } from '@/lib/job-slug-resolver';
+import { vendorPlaceSlug } from '@/lib/site-pages';
 import { landingWorthIndexing } from '@/lib/landing-index';
 import { serverRenderHeaders } from '@/lib/server-api';
 import {
@@ -36,17 +37,9 @@ const apiBase = () =>
   process.env.NEXT_PUBLIC_API_URL ||
   'http://localhost:5000/api/v1';
 
-/**
- * A name as a vendor place page's address, or null when the page couldn't
- * read it back. Company landing pages look their names up instead
- * (lib/company-landing-names.ts), so they take any name.
- */
-export function vendorPlaceSlug(name: string): string | null {
-  const slug = name.trim().toLowerCase().replace(/\s+/g, '-');
-  return /^[a-z0-9-]+$/.test(slug) && displayName(slug).toLowerCase() === name.trim().toLowerCase()
-    ? slug
-    : null;
-}
+// A name as a vendor place page's address: in lib/site-pages.ts since 8 Dec
+// 2026, which the search for AI agents loads in proxy.ts
+export { vendorPlaceSlug };
 
 /** The company landings feed (backend listCompanyLandings) */
 export interface CompanyLandingsFeed {

@@ -67,6 +67,13 @@ export interface PlaceSuggestion {
   text: string;
   /** Jobs, candidates or companies filed there (the box's scope), when counted */
   count?: number;
+  /**
+   * The wider place a search for it is, when not itself: a post-office
+   * area's, pincode's, tehsil's or village's district, a Delhi
+   * neighbourhood's Delhi. `count` is that place's ("18 jobs in Sri
+   * Ganganagar District"): nothing is filed under the smaller place.
+   */
+  searches?: { id: string; name: string; label: string; level: PlaceLevel };
 }
 
 /** A picked place's names, for a box opened from a link */
@@ -94,6 +101,8 @@ export interface PlaceSearchSummary {
     picked: boolean;
     /** A spelling mistake read as this place ("maharastra") */
     corrected?: boolean;
+    /** The wider place searched for it, when not itself (a tehsil's district) */
+    searches?: { id: string; name: string; label: string; level: PlaceLevel };
   }>;
   unresolved: string[];
   hybrid: boolean;

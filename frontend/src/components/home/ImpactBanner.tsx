@@ -4,31 +4,19 @@ import { motion } from 'framer-motion';
 // TrendingUp is the "Our impact" eyebrow icon
 import { Briefcase, Building2, Layers, MapPin, TrendingUp, type LucideIcon } from 'lucide-react';
 import { useCountUp } from '@/hooks/use-count-up';
-
-interface ImpactStats {
-  activeJobs: number;
-  companies: number;
-  /** Cities and towns with open jobs */
-  cities: number;
-  /** Job roles with open jobs */
-  roles: number;
-}
+import { publicCountText, type PublicCounts } from '@/lib/public-count-text';
 
 interface StatItem {
   icon: LucideIcon;
-  value: number;
+  /** Undefined when the server couldn't read it: a dash, never 0 */
+  value: number | undefined;
   label: string;
 }
 
-/** Compact "12k+" / "850+" formatting; "0" stays bare (guarded below). */
-function formatStat(v: number): string {
-  if (v >= 1000) return `${(v / 1000).toFixed(v >= 10000 ? 0 : 1).replace(/\.0$/, '')}k+`;
-  if (v > 0) return `${v}+`;
-  return '0';
-}
-
 function Stat({ item, index }: { item: StatItem; index: number }) {
-  const { value, ref } = useCountUp<HTMLDivElement>(item.value);
+  // The real number in the page's HTML, counted up from 0 once it scrolls into
+  // view (hooks/use-count-up.ts)
+  const { value, ref } = useCountUp<HTMLDivElement>(item.value ?? 0);
   const Icon = item.icon;
   return (
     <motion.div
@@ -43,7 +31,7 @@ function Stat({ item, index }: { item: StatItem; index: number }) {
         <Icon className="h-6 w-6" aria-hidden="true" />
       </div>
       <div className="text-3xl font-extrabold tracking-tight text-white tabular-nums sm:text-4xl">
-        {formatStat(value)}
+        {publicCountText(item.value === undefined ? undefined : value)}
       </div>
       <div className="mt-1 text-sm text-white/70">{item.label}</div>
     </motion.div>
@@ -54,19 +42,20 @@ function Stat({ item, index }: { item: StatItem; index: number }) {
  * ImpactBanner — full-bleed dark "impact" band with a looping abstract-network
  * background video and count-up platform stats. Replaces the previously flat
  * white Stats section; the dark treatment gives the page a strong colored beat
- * and real depth. Stats are the same server-fetched numbers the hero uses.
+ * and real depth. Stats are the same server-fetched numbers the hero uses
+ * (lib/public-counts.ts); null when the server couldn't read them.
  */
-export default function ImpactBanner({ stats }: { stats: ImpactStats }) {
+export default function ImpactBanner({ stats }: { stats: PublicCounts | null }) {
   const items: StatItem[] = [
-    { icon: Briefcase, value: stats.activeJobs, label: 'Live jobs' },
+    { icon: Briefcase, value: stats?.activeJobs, label: 'Live jobs' },
     // Every company the directory lists, unclaimed ones included (not only
     // verified ones: under that label the count was 0)
-    { icon: Building2, value: stats.companies, label: 'Companies' },
+    { icon: Building2, value: stats?.companies, label: 'Companies' },
     // Cities and job roles with open jobs, each with a page of its own, counted
     // and refreshed like the two above (GET /public/stats). They replaced
     // registered candidates and applications submitted on 13 Nov 2026.
-    { icon: MapPin, value: stats.cities, label: 'Cities' },
-    { icon: Layers, value: stats.roles, label: 'Job roles' },
+    { icon: MapPin, value: stats?.cities, label: 'Cities' },
+    { icon: Layers, value: stats?.roles, label: 'Job roles' },
   ];
 
   return (

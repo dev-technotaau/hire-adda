@@ -91,7 +91,13 @@ export async function jobSurfaceWhere(surface: SearchSurface): Promise<Prisma.Jo
   };
 }
 
+/**
+ * The SEO modes search engines may index: INDEXABLE_JOB_WHERE's, and the agent
+ * search's job filter (services/public-jobs.service.ts `indexableOnly`).
+ */
+export const INDEXABLE_SEO_MODES = ['INDEX_MARKUP', 'INDEX_NO_MARKUP'] as const;
+
 /** Jobs search engines may index: native ones, and external jobs whose SEO mode allows it. */
 export const INDEXABLE_JOB_WHERE: Prisma.JobPostWhereInput = {
-  seoMode: { in: ['INDEX_MARKUP', 'INDEX_NO_MARKUP'] },
+  seoMode: { in: [...INDEXABLE_SEO_MODES] },
 };

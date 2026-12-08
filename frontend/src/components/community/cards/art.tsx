@@ -11,7 +11,8 @@
 
 import MovingSvg from '@/components/common/MovingSvg';
 
-const FLOAT = 'animate-cta-float motion-reduce:animate-none';
+/** The float is shared with the homepage's Community Feed drawing */
+export const FLOAT = 'animate-cta-float motion-reduce:animate-none';
 const PING = 'animate-cta-ping transform-fill origin-center motion-reduce:animate-none';
 const SWING = 'animate-cta-swing transform-fill origin-top motion-reduce:animate-none';
 
@@ -19,20 +20,20 @@ export interface ArtProps {
   className?: string;
 }
 
-const svgProps = {
+export const svgProps = {
   'aria-hidden': true,
   focusable: false,
   xmlns: 'http://www.w3.org/2000/svg',
 } as const;
 
-const line = {
+export const line = {
   fill: 'none',
   strokeLinecap: 'round',
   strokeLinejoin: 'round',
 } as const;
 
 /** A round badge with a tick */
-function Tick({ cx, cy, r, fill }: { cx: number; cy: number; r: number; fill: string }) {
+export function Tick({ cx, cy, r, fill }: { cx: number; cy: number; r: number; fill: string }) {
   return (
     <g transform={`translate(${cx} ${cy}) scale(${r / 8})`}>
       <circle r="8" fill={fill} />

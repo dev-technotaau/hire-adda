@@ -56,6 +56,8 @@ const PAGES_TO_VALIDATE = [
   '/security',
   '/legal',
   '/community-guidelines',
+  // Search and Markdown for AI agents (8 Dec 2026)
+  '/developers/agents',
   // While it's off, only the site's own data is on it. Needs the API (NEEDS_API)
   '/community',
   // The quote forms (ContactPage + BreadcrumbList)

@@ -358,15 +358,16 @@ check('E4', 'HTTP redirects (public): hireadda.in', async () => {
     : fail(describe(r));
 }, { modes: ['public'] });
 
-// E5 — HSTS from the origin
+// E5 — HSTS from the origin: 1 year, subdomains and preload (hireadda.in is on the
+// preload list; the front door sends what Cloudflare's HSTS setting sends, since 8 Dec 2026)
 for (const host of [H.mail, H.web, H.api, H.grafana]) {
   check(
     'E5',
-    `HSTS 1 year with subdomains: ${host}`,
+    `HSTS 1 year with subdomains and preload: ${host}`,
     async () => {
       const r = await request({ host, path: host === H.api ? '/health' : '/' });
       const v = headerValues(r, 'strict-transport-security');
-      return v.length === 1 && v[0] === 'max-age=31536000; includeSubDomains' ? pass(v[0]) : fail(JSON.stringify(v));
+      return v.length === 1 && v[0] === 'max-age=31536000; includeSubDomains; preload' ? pass(v[0]) : fail(JSON.stringify(v));
     },
     { modes: ['origin'] },
   );

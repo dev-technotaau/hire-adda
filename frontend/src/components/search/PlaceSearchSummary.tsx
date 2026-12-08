@@ -48,7 +48,8 @@ const joinOr = (items: string[]) =>
 
 /**
  * The place search said once above the results (backend services/places):
- * where was searched ("Jobs in Maharashtra: every city and town in it"), a
+ * where was searched ("Jobs in Maharashtra: every city and town in it",
+ * "Jobs in Suratgarh Tehsil: all of Sri Ganganagar District"), a
  * misspelt place read as the one meant, entries searched as words, and the
  * chips: "+ 120 pan-India jobs" (the 3 Nov 2026 rule leaves India-wide jobs
  * to India-wide searches unless asked), "Only 3 here · 2,100 in Pune" and,
@@ -70,7 +71,12 @@ export default function PlaceSearchSummary({
   const places = summary.resolved;
   const corrected = places.filter((p) => p.corrected);
   const only = places.length === 1 ? places[0] : null;
-  const note = only ? scopeNote(only.level) : null;
+  // A tehsil, village, pincode or post office searches its district: name it
+  const note = only
+    ? only.searches
+      ? `all of ${only.searches.name}`
+      : scopeNote(only.level)
+    : null;
   const pan = summary.panIndia;
   const widen = summary.widen;
   // A place holding every result narrows nothing

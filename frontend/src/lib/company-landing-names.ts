@@ -20,24 +20,11 @@
 import { unstable_rethrow } from 'next/navigation';
 import { displayName, placeName } from '@/lib/job-slug-resolver';
 import { serverRenderHeaders } from '@/lib/server-api';
+import { nameToAddress } from '@/lib/site-pages';
 
-/**
- * A name's address word: lower-cased, accents dropped, "&" as "and", and any
- * other run of punctuation or spaces a dash. A name of plain words keeps the
- * address it always had ("Software Development" is software-development);
- * "Oil & Energy" is oil-and-energy. Null for a name with nothing to address it
- * by: no letter or digit of its own ("&" alone isn't "and").
- */
-export function nameToAddress(name: string): string | null {
-  // Accents dropped: "é" is "e" plus a mark once decomposed
-  const plain = name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-  if (!/[a-z0-9]/.test(plain)) return null;
-  const address = plain
-    .replace(/&/g, ' and ')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-  return address || null;
-}
+// A name's address word: in lib/site-pages.ts since 8 Dec 2026, which the
+// search for AI agents loads in proxy.ts without this module's fetches
+export { nameToAddress };
 
 /** Whether a name reads back from its address as it is ("pune-district" is "Pune District"). */
 function readsBack(address: string, name: string): boolean {

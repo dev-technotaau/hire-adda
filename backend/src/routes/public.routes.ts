@@ -7,6 +7,7 @@ import { etagCache } from '../middleware/etag';
 import { CURATED_TAG, SEARCH_TAGS, companySlugTag, jobSlugTag } from '../services/cache-tags';
 import { optionalAuth } from '../middleware/auth';
 import {
+  agentSearchLimiter,
   jobShareLimiter,
   publicLimiter,
   searchEventsLimiter,
@@ -20,6 +21,7 @@ import * as jobSharesCtrl from '../controllers/job-shares.controller';
 import * as trackingCtrl from '../controllers/tracking.controller';
 import * as curatedCtrl from '../controllers/curated.controller';
 import * as publicStatsCtrl from '../controllers/public-stats.controller';
+import * as agentSearchCtrl from '../controllers/agent-search.controller';
 import { protect } from '../middleware/auth';
 import { jobSurfaceWhere } from '../ingest/surface-scope';
 import { landingStatCounts } from '../services/landing-catalogue.service';
@@ -225,6 +227,11 @@ router.get(
 // The sitemaps' thin-landing check: job counts for up to 100 landing presets
 // (server renders only; the controller checks).
 router.post('/jobs/landing-counts', publicLimiter, publicCtrl.landingCounts);
+// Search for AI agents (8 Dec 2026): what the website's /.well-known/search
+// answers from. Jobs, companies, community posts and landing pages at once,
+// as a signed-out visitor sees them; its own budget first (every agent counts
+// for itself, server renders included), then the public one. Cached inside.
+router.get('/agent-search', agentSearchLimiter, publicLimiter, agentSearchCtrl.search);
 // An ended job's page: its title and city, so its 404 can show similar jobs.
 router.get(
   '/jobs/:slug/ended',

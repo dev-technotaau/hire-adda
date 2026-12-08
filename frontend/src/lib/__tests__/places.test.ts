@@ -1,9 +1,11 @@
 import {
   isHybridText,
+  placeCountText,
   placeEntriesOf,
   placeLabelFromId,
   placeParamsOf,
   placesText,
+  placeSuggestionLines,
 } from '@/lib/places';
 
 /** A location box's entries in a search's address (lib/places.ts, backend services/places). */
@@ -89,5 +91,55 @@ describe('placesText', () => {
   it('names a picked place from its id when the label is missing', () => {
     expect(placesText('', 'in.maharashtra.pune-district')).toBe('Pune District');
     expect(placesText(undefined)).toBe('');
+  });
+});
+
+describe('placeSuggestionLines', () => {
+  const district = {
+    id: 'in.rajasthan.sri-ganganagar-district',
+    name: 'Sri Ganganagar District',
+    label: 'Sri Ganganagar District, Rajasthan',
+    level: 'district' as const,
+  };
+
+  it("shows a town's own count beside it", () => {
+    expect(
+      placeSuggestionLines(
+        { kind: 'City in Sri Ganganagar District, Rajasthan', count: 5 },
+        'jobs',
+      ),
+    ).toEqual({ description: 'City in Sri Ganganagar District, Rajasthan', count: 5 });
+  });
+
+  it('says in words that a tehsil, village or post office counts its district', () => {
+    expect(
+      placeSuggestionLines(
+        { kind: 'Tehsil in Sri Ganganagar District, Rajasthan', count: 18, searches: district },
+        'jobs',
+      ),
+    ).toEqual({
+      description:
+        'Tehsil in Sri Ganganagar District, Rajasthan · 18 jobs in Sri Ganganagar District',
+    });
+    expect(
+      placeSuggestionLines(
+        { kind: 'Village in Thanagazi Tehsil', count: 1, searches: district },
+        'candidates',
+      ).description,
+    ).toBe('Village in Thanagazi Tehsil · 1 candidate in Sri Ganganagar District');
+  });
+
+  it('shows the kind alone when nothing is counted', () => {
+    expect(placeSuggestionLines({ kind: 'Tehsil in X', searches: district }, 'any')).toEqual({
+      description: 'Tehsil in X',
+    });
+  });
+});
+
+describe('placeCountText', () => {
+  it("names what the box's search counts", () => {
+    expect(placeCountText('jobs', 1)).toBe('1 job');
+    expect(placeCountText('companies', 3)).toBe('3 companies');
+    expect(placeCountText('candidates', 2)).toBe('2 candidates');
   });
 });

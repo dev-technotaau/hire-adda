@@ -56,12 +56,15 @@ export function groupFor(pathname: string): PageCacheGroup | null {
   return null;
 }
 
-/** Parameters that never change a page: dropped from the key and from the render. */
-const TRACKING_PARAM =
+/**
+ * Parameters that never change a page: dropped from the key and from the
+ * render. Pages kept as Markdown are keyed the same way (lib/agent).
+ */
+export const TRACKING_PARAM =
   /^(utm_[a-z_]+|gclid|gbraid|wbraid|fbclid|msclkid|ttclid|twclid|li_fat_id|mc_cid|mc_eid|_ga|_gl|igshid|stayhome)$/i;
 
 /** Free-text searches: almost never repeated, so they'd only push useful pages out. */
-const FREE_TEXT_PARAM = /^(q|keyword|keywords|search|query|term)$/i;
+export const FREE_TEXT_PARAM = /^(q|keyword|keywords|search|query|term)$/i;
 
 const MAX_PARAMS = 8;
 const MAX_KEY_LENGTH = 512;

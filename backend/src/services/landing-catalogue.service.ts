@@ -1318,6 +1318,20 @@ export async function jobPageLandings(job: {
   };
 }
 
+/**
+ * The catalogue's pages at these addresses, in their order: an address it
+ * doesn't list is left out (all of them before the first build). The search
+ * for AI agents asks it whether a company's jobs page and the pages people
+ * searched are listed (8 Dec 2026).
+ */
+export async function landingsAt(paths: readonly string[]): Promise<JobLanding[]> {
+  const index = await catalogueIndex();
+  return paths.flatMap((path) => {
+    const landing = index.byPath.get(path);
+    return landing ? [landing] : [];
+  });
+}
+
 /** The most neighbours of each sort a page is given. */
 const NEIGHBOURS = 40;
 

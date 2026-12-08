@@ -48,7 +48,7 @@ import { NotFoundError } from '../exceptions';
 import logger from '../config/logger';
 import { decodeSearchCursor } from '../utils/search-cursor';
 import { type SearchSurface } from '../ingest/search-profile';
-import { INDEXABLE_JOB_WHERE, jobSurfaceWhere } from '../ingest/surface-scope';
+import { INDEXABLE_JOB_WHERE, INDEXABLE_SEO_MODES, jobSurfaceWhere } from '../ingest/surface-scope';
 import { EXTERNAL_JOB_INCLUDE, externalJobBlock } from '../ingest/job-page';
 import { jobPlacesOf, resolveIndiaPlace } from '../ingest/geo/india-places';
 import { getBySlug } from './curated.service';
@@ -197,6 +197,29 @@ export interface PublicJobSearchInput {
    * false. Never read from a request.
    */
   track?: boolean;
+  /**
+   * Only jobs search engines may index (INDEXABLE_JOB_WHERE's SEO modes): the
+   * agent search (services/agent-search, 8 Dec 2026) passes on no job that is
+   * kept out of search engines. Never read from a request.
+   */
+  indexableOnly?: boolean;
+}
+
+/**
+ * INDEXABLE_JOB_WHERE as a search filter (the same INDEXABLE_SEO_MODES). A job
+ * indexed before the index had `seoMode` has none there: it was a native job,
+ * which search engines index. Built when asked for, never at load.
+ */
+function indexableJobClause(): Record<string, unknown> {
+  return {
+    bool: {
+      should: [
+        { terms: { seoMode: [...INDEXABLE_SEO_MODES] } },
+        { bool: { must_not: { exists: { field: 'seoMode' } } } },
+      ],
+      minimum_should_match: 1,
+    },
+  };
 }
 
 /**
@@ -639,6 +662,7 @@ async function publicSearchPlan(input: PublicJobSearchInput): Promise<{
     if (!clause) return nothing;
     clauses.push(clause);
   }
+  if (input.indexableOnly) clauses.push(indexableJobClause());
   // A company page's jobs: never a confidential posting's (the index files those under no company).
   if (input.company !== undefined) {
     const companyId = await listedCompanyId(input.company);

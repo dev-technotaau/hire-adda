@@ -832,7 +832,11 @@ export default function PublicJobListingShell({
 
             {/* Pro tip + geo radius */}
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-              <div className="hidden items-center gap-1.5 text-[10px] text-[var(--text-muted)] sm:flex">
+              {/* data-agent-skip: not in the page as Markdown (lib/agent/html/to-markdown.ts) */}
+              <div
+                data-agent-skip
+                className="hidden items-center gap-1.5 text-[10px] text-[var(--text-muted)] sm:flex"
+              >
                 <span>Pro tip:</span>
                 <span className="rounded bg-[var(--bg-secondary)] px-1 py-0.5 font-mono">AND</span>
                 <span className="rounded bg-[var(--bg-secondary)] px-1 py-0.5 font-mono">OR</span>
@@ -931,8 +935,9 @@ export default function PublicJobListingShell({
       {/* Results + sidebar */}
       <section className="px-4 py-8 sm:px-6 lg:px-8">
         <div className="mx-auto grid max-w-7xl gap-6 lg:grid-cols-[260px_1fr_300px]">
-          {/* Filters sidebar (left rail) — Advanced filters drawer */}
-          <aside className="hidden flex-col gap-3 lg:flex">
+          {/* Filters sidebar (left rail) — Advanced filters drawer. Not in the
+              page as Markdown (data-agent-skip, lib/agent/html/to-markdown.ts) */}
+          <aside data-agent-skip className="hidden flex-col gap-3 lg:flex">
             <div className="flex items-center justify-between text-sm font-semibold text-[var(--text)]">
               <span className="inline-flex items-center gap-2">
                 <SlidersHorizontal className="h-4 w-4" /> Filters

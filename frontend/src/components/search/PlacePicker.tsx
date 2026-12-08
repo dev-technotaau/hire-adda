@@ -12,6 +12,7 @@ import {
   isHybridText,
   placeEntriesOf,
   placeParamsOf,
+  placeSuggestionLines,
   type PlaceEntry,
 } from '@/lib/places';
 import type { PlaceScope } from '@/types/search';
@@ -57,7 +58,9 @@ interface PlacePickerProps {
  * Suggests places of every kind as people type, each saying what it is and
  * how much it holds: "Maharashtra · State · 12,340", "Pune District",
  * "Pune, Maharashtra", "Delhi NCR", "India · Anywhere in India", "Remote",
- * pincodes and post-office areas, typos forgiven. Several places at once, as
+ * pincodes and post-office areas, typos forgiven. A place that searches its
+ * district says so ("Tehsil in … · 18 jobs in Sri Ganganagar District"); a
+ * town's own post offices and tehsil come as the town. Several places at once, as
  * chips. Below them, as the boxes always offered: the jobs' places as
  * written ("As written") and the Places list admins approve ("Suggestions",
  * unchanged); on focus the recent and popular ones. Anything typed and
@@ -111,10 +114,10 @@ export default function PlacePicker({
       (placeData?.data?.suggestions ?? []).map((s) => ({
         value: `${PICKED}${s.id}`,
         label: s.label,
-        description: s.kind,
-        ...(s.count !== undefined ? { count: s.count } : {}),
+        // A place that searches its district says so (lib/places)
+        ...placeSuggestionLines(s, countScope),
       })),
-    [placeData],
+    [placeData, countScope],
   );
 
   // Chips keep their labels whatever the suggestions show now
@@ -203,6 +206,8 @@ export default function PlacePicker({
       isLoading={loadingPlaces && placeOptions.length === 0}
       onInputChange={setQuery}
       allowCreate
+      // A pick closes the list: another place is a click on the box away (8 Dec 2026)
+      closeOnSelect
       createLabel={(q) => `Search "${q}" as written`}
       // "Pune, Maharashtra" is one place: commas don't split an entry
       separators="none"

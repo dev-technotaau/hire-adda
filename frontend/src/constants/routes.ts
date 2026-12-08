@@ -31,6 +31,12 @@ export const ROUTES = {
     SECURITY: '/security',
     /** Legal & Docs: every policy and docs page in one place */
     LEGAL: '/legal',
+    /** For developers: webhooks, the integrations API, and search for AI agents */
+    DEVELOPERS: '/developers',
+    DEVELOPERS_WEBHOOKS: '/developers/webhooks',
+    DEVELOPERS_API: '/developers/api',
+    /** Search and Markdown for AI agents (8 Dec 2026; the search is /.well-known/search) */
+    DEVELOPERS_AGENTS: '/developers/agents',
     COMPANY: (id: string) => `/company/${id}`,
     JOBS: '/jobs',
     JOB_DETAIL: (slug: string) => `/jobs/${slug}`,
@@ -335,6 +341,10 @@ export const PUBLIC_ROUTES = [
   ROUTES.PUBLIC.DISCLAIMER,
   ROUTES.PUBLIC.SECURITY,
   ROUTES.PUBLIC.LEGAL,
+  ROUTES.PUBLIC.DEVELOPERS,
+  ROUTES.PUBLIC.DEVELOPERS_WEBHOOKS,
+  ROUTES.PUBLIC.DEVELOPERS_API,
+  ROUTES.PUBLIC.DEVELOPERS_AGENTS,
   ROUTES.PUBLIC.COMMUNITY,
   ROUTES.PUBLIC.COMMUNITY_GUIDELINES,
   ROUTES.VENDORS_PUBLIC.LIST,

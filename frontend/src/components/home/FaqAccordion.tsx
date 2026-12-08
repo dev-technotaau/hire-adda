@@ -14,6 +14,10 @@ interface Faq {
  * columns so opening an item only shifts its own column (not the row
  * neighbour). Honors prefers-reduced-motion.
  *
+ * Below md the two columns stack, so the grid's row gap (gap-y-3) must equal
+ * the spacing inside a column (space-y-3): without it the last question of
+ * the first column touches the first of the second (8 Dec 2026).
+ *
  * A closed answer stays in the page (13 Nov 2026): it is folded to zero
  * height and made inert, never unmounted, so the server HTML, and what search
  * engines and AI crawlers read, carries every answer: the same Q&As the
@@ -24,7 +28,7 @@ export default function FaqAccordion({ faqs }: { faqs: Faq[] }) {
   const columns = [faqs.slice(0, mid), faqs.slice(mid)];
 
   return (
-    <div className="grid items-start gap-x-6 md:grid-cols-2">
+    <div className="grid items-start gap-x-6 gap-y-3 md:grid-cols-2">
       {columns.map((col, ci) => (
         <div key={ci} className="space-y-3">
           {col.map((faq) => (

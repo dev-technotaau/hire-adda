@@ -23,7 +23,7 @@
 #     ("Hire Adda") and link the canonical URL.
 #
 # Contact:   engineering@hireadda.in
-# Updated:   2026-05
+# Updated:   2026-12
 # Operator:  Opportunity Makers Group (parent of TechnoTaau Technologies)
 # Brand:     Hire Adda
 #
@@ -53,6 +53,16 @@
   Tamil, Telugu, Bengali, and Marathi.
 - Compliance: GST-verified employers, Razorpay-tokenised payments,
   WebAuthn passkeys, audit-logged admin actions, Sentry-tracked errors.
+
+## Search and Markdown for AI agents
+
+Please search instead of crawling:
+
+- [Search for AI agents](https://hireadda.in/.well-known/search) — `GET https://hireadda.in/.well-known/search?q=python+developer+in+pune` answers in Markdown: each result with its link, its facts and a relevance score from 0 to 1. It searches jobs, companies and their reviews, recruitment agencies, every listing page our sitemap lists, plans, help answers and our other pages. Also the HTTP QUERY method with the question as a text/plain body, or POST/QUERY with `{"q": "…"}` as JSON; `format=json` for JSON. End the question with "in <city>" to search a place. Up to 20 results; 30 questions a minute per address.
+- Any page as Markdown — send `Accept: text/markdown` to any hireadda.in address: YAML front matter (title, description, image, url, language, and an `agent:` block), the page's content without menus or footer, and its JSON-LD at the end. Always the page a signed-out visitor sees, with the page's own indexing rules in `X-Robots-Tag`.
+- [Documentation](https://hireadda.in/developers/agents) — options, answers, limits, and what is never shown
+- [OpenAPI description](https://hireadda.in/developers/agents/openapi.json) — the search, for tools that read OpenAPI 3.1
+- [API catalog](https://hireadda.in/.well-known/api-catalog) — every public API we offer, with its documentation (RFC 9727)
 
 ## Public pages you may reference
 

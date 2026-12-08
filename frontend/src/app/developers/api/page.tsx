@@ -7,6 +7,7 @@ import JsonLd from '@/components/seo/JsonLd';
 import { generateMetadata as buildMetadata } from '@/components/common/SEO';
 import { graph, webPageSchema } from '@/lib/json-ld';
 import { Code, Contents, FieldTable, Section, SubHeading } from '@/components/developers/DocParts';
+import { INTEGRATIONS_API } from '@/lib/api-catalog';
 
 /**
  * /developers/api — the read-only integrations API (11 Nov 2026; backend
@@ -31,7 +32,8 @@ const jsonLd = graph(
   }),
 );
 
-const BASE = 'https://api.hireadda.in/api/v1/integrations';
+// The API's address, as the API catalog (/.well-known/api-catalog) lists it
+const BASE = INTEGRATIONS_API;
 
 const ENDPOINTS: Array<[string, string]> = [
   [

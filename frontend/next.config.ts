@@ -135,8 +135,13 @@ const nextConfig: NextConfig = {
               'camera=(), microphone=(self), geolocation=(self), payment=(self "https://api.razorpay.com"), usb=(), serial=(), bluetooth=(), accelerometer=(self "https://api.razorpay.com"), gyroscope=(self "https://api.razorpay.com"), magnetometer=(), midi=(), publickey-credentials-get=(self), publickey-credentials-create=(self), interest-cohort=(), browsing-topics=(), clipboard-read=(self), clipboard-write=(self), display-capture=(self), fullscreen=(self "https://www.youtube-nocookie.com" "https://www.youtube.com" "https://player.vimeo.com"), picture-in-picture=(self "https://challenges.cloudflare.com" "https://www.youtube-nocookie.com" "https://www.youtube.com" "https://player.vimeo.com"), screen-wake-lock=(self), web-share=(self), xr-spatial-tracking=(self "https://challenges.cloudflare.com"), gamepad=(), hid=(), idle-detection=(), local-fonts=(), storage-access=(self)',
           },
           {
+            // The front door sets this same value on every HTTPS answer
+            // (infra/k8s/gateway/gateway.yaml, lateResponseHeaders) and
+            // replaces this one, as Cloudflare does; keep them equal.
+            // hireadda.in is HSTS preloaded: never lower max-age or drop a
+            // directive.
             key: 'Strict-Transport-Security',
-            value: 'max-age=63072000; includeSubDomains; preload',
+            value: 'max-age=31536000; includeSubDomains; preload',
           },
           // Reporting endpoint signal — browsers send CSP / NEL reports
           // to this group. `default` is the standard group name.

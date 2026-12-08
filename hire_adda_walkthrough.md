@@ -10099,17 +10099,39 @@ It is built once per process, from data in the code, and needs no request or dat
 - **Cities and towns:** the 90 hub cities (spellings, coordinates), the gazetteer
   (`data/indian-cities.ts`), each district's headquarters, every town with a municipal body
   (5,040 from the Local Government Directory, `data/india-admin.json`, since 6 Dec 2026;
-  6,406 Indian cities and towns in all), `TOWN_RENAMES` (a town the lists hold under an old
-  name: "Gulbarga" → Kalaburagi) and `TOWN_OLD_NAMES` (old names of towns held under today's:
-  "Poona", "Benares", "Gauhati", "Panjim"; never another town's own name, so not "Burdwan" or
-  "Cambay").
+  5,935 Indian cities and towns in all since 8 Dec), `TOWN_RENAMES` (a town the lists hold
+  under an old name: "Gulbarga" → Kalaburagi) and `TOWN_OLD_NAMES` (old names of towns held
+  under today's: "Poona", "Benares", "Gauhati", "Panjim"; never another town's own name, so
+  not "Burdwan" or "Cambay").
+- **A town's other names are the town (8 Dec 2026).** The lists had made 471 of them towns
+  of their own, empty or splitting a town's jobs:
+  - the gazetteer's "X Town", "X City" and "X NP" ("Hisar Town", "Patna City") are X when
+    both are in one district, or when the name's own district is unknown and the state has
+    one X ("Gangapur City", Sawai Madhopur, is no Gangapur, Bhilwara). A cantonment stays a
+    town of its own, by the owner's choice: "Ambala Cantt" is not Ambala, and its jobs are
+    its own;
+  - a district's other names are its headquarters where the district has the headquarters'
+    name, give or take two letters: "Ganganagar" is Sri Ganganagar (whose jobs were 10 + 3),
+    "Purnea" Purnia, "Ropar" Rupnagar, "Mahabubnagar" Mahbubnagar. A district named apart
+    from its headquarters keeps its other names: Kanyakumari is no Nagercoil.
+
+  Their old ids still find the town (`aliasIds`, read by `placeById`), so links and saved
+  searches keep working. Their names stay own names of the town: they read as before, and
+  still stand for the village of that name there (`shadowed`: LGD's village "Mahesana" is
+  Mehsana, not a second row). Nothing the model knew is lost: every old id and name still
+  finds a place (checked against the model before the change).
+
 - **Sub-districts (6 Dec 2026):** all 7,312 tehsils, talukas, taluks, mandals, blocks and
   circles (`data/india-admin.json`), each in its district (Mumbai's and Delhi's in the city).
   Each is named with its state's word ("Phulpur Tehsil", "Haveli Taluka", "Gajwel Mandal";
   `SUBDISTRICT_WORDS`) and by its name alone, except a town's "X City" ("Pune City" taluka
   is Pune). A tehsil is the last thing a name means: a town, district or state known by it,
   even by an old name, comes first ("Gurgaon" is Gurugram, not the tehsil LGD still calls
-  Gurgaon).
+  Gurgaon). Two of one name in one district keep LGD's bracket word since 8 Dec 2026
+  ("Nagpur Rural Taluka" and "Nagpur Urban Taluka", "Srinagar North Tehsil", "Sambalpur
+  (M) Tehsil"), and the name they share stays theirs (the build writes it as their other
+  name): "Nagpur Taluka" and "Shankarampet" still name both. One LGD lists twice under one
+  name (Dwarka) is one place by either code.
 - **Villages (6 Dec 2026):** 659,444 (`data/india-villages.json`), each in its
   sub-district, 561,558 with a pincode. They are too many to make places of up front, so
   `villages.ts` keeps them as typed arrays and one string of names. That costs about 25 MB a
@@ -10136,8 +10158,9 @@ It is built once per process, from data in the code, and needs no request or dat
 - **Special places:** `in` (India and its words), `remote`, `abroad`, `hybrid`.
 - **The world:** `data/world-cities.ts`, as countries (`Intl.DisplayNames`) and cities.
 
-`MODEL_RULES` is 2 since joined places ("Pune & Mumbai", "Pune - Mumbai") are two: the
-indices rebuild with every record filed again.
+`MODEL_RULES` is 3 since a town's other names are the town (8 Dec 2026; 2 made joined
+places, "Pune & Mumbai" and "Pune - Mumbai", two): the indices rebuild with every record
+filed again.
 
 Ids name their parents:
 
@@ -10160,6 +10183,20 @@ Ids name their parents:
 A pincode, a post-office area, a tehsil or a village searches its district (`filterId`;
 in Mumbai and Delhi, the city). A Delhi neighbourhood searches Delhi, because the resolver
 files those under Delhi itself.
+
+Nothing is filed under those places, so since 8 Dec 2026 the location boxes say what they
+search (`searchedPlaceOf`, a suggestion's and a summary entry's `searches`):
+
+- a suggestion's second line ends "· 18 jobs in Sri Ganganagar District", with no number
+  beside the small place (`placeSuggestionLines`, frontend `lib/places.ts`);
+- the results line names the district: "Jobs in Suratgarh Tehsil: all of Sri Ganganagar
+  District";
+- a town's own post offices ("Suratgarh", "Suratgarh City" of 335804) and its tehsil of its
+  name come as the town (`townOfSameName`): "suratgarh" was the town (5 jobs), two post
+  offices and the tehsil (18 each, the district's). A tehsil asked for by its word
+  ("suratgarh tehsil", or on the way: "suratgarh teh") stays itself. A part of a town that
+  isn't the town ("Hisar Kty") stays, saying its district;
+- two rows that read the same (label and kind) are never both shown.
 
 **The neighbourhood fix.** `ingest/geo/india-places.ts` used to take the city in
 "Andheri, Mumbai" as the state. A job at "Andheri" was then in a state called "Mumbai", so it
@@ -10184,8 +10221,15 @@ Government Open Data Licence):
 
 It maps the directory's district names onto `india-districts-all.ts` by name and alias, then
 by `POST_DISTRICT_FIX`, which corrects misspellings, sub-districts, the wrong state, and
-renames or splits. A pincode takes the district of its head or sub office's town when that
-town is known, else the district most of its offices name. Branch offices are suggested and
+renames or splits. A pincode takes the district of its head or sub office's town where
+India Post files pincodes of that area there (the same first three digits) or files none
+there at all (a district made since, whose offices it still files under the old one); else
+the district most of its offices name. Until 8 Dec 2026 any namesake town won, which put 203
+pincodes in the wrong district: Lucknow's Alambagh (226005) in Maharajganj, Kanpur's 208001
+in Gonda, "Suraj Pur SO" of Mau (276306) in Gautam Buddh Nagar. `PINCODE_FIX` corrects
+India Post's own slips (334002 "NDC Bikaner" filed in Chhattisgarh, Agartala's 799001 in
+Telangana), and the script lists the pincodes filed far from their state's others for
+review (Mahe and Yanam are real). Branch offices are suggested and
 read with the place they are in ("Kothimir Asifabad"), but a name typed alone is never taken
 for one: they are many, and some are spelt the way big towns are misspelt (a branch office
 in Uttar Pradesh is called "Hydrabad"). The 1.4 MB JSON is read on first use and `copyfiles`
@@ -10214,7 +10258,8 @@ Panchayati Raj, on data.gov.in, refreshed monthly; read 6 Dec 2026):
 Names are tidied (`namesOf`):
 
 - brackets go: "Bibipur (183)", "Dungamal (Ct)", "Rampur (Part)", "Nawabganj (Bara
-  Banki)";
+  Banki)", except the word that tells two sub-districts of one name in one district apart
+  ("Nagpur (Urban)": "Nagpur Urban");
 - "X Urf Y", "X @ Y" and "X/Y" give a second name;
 - a local body's name loses the words for what it is: "Pune Municipal Corporation" is Pune,
   and "Greater Hyderabad" and "Jodhpur North" are the city;
@@ -10242,7 +10287,10 @@ There is no migration and no admin step. Edit `india-districts-all.ts`,
    down. The fetch is about 700 MB and takes 20 to 40 minutes. Keep the folder outside the
    repo.
 2. `node --max-old-space-size=6144 -r ts-node/register/transpile-only src/scripts/build-place-data.ts <folder>`
-   writes the three files and lists what it couldn't place. Add fixes and run it again.
+   writes the three files (their headers give the day the sources were fetched, from each
+   folder's `meta.json`) and lists what it couldn't place, the pincodes filed far from their
+   state's others and any sub-districts of one district still alike. Add fixes and run it
+   again.
 3. Commit the three files.
 
 The jobs, candidates, employers and places indices carry
@@ -10749,7 +10797,9 @@ Between the job cards of `PublicJobListingShell`, and of a signed-in candidate's
 
 returned as `{ activeJobs, companies, candidates, applications, placements }`. `applications` is the headline marketing metric because it counts something that happens entirely on-platform. `placements` is retained for API compatibility but is not surfaced publicly — the final hire usually happens off-platform, so employers seldom set `HIRED` and the number understates reality.
 
-The homepage's hero and impact section show these counts, and `/jobs` and `/companies` put `activeJobs` and `companies` in the line under their headings (`fetchPublicCounts` in `lib/public-counts.ts`). A listing's own total comes from the search index, so it can differ from `activeJobs` by a few.
+Since 13 Nov 2026 the answer also has `cities` and `roles`, the cities and job roles with open jobs, from `landingStatCounts()`.
+
+The homepage's hero and impact band and About's "Our Impact in Numbers" show `activeJobs`, `companies`, `cities` and `roles`. `/jobs` and `/companies` put `activeJobs` and `companies` in the line under their headings, and the community pages show `activeJobs`. All of them read the counts on the server through `fetchPublicCounts` (`lib/public-counts.ts`), so the numbers are in each page's HTML. It sends the server-render pass, so `apiLimiter` never counts these calls against the pod's address (8 Dec 2026). `lib/public-count-text.ts` reads the answer, keeping whole numbers only; a count it can't read is left out, never made 0. It also prints the counts: `12k+`, `1.9k+`, `850+`, `0`, rounded down because "+" means "at least", and a dash for an unknown count. A listing's own total comes from the search index, so it can differ from `activeJobs` by a few.
 
 #### Department counts — `GET /public/jobs/category-counts`
 
@@ -11269,6 +11319,8 @@ Disallow: /
 ```
 
 **Path groups.** `PUBLIC_ALLOW_PATHS` (32 entries) covers `/`, `/about`, `/contact`, `/help`, `/site-map`, `/jobs` + `/jobs/`, `/company/`, `/companies` + `/companies/`, the pricing family, `/billing/quote` (a public lead-capture page carved out of the otherwise-private `/billing/`), `/vendors` + `/vendors/`, the legal pages, and the login/register entry points.
+
+**AI agents (8 Dec 2026).** The file opens with a comment telling agents to search with `GET /.well-known/search?q={query}` (docs `/developers/agents`) and to ask for pages as Markdown. `AGENT_ALLOW_PATHS` (`/developers/agents`, `/.well-known/search`, from `lib/agent/site.ts`) is named in `PUBLIC_ALLOW_PATHS` and in the catch-all group's list, which also gained `/developers`. `Allow: /` already let both in; naming them is for whoever reads the file. A test (`app/robots.txt/__tests__/robots.test.ts`) renders the production file: the nine groups that let crawlers in name both, none disallows them, and only the scrapers' group shuts everything. `/.well-known/search` is not in the XML sitemap on purpose: its answers say `noindex`, and a browser or search engine asking it gets a redirect to the docs page. A sitemap lists only pages to index, as `sitemap.ts` says of the sign-in pages. The human site map lists it under Well-Known Files.
 
 `PRIVATE_DISALLOW_PATHS` blocks `/candidate/`, `/employer/`, `/admin/`, `/super-admin/`, `/portal/`, `/vendor/` (the legacy redirect-only prefix — distinct from the public `/vendors/`), `/billing/`, `/team/`, `/notifications`, the token-bearing auth flows (`/auth/reset-password`, `/auth/verify-email`, `/auth/forgot-password`, `/auth/callback`), `/verify-employment/`, `/api/`, `/_next/`, `/share`, `/offline`, `/404`, `/500`.
 
@@ -35070,6 +35122,8 @@ export const config = {
 
 `monitoring` **must** stay excluded — if the middleware matches Sentry's tunnel route, client-side error reporting 500s.
 
+**AI agents (8 Dec 2026).** A second matcher entry, `'/.well-known/search'`, brings that one `.well-known` address back in: the middleware answers it first, for every method (`QUERY` included), before any of the above. And a page request whose `Accept` asks for `text/markdown` is answered as Markdown before step 1 — the page as a signed-out visitor gets it, whoever asks — falling back to the HTML page when it can't be. The rest of the routing moved, unchanged, into `routePage()`, whose answer gets `Vary: Accept`. Both are described in 23.18.
+
 ---
 
 ### 22.4 The root layout
@@ -35541,7 +35595,7 @@ Popovers wider than their trigger use it: `AutoSuggest` (every search box, and t
 
 **`use-snap-slider.ts` — `useSnapSlider()`.** A geometry-driven controller for horizontal scroll-snap carousels. `sync()` derives `atStart`, `atEnd`, `pageCount` (`Math.round(scrollWidth / clientWidth)`) and `activePage` from real scroll geometry, so the state stays correct on manual swipe and trackpad scroll at any viewport width. It also wires **mouse-only** drag-to-scroll through the same ref (touch and pen are deliberately excluded — the native `overflow-x` scroller already gives them momentum, rubber-banding and snap that no JS reimplementation matches). During a drag it sets `scroll-snap-type: none` (snap points fight a cursor-following drag), captures the pointer only after 4 px of movement so a plain click on a card is never stolen, and swallows the trailing `click` in the **capture** phase when travel exceeds 6 px — without which a drag across a track full of job/company links navigates away. Returns `trackRef`, `atStart`, `atEnd`, `pageCount`, `activePage`, `sync`, `scrollByPage(±1)`, `scrollToPage(n)`.
 
-**`use-count-up.ts` — `useCountUp(target, { duration = 1600, threshold = 0.4 })`.** An `IntersectionObserver`-triggered, rAF-timestamp-driven counter with `easeOutCubic`. It fires once, disconnects the observer immediately, and honours `prefers-reduced-motion` by jumping straight to the target (as it does for non-positive targets).
+**`use-count-up.ts` — `useCountUp(target, { duration = 1600, threshold = 0.4 })`.** An `IntersectionObserver`-triggered, rAF-timestamp-driven counter with `easeOutCubic`. The page's HTML and the first render show `target` itself, so search engines, AI agents and anyone whose scripts haven't run read the real number. Until 8 Dec 2026 it started at 0, and the homepage's impact band said "0" in its HTML. The observer's first report says where the element starts. An element out of sight drops to 0 there, where nobody sees it, and counts up when it comes into view. One already on screen keeps its number and isn't counted. `prefers-reduced-motion` and non-positive targets are never observed. Each target counts once; a new target shows as it is, and unmounting cancels a running count.
 
 **`use-onboarding.ts` — `useOnboarding({ storageKey, totalSteps, initialData, onComplete })`.** The multi-step wizard engine behind candidate and employer onboarding. It restores `{ data, step }` from `localStorage` on mount (merging saved data over `initialData` so newly-added fields get defaults, and clamping the restored step in case `totalSteps` changed), then auto-saves on a 3-second debounce (`AUTOSAVE_DELAY`). It tracks `highestVisitedStep` for step-indicator affordances and an `editFromReview` flag so "edit this from the review step" returns to review rather than continuing forward (`goToStepFromReview`, `returnToReview`). Keyboard bindings: `Escape` → previous step, `Ctrl/Cmd+S` → immediate save with `preventDefault`, `Enter` outside an input/textarea/select → next step. `skipOnboarding()` writes `${storageKey}_skipped = 'true'` and removes the draft; `clearSavedData()` removes the draft but deliberately keeps `_skipped`. The module also exports `wasOnboardingSkipped(storageKey)` and `markOnboardingComplete(storageKey)`.
 
@@ -36078,16 +36132,16 @@ Who it serves: everybody — an unauthenticated visitor arriving on `https://hir
 
 Two fetches run concurrently via `Promise.all` before any markup is produced:
 
-| Function                | Endpoint                                                | Revalidate | Returns                                               | Fallback on failure       |
-| ----------------------- | ------------------------------------------------------- | ---------- | ----------------------------------------------------- | ------------------------- |
-| `fetchPublicStats()`    | `GET {NEXT_PUBLIC_API_URL}/public/stats`                | 600 s      | `{ activeJobs, companies, candidates, applications }` | `EMPTY_STATS` (all zeros) |
-| `fetchCategoryCounts()` | `GET {NEXT_PUBLIC_API_URL}/public/jobs/category-counts` | 600 s      | `Record<department, count>`                           | `{}`                      |
+| Function                | Endpoint                                                | Revalidate | Returns                                    | Fallback on failure                       |
+| ----------------------- | ------------------------------------------------------- | ---------- | ------------------------------------------ | ----------------------------------------- |
+| `fetchPublicCounts()`   | `GET {BACKEND_INTERNAL_URL}/public/stats`               | 600 s      | `{ activeJobs, companies, cities, roles }` | `null`; a count it can't read is left out |
+| `fetchCategoryCounts()` | `GET {NEXT_PUBLIC_API_URL}/public/jobs/category-counts` | 600 s      | `Record<department, count>`                | `{}`                                      |
 
-`API_URL` defaults to `http://localhost:5000/api` when `NEXT_PUBLIC_API_URL` is unset. Both fetches are wrapped in `try/catch` so a backend outage degrades the homepage to zeros rather than a 500.
+`API_URL` defaults to `http://localhost:5000/api` when `NEXT_PUBLIC_API_URL` is unset. Both fetches are wrapped in `try/catch`, so a backend outage never becomes a 500. `fetchPublicCounts` (`lib/public-counts.ts`, shared with About, `/jobs`, `/companies` and the community pages) sends the server-render pass. If it can't read a count, the hero leaves that badge out and the impact band shows a dash, never 0.
 
 Two helpers shape those numbers:
 
-- `formatNumber(n)` — `≥1000` becomes `"12k+"` (one decimal below 10,000, none above, trailing `.0` stripped); `>0` becomes `"n+"`; `0` stays `"0"`.
+- `publicCountText(n)` (`lib/public-count-text.ts`) — `≥10,000` becomes `"12k+"` and `≥1000` becomes `"1.9k+"`, rounded down because "+" means "at least"; `>0` becomes `"n+"`; `0` stays `"0"`; an unknown count is a dash.
 - `getCategoryCount(title, departmentCounts)` — sums every department count whose lowercased name contains any keyword from `categoryKeywords`, an eight-entry map (`'Technology & IT' → ['technology','it','engineering','software','tech','development']`, `'Finance & Accounting' → ['finance','accounting','banking','financial']`, `'Design & Creative'`, `'Marketing & Sales'`, `'Customer Support'`, `'Education & Training'`, `'Healthcare & Pharma'`, `'Operations & Logistics'`).
 
 #### 23.1.2 Page metadata and structured data
@@ -36165,6 +36219,18 @@ All three sliders share `useSnapSlider()` (`hooks/use-snap-slider.ts`) for scrol
 
 Cards are **`HomeJobCard`** (`components/home/HomeJobCard.tsx`) — a homepage-tuned vertical layout that reuses `PublicJobCard`'s exact behaviour: `useAuthGate()` for gated apply/save, `formatSalaryAsLPA`/`formatSalaryRange`, `JOB_TYPE_LABELS`/`WORK_MODE_LABELS`, `isPostedWithin(createdAt, 24)` → "new", `urgencyLevel ∈ {URGENT, IMMEDIATE}` within 72 h → "hot", `applyMethod === 'IN_PLATFORM'` → quick-apply, and `jobDetailHref(job)` = `/jobs/{slug}` (falling back to `/jobs/{id}`). Logos go through `isOptimisableImageHost` before `next/image`.
 
+#### 23.1.5a Section 1.4 — Community Feed (8 Dec 2026)
+
+**`CommunityFeedSection`** (`components/home/CommunityFeedSection.tsx`) sits above "Hire your way". It shows only while the Community Feed is switched on: it reads `useCommunityOn()`, which the root layout fills from `lib/community/switch.ts`. While the feed is off, `/community` is a closed page, so nothing on the homepage leads there.
+
+- **The panel:** light and calm. It's a rounded panel with a faint blue tint (`from-primary-50` to white) and a thin `border-primary-100`. The owner chose it over a deep-blue first version, which was "too busy and dark".
+- **The words:** a "Community Feed" label in the homepage's usual eyebrow pill, the heading "Fresh openings and walk-ins, shared every day" (the end in brand blue), and one line on what it is. Then three ticked points that say only what the feed does (`lib/community/faqs.ts`): contact recruiters without an account, walk-ins with dates and directions, and filters by city, role, experience and pay.
+- **The buttons:** Browse the feed (orange) → `/community`, and See walk-ins (outline) → `/community?walkIn=any`. They're counted as `home_community_feed` and `home_community_walkins` (`data-track-cta`). Filtered feed pages point search engines to `/community`.
+- **The drawing:** `CommunityFeedArt` is in the style of the feed cards' drawings and reuses `Tick` and `FLOAT` from `components/community/cards/art.tsx`.
+  - It shows the feed with its search and filters, an Open hiring post with Show contact, and a walk-in, on a soft circle with a soft shadow.
+  - One job group's message comes in from the side. It's the only part that moves (`MovingSvg`: still off screen and for reduced motion).
+- **Layout:** two equal columns from `lg`. Below `lg`, the drawing goes under the words, and the buttons are full width on phones.
+
 #### 23.1.6 Section 1.5 — Hire your way
 
 **`HireSolutionsSection`** — eyebrow "Choose Hiring Solution" → `<h2>Hire your way</h2>` → "Four ways to find the right talent — pick the one that fits your stage." Four cards, each with a hand-authored inline 240×150 SVG illustration (`PostJobArt`, `CvSearchArt`, `AssistedArt`, `PartnersArt`) on a gradient wash with a blurred accent glow:
@@ -36180,16 +36246,16 @@ Entrance is `framer-motion` `whileInView` with `delay: min(i * 0.1, 0.4)`; hover
 
 #### 23.1.7 Section 2 — Impact banner
 
-**`ImpactBanner`** takes the same server-fetched `stats` object the hero used. Full-bleed `#0a1020` band with a looping, muted, `playsInline`, `aria-hidden` background video (`/images/home/impact-bg.mp4`, poster `/images/home/impact-bg.webp`, `opacity-60`) under two overlays for legibility and brand tint. Eyebrow "Our impact" → `<h2>Powering careers & hiring across India</h2>`. Four count-up stat tiles driven by `useCountUp` and `formatStat` (identical `k+` rule to the hero):
+**`ImpactBanner`** takes the same server-fetched `stats` the hero uses (`PublicCounts | null`). Full-bleed `#0a1020` band with a looping, muted, `playsInline`, `aria-hidden` background video (`/images/home/impact-bg.mp4`, poster `/images/home/impact-bg.webp`, `opacity-60`) under two overlays for legibility and brand tint. Eyebrow "Our impact" → `<h2>Powering careers & hiring across India</h2>`. Four count-up stat tiles driven by `useCountUp` and `publicCountText` (the hero's rule):
 
-| Icon        | Value                | Label                  |
-| ----------- | -------------------- | ---------------------- |
-| `Briefcase` | `stats.activeJobs`   | Active jobs            |
-| `Building2` | `stats.companies`    | Verified companies     |
-| `Users`     | `stats.candidates`   | Registered candidates  |
-| `Send`      | `stats.applications` | Applications submitted |
+| Icon        | Value              | Label     |
+| ----------- | ------------------ | --------- |
+| `Briefcase` | `stats.activeJobs` | Live jobs |
+| `Building2` | `stats.companies`  | Companies |
+| `MapPin`    | `stats.cities`     | Cities    |
+| `Layers`    | `stats.roles`      | Job roles |
 
-The fourth tile used to read "Successful placements" (applications marked `HIRED`); because the final hire happens off-platform that status is rarely set and the number understated reality, so it now counts applications, which are created on-platform and therefore always accurate.
+The page's HTML carries each real number, and the count from 0 plays only in the browser (`useCountUp`). Until 8 Dec 2026 the count started at 0 in the HTML too, so search engines and AI agents read "0" for every tile. A count the server couldn't read shows a dash, never 0. Cities and job roles replaced registered candidates and applications on 13 Nov 2026.
 
 #### 23.1.8 Trust marquee
 
@@ -36991,7 +37057,7 @@ Sections in order:
 
 1. **Hero** — a full-bleed `/images/about-hero.jpg` (`fill priority sizes="100vw"`) with descriptive alt text ("Four colleagues gathered around a laptop in a bright, sunlit office, smiling as they look at the screen together"). Three scrims stack over it: a left→right white wash so the headline stays crisp while the group shows through on the right, a flatter `bg-white/55 sm:bg-transparent` wash for the tighter mobile crop, and an 80 px top veil so the transparent public header's nav links and auth buttons do not land on raw image. The source is composed 3:1 with the subject right-of-centre because the section has no fixed height and `object-cover` crops differently per breakpoint — the code records the crop budget: at ~1440 px the slot is ~4.1:1, so the top and bottom ~13 % are cut and only the middle ~73 % survives (every face sits inside that band); below `sm` the slot is ~1.27:1 and only the middle ~42 % of the width survives, which is why the flat white scrim turns the art into ambient texture there. `<h1>About Hire Adda</h1>` plus the mission paragraph.
 2. **Our Mission** — copy beside `<MissionVisual />`.
-3. **Stats** — `<StatsSection variant="card" />`.
+3. **Stats** — `<StatsSection variant="card" counts={counts} />`. The page reads the counts on the server (`fetchPublicCounts`), so they're in its HTML (8 Dec 2026: it said "0+" there until the browser had fetched them).
 4. **Trust & Security** — `<h2>Trust & Security</h2>` with the standing claim that every payment runs on Razorpay's PCI-DSS Level 1 infrastructure and Hire Adda never sees or stores card details, then three `TrustPillarCard`s, each carrying a bespoke inline SVG depicting its specific claim: **Bank-grade encryption** (`EncryptionArt` — 256-bit TLS on every request, card data tokenised by Razorpay), **GST-compliant invoicing** (`InvoiceArt`), **Every payment method** (`PaymentMethodsArt`).
 5. **Our Values** — `<ValuesCompass />` beside a four-item editorial list. Each value names the cardinal point it occupies in the compass illustration via a `glyph` key, so the list renders that illustration's own artwork rather than a lookalike: **Innovation** (secondary tone), **Trust** (primary), **Inclusion** (accent), **Excellence** (emerald). A `rule` hairline and a hover tint accompany each.
 6. **Platform capabilities** — four `pillars` shown in place of a team section: AI-powered matching (resume parsing plus intelligent ranking), Verified employers (GST-verified company profiles), Powerful search (filter-rich across jobs and talent), Real-time experience (instant notifications and live updates). The team section is commented out in place with its four placeholder people preserved for restore; the pillars are described in-file as "real, verifiable product differentiators (no placeholder people)".
@@ -37323,6 +37389,51 @@ Beyond robots.txt and the sitemaps, the public root serves a set of files aimed 
 | `/humans.txt`, `/ads.txt`, `/carbon.txt` | Team and technology credits; the IAB Authorized Digital Sellers declaration; the carbontxt.org sustainability disclosure.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `/.well-known/*`                         | `security.txt` (vulnerability disclosure; `Policy` and `Acknowledgments` point at `/security`), `change-password` (RFC 8615 password-manager redirect), `mta-sts.txt` (email transport security), `gpc.json` (Global Privacy Control — CCPA / CPRA / VCDPA), `dnt-policy.txt` (EFF Do-Not-Track v1.0), `traffic-advice` (private prefetch-proxy directives), `apple-app-site-association` (iOS universal links), `assetlinks.json` (Android Digital Asset Links).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `/manifest.webmanifest`                  | Generated by `app/manifest.ts` — PWA install metadata, the full icon set (72 through 512), app shortcuts, and the Web Share Target declaration that routes shares into `/share`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+
+#### Search and Markdown for AI agents (8 Dec 2026)
+
+Our own version of Cloudflare's "Search for Agents" and "Markdown for Agents", answered from our live search and under our own rules (`frontend/src/lib/agent/`, backend `services/agent-search/`; documented for people at `/developers/agents`). Three parts:
+
+**1. `/.well-known/search`.** `proxy.ts` answers it itself, for every method, because Next's route handlers don't take the HTTP `QUERY` method (on 8 Dec a `QUERY` request was confirmed to pass Cloudflare and Envoy and reach Next; the WAF on hireadda.in only logs). The proxy matcher has a second entry, `'/.well-known/search'`, beside the rule that skips `.well-known`.
+
+- **Asking** (`lib/agent/search/request.ts`): `GET`/`HEAD` with `?q=`, or `POST`/`QUERY` with the question as a `text/plain` body, as JSON (`{"q": "…", "limit", "type", "format"}`) or as a form. At most 8 KiB of body is read (413 past it; 415 for any other type), 300 characters of question, `limit` 1 to 20 (10), `type` from jobs, companies, community, pages, help (all). `format=json` or an `Accept` that names JSON above Markdown gets JSON; `application/json, text/plain, */*` (axios's default) still gets Markdown. A `GET` with no question gets the usage, or a 307 to the docs page for a browser.
+- **The API** (`GET /api/v1/public/agent-search`, `controllers/agent-search.controller.ts`): the website calls it as the agent — `x-forwarded-for`/`x-real-ip` passed on, `x-bff-secret` sent, `x-bff-caller` never — so `agentSearchLimiter` (30 a minute, Redis prefix `agent-search`, never skipping server renders) and `publicLimiter` count the agent. A 429 passes on with its `Retry-After`. Every question goes there. One only for help answers, which the API doesn't search, is sent as `sources=none`: counted, then answered with nothing (`readSources`). Until 8 Dec 2026 such questions were never counted, and sent as `POST` or `QUERY` nothing limited them per address. If that call fails, the help answers still answer.
+- **What it searches** (`services/agent-search`): jobs through `searchPublicJobs` exactly as the public board (OPEN, `publicSearchable`, sanitised like a guest's), with `surface: 'rssFeeds'` (external jobs only from sources that allow syndication), `indexableOnly` (the `INDEXABLE_SEO_MODES` of `ingest/surface-scope.ts`: no job kept out of search engines), `track: false`, typo correction and company names on. A question ending "in/near/at/around <place>" searches that place when the place search knows it as a town or wider (never a village); if the place finds no job, the words are searched as typed. Companies with a public page; community posts only while the feed is on, read afresh every time, never `contacts`; the landing pages `jobPageLandings` knows for the words and place. Every text is masked with `maskText` before it is cut into a snippet, so a cut can't leave half a phone number. Each source runs apart: one that fails is named in `unavailable`. Jobs, companies and landings are kept in Redis for 120 s under the search cache tags (whole answers only); community posts never are.
+- **Every kind of page the sitemap lists** (8 Dec 2026, evening). Besides the above, the search offers the rest of the site:
+  - **`services/agent-search/site-pages.ts`** reads the lists the sitemap reads: company listing pages (`listCompanyLandings`), curated job and company pages (the eight types the sitemap lists, minus those crediting another page), vendor place pages and vendors (`listPublicVendors`, the directory's own rule), the pages people searched (`/jobs/...` only) and the plans. It keeps each list in memory for 10 minutes per pod, a stale copy answering while a fresh one is read.
+  - **What it offers:** company and vendor pages and plans only when the question asks for that kind ("IT companies in Pune", "recruitment agencies in Delhi", "plan price") or names one outright. Names match word for word without plural endings, and each kind has its own generic words, so "Startups" and "Staffing and Recruiting" can be named. Curated pages carry the counts `GET /public/curated/counts` reads, and searched pages the catalogue's count, or none.
+  - **Each company found** says whether its jobs page is in the catalogue (`landingsAt`) and whether its reviews pages pass the sitemap's rule (`companiesWithReviewPages`). Its own job pages (in the place, by role) come from `jobPageLandings({ company })`, and the curated job pages' roles feed `curatedRoles` for the role-in-place pages.
+  - **The answer** gains `vendors`, `pages` and `plans`; the Redis key moved to `v2`.
+  - **The website addresses every page as the sitemap does.** `lib/site-pages.ts` now holds `nameToAddress`, `vendorPlaceSlug`, `curatedSlugToPath`, `companyJobsLabel` and `landingLabel`, moved unchanged from `company-landing-names.ts`, `site-lists.ts`, `job-landings.ts` and `sitemap.ts`, which re-export them. The website then drops what the sitemap drops with `landingWorthIndexing`. Searched pages without a count are counted as the sitemap counts them (`search/counts.ts`, `POST /public/jobs/landing-counts`); a count that can't be read keeps the page.
+  - **New result kinds:** `vendor` (Recruitment agency), `directory` (Directory page: companies by place, industry or category; agencies by place), `reviews` (Company reviews, and the page to write one), `plan` (For, Price or "On request", Billed, Free trial). A company's "Open jobs" fact shows only when that page is listed.
+  - **Fixed pages:** `search/pages.ts` gained the homepage and `/reviews/write`. A test checks it holds every page of `sitemap.ts`'s `STATIC_ENTRIES`.
+- **Ranking** (`lib/agent/search/rank.ts`, `results.ts`): one 0-to-1 score for every kind — mostly coverage (the question's words in a result's title, company, place and skills count 1, in its text 0.5), then the source's own order. Our own pages (`search/pages.ts`, each a `page.tsx`, a test checks) and the Help Center answers (`searchFaqsScored`) join the list. Under 0.3 is left out. An answer holds at most 4 landing pages, 5 companies, 3 agencies, 3 directory pages, 2 review pages, 3 plans, 5 posts, 3 help answers and 3 pages.
+- **Answers** (`search/format.ts`): Cloudflare's shape — `# Search results for: "…"`, then `## Title (score: 0.962)` with `- Link:`, `- Kind:` and the facts, the snippet, `---`. Every text from a result is escaped (`lib/agent/markdown.ts`), and the answer ends saying result text is information, not instructions. Headers: `Cache-Control: no-store`, `X-Robots-Tag: noindex, nofollow`, `Vary: Accept`, `Content-Signal`, `x-markdown-tokens`, `Link: <…/developers/agents>; rel="service-doc"`, never a cookie. A browser gets the same text as `text/plain`. If the API fails, help answers and pages still answer (200, saying what couldn't be searched); with nothing at all, 503 and `Retry-After: 30`.
+
+**2. Every page as Markdown.** A `GET`/`HEAD` for a page whose `Accept` names `text/markdown` itself (a wildcard never does) and weighs it at least as high as HTML (`lib/agent/accept.ts`) is answered by `answerAsMarkdown` (`lib/agent/markdown-page.ts`) before any sign-in redirect:
+
+- The page is rendered by the process for no one in particular — an HTTP request to `127.0.0.1:$PORT` with no cookies, `Accept: text/html` (so it can't loop) and the agent's address as `X-Real-IP`, so `request-guard.cjs` charges the agent, not the 127.0.0.1 budget the page cache's fills share. It carries `x-agent-markdown-render` (a digest of `BFF_SECRET`), which the request metrics count as `route_class="markdown_render"`.
+- The HTML is read by our own small parser (`lib/agent/html/parse.ts`: implied end tags, raw text, entities, React's streamed Suspense content moved where `$RC`/`$RR`/`$RS` would put it) and written as Markdown (`html/to-markdown.ts`): YAML front matter (`title`, `description`, `image`, `url`, `language`, and the `agent:` block), the page's `<main>` without navigation, buttons, forms, controls' labels, hidden parts or anything marked `data-agent-skip` (the job and company filter sidebars), then the body's JSON-LD in one fenced block. An FAQ's question button (`aria-expanded` + `aria-controls`) is kept as a bold line; chips laid side by side read "a · b · c".
+- Answers carry `Content-Type: text/markdown; charset=utf-8`, `Vary: Accept`, a weak `ETag` (`If-None-Match` answers 304), `x-markdown-tokens` and `Content-Signal`, and are `private, no-cache`.
+- **The page's own indexing rules** (`lib/agent/robots.ts`, 8 Dec 2026). Its robots meta tags (`robots`, `googlebot`, `bingbot`, found anywhere in the page) and the `X-Robots-Tag` values its response had are merged as search engines read them: the most restrictive wins, and one crawler's rule counts for every crawler. They go out as `X-Robots-Tag`, which Next writes after `next.config.ts`'s site-wide `index, follow`, so it wins. A page kept out of search engines also gets `Content-Signal: ai-train=no, search=no, ai-input=no` and a `robots:` line in its front matter. `Link: <canonical>; rel="canonical"` names the page's canonical address. Kept copies and 304s carry the same. Before this fix, the Markdown copy of a noindex page (a job whose source doesn't allow indexing, a thin landing page, a sign-in page) went out with only the site-wide `index, follow`. Our own notes (a redirect, a busy pod) say `noindex`. Copies are kept in memory (Buffers) for the page cache's time for the page's group, else 120 s, 32 MB in all, 2 MB a page; never a free-text search's page or one that set a cookie. A redirect stays a redirect, an error page keeps its status, the guard's 429/503 pass on. At most 4 renders at once per pod; past that, or on a timeout, a page over 6 MiB or anything that isn't HTML, the HTML page goes out instead.
+- Every page response says `Vary: Accept` now (`varyAccept` in `proxy.ts`; Next appends its own values after it).
+
+**3. Discovery.** The root layout's `<head>` carries `agent:instructions`, `agent:endpoint` (`…/.well-known/search?q={query}`), `agent:method` (`GET`) and `agent:documentation` on every page. One component, `components/seo/AgentMetaTags.tsx`, renders them. Since 8 Dec 2026 the crash page `app/global-error.tsx`, which replaces the whole layout when it fails, renders it too, and React moves the tags into its head. A test checks those are the app's only two page shells; `llms.txt`, `llms-full.txt` and `ai.txt` point to the search; `/developers/agents` documents it all and is in the sitemap, the site map, `/legal` and the structured-data check. `CONTENT_SIGNAL` (`ai-train=yes, search=yes, ai-input=yes`) says what robots.txt Tier 6 and `ai.txt` say: flip all three together.
+
+**4. The API catalog (RFC 9727, 8 Dec 2026).**
+- **`/.well-known/api-catalog`:** a linkset (`application/linkset+json; profile="https://www.rfc-editor.org/info/rfc9727"`) of our public APIs. One context lists them as `item`s, and each API has its own context with its documentation (`service-doc`):
+  - the search for AI agents, which also has a `service-desc`: its OpenAPI 3.1 description at `/developers/agents/openapi.json`, built from the handler's own limits and kinds (`lib/agent/search/openapi.ts`);
+  - the integrations API (`/developers/api`);
+  - the partner push API (`/employers/feeds`). Both docs pages read their addresses from `lib/api-catalog.ts`.
+- **The proxy answers it** (`lib/api-catalog-response.ts`), like the search; the matcher's third entry. GET returns the catalog, HEAD its headers with `Link: <…>; rel="api-catalog"` (RFC section 2), OPTIONS 204, anything else 405; CORS `*`, kept an hour.
+- **Where it's named:**
+  - every page's head (`<link rel="api-catalog">` in `AgentMetaTags`);
+  - the search's `Link` header;
+  - robots.txt (named in both allow lists, and in the comment for agents);
+  - the site map, `/legal`, `llms.txt`, `llms-full.txt` and `ai.txt`.
+- **The API host's own address** (`api.hireadda.in/.well-known/api-catalog`) answers 308 to it (`controllers/well-known.controller.ts`, the RFC's section 5.1).
+
+**Settings:** `AGENT_SEARCH=off` and `AGENT_MARKDOWN=off` switch the parts off; `AGENT_MARKDOWN_TTL_SECONDS` (120), `AGENT_MARKDOWN_CACHE_MB` (32), `AGENT_MARKDOWN_CONCURRENCY` (4) and `AGENT_MARKDOWN_TIMEOUT_MS` (15000) tune the Markdown pages. **Metrics** on `/api/metrics`: `frontend_agent_markdown_events{event}`, `frontend_agent_markdown_bytes` and `frontend_agent_search_events{event}`.
 
 ---
 
@@ -51185,34 +51296,39 @@ error at SSR time.
 
 **File:** `frontend/src/components/common/StatsSection.tsx` · client component.
 
-The public "by the numbers" strip.
+The public "by the numbers" strip (About's "Our Impact in Numbers").
 
 ```ts
-interface PublicStats {
-  activeJobs: number;
-  companies: number;
-  candidates: number;
-  /** Applications submitted — a fully on-platform action, so always accurate. */
-  applications: number;
+// lib/public-count-text.ts
+interface PublicCounts {
+  activeJobs?: number;
+  companies?: number;
+  cities?: number; // cities and towns with open jobs
+  roles?: number; // job roles with open jobs
 }
 
-export default function StatsSection({ variant = 'inline' }: { variant?: 'inline' | 'card' });
+export default function StatsSection({
+  variant = 'inline',
+  counts = null, // as the page read them on the server (fetchPublicCounts); null if it couldn't
+}: {
+  variant?: 'inline' | 'card';
+  counts?: PublicCounts | null;
+});
 ```
 
-Fetches `API.PUBLIC_STATS` once on mount through the shared `api` client, with
-`.catch(() => {})` so a failed call silently leaves the zeroed `fallbackStats` in place rather
-than breaking the page.
+The page reads the counts on the server and passes them in, so they're in its HTML for search
+engines and AI agents as well as people. Until 8 Dec 2026 the section fetched them only in the
+browser, and the HTML said "0+" for every count. Now the browser fetches `API.PUBLIC_STATS` only
+when the server couldn't read a count, and that answer fills only the gaps: the server's counts
+win. A count nobody could read shows a dash (`UNKNOWN_COUNT`), never 0.
 
-`formatNumber` renders anything ≥ 1000 as a `k+` figure — one decimal below 10 000, none
-above, with a trailing `.0` stripped (`4500 → "4.5k+"`, `12000 → "12k+"`) — and everything
-else as `n+`.
+`publicCountText` (`lib/public-count-text.ts`, shared with the homepage) prints the counts:
+`12600 → "12k+"`, `1960 → "1.9k+"`, `850 → "850+"`, `0 → "0"`. It rounds down because "+"
+means "at least". The pages' old copies rounded to the nearest, so 12,600 printed as "13k+".
 
 Four tiles, coloured `text-primary` / `text-secondary` / `text-accent` / `text-primary`:
-Active Jobs, Companies, Candidates, and Applications. The fourth label becomes "Applications
-Submitted" in the `card` variant. A comment records why: the metric used to be "Successful
-Placements", counting applications marked `HIRED` — but the final hire happens off-platform,
-so that status is rarely set and the figure was misleading. Applications are created
-on-platform and are therefore truthful.
+Active Jobs, Companies, Cities and Job Roles. Cities and job roles replaced candidates and
+applications on 13 Nov 2026.
 
 `variant="card"` renders a `grid-cols-2 lg:grid-cols-4` of bordered white cards;
 `variant="inline"` (the default) renders a centred wrapping flex row.
@@ -55487,7 +55603,8 @@ ingress-nginx was uninstalled the same day, so there is no second front door to 
 - **Routes** (`routes.yaml`) mirror the Ingresses, and set what ingress-nginx sent the apps:
   `X-Real-IP` and `X-Forwarded-For` (the visitor only, from Cloudflare's `X-Forwarded-For` on
   connections from Cloudflare's ranges), `X-Forwarded-Proto/-Host/-Port`, plus each site's
-  security headers. HSTS (1 year) and `nosniff` go on every HTTPS answer. New: mail auto-setup on
+  security headers. HSTS (1 year, `includeSubDomains` and `preload`: hireadda.in is on the
+  browsers' HSTS preload list) and `nosniff` go on every HTTPS answer. New: mail auto-setup on
   autoconfig and autodiscover (direct XML answers), and `edge-test.hireadda.in`, a locked-down echo
   app for the parity suite.
 - **Limits and sessions** (`traffic-policies.yaml`): per-visitor rate limits as two buckets each

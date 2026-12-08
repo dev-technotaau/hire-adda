@@ -392,6 +392,27 @@ export const subDistrictWord = (state: string) => SUBDISTRICT_WORDS[state] ?? 'S
 export const SUBDISTRICT_WORD_RE =
   /^(?:(?:tehsil|tahsil|tahasil|taluka|taluk|mandal|block|circle|sub[\s-]?district)\s+(.+)|(.+?)\s+(?:tehsil|tahsil|tahasil|taluka|taluk|mandal|block|circle|sub[\s-]?district))$/i;
 
+/**
+ * Whether two names are one written two ways: the same but for up to two
+ * letters ("Mahabubnagar", "Mahbubnagar"), not two places ("Agar Malwa",
+ * "Agar")
+ */
+function nearlySameName(a: string, b: string): boolean {
+  const x = compactKey(a);
+  const y = compactKey(b);
+  if (x === y) return true;
+  if (Math.abs(x.length - y.length) > 2) return false;
+  let prev = Array.from({ length: y.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= x.length; i++) {
+    const row = [i];
+    for (let j = 1; j <= y.length; j++) {
+      row[j] = Math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + (x[i - 1] === y[j - 1] ? 0 : 1));
+    }
+    prev = row;
+  }
+  return prev[y.length] <= 2;
+}
+
 /** A sub-district's name with its state's word ("Phulpur" → "Phulpur Tehsil"), unless it has one */
 const withSubDistrictWord = (name: string, state: string) =>
   SUBDISTRICT_WORD_RE.test(name) ? name : `${name} ${subDistrictWord(state)}`;
@@ -419,6 +440,13 @@ export interface PlaceModel {
   hybrid: Place;
   /** Places the job index files under the region ids (state, district and city ids) */
   regionOf: ReadonlyMap<string, readonly string[]>;
+  /**
+   * Ids of places that are another's now (8 Dec 2026): a town under another
+   * name ("in.rajasthan.ganganagar" is Sri Ganganagar, "in.haryana.hisar-town"
+   * Hisar), a sub-district LGD lists twice. Links and saved searches that
+   * still carry them find the place they are.
+   */
+  aliasIds: ReadonlyMap<string, Place>;
 }
 
 export const INDIA_ID = 'in';
@@ -452,6 +480,7 @@ function buildModel(): PlaceModel {
   const cityIn = new Map<string, Place>();
   const districtIn = new Map<string, Place>();
   const regionOf = new Map<string, string[]>();
+  const aliasIds = new Map<string, Place>();
 
   const index = (place: Place, name: string, own: boolean) => {
     for (const [map, key] of [
@@ -680,23 +709,100 @@ function buildModel(): PlaceModel {
   // ── Cities and towns ──
   const hubState = new Map(hubCities());
   const hubBySpelling = new Map(hubSpellings().map(([spelling, hub]) => [placeKey(spelling), hub]));
+  /**
+   * A town's name as the model files it: another spelling of a hub city is
+   * the hub ("Bangalore" headquarters: Bengaluru), a town's old name the
+   * town ("Gulbarga": Kalaburagi)
+   */
+  const canonicalTown = (name: string, state: string): string => {
+    const hub = hubBySpelling.get(placeKey(name));
+    return (
+      (hub && hubState.get(hub) === state ? hub : undefined) ??
+      TOWN_RENAMES[`${state}|${placeKey(name)}`] ??
+      name
+    );
+  };
+  // Every town the lists below make, by state and name
+  const townNames = new Set<string>();
+  const noteTown = (name: string, state: string) => {
+    if (states.has(state)) townNames.add(`${state}|${compactKey(canonicalTown(name, state))}`);
+  };
+  for (const [hub, state] of hubCities()) if (hub !== 'Delhi NCR') noteTown(hub, state);
+  for (const town of gazetteerTowns()) {
+    if (!town.within && town.state !== 'Delhi') noteTown(town.city, town.state);
+  }
+  for (const [state, districts] of Object.entries(INDIA_DISTRICTS_ALL)) {
+    for (const d of districts) if (!d.city) noteTown(d.hq, state);
+  }
+  for (const t of lgdTownRows()) noteTown(t.name, t.state);
+
+  /**
+   * The town a name with "Town", "City" or "NP" after it is (the gazetteer's
+   * "Hisar Town", "Patna City"; 8 Dec 2026, they were empty towns of their
+   * own): the town of the name before it, in the same district, or, the
+   * name's own district unknown, the state's only town of that name.
+   * "Gangapur City" (Sawai Madhopur) is no Gangapur (Bhilwara). A
+   * cantonment stays a town of its own (the owner, 8 Dec 2026): "Ambala
+   * Cantt" is not Ambala.
+   */
+  const townBefore = (name: string, state: string): string | undefined => {
+    const suffixed = /^(.+?)\s+(?:town|city|np)$/i.exec(name.trim());
+    if (!suffixed) return undefined;
+    const stem = canonicalTown(suffixed[1], state);
+    const key = `${state}|${compactKey(stem)}`;
+    if (!townNames.has(key)) return undefined;
+    const own = districtOfTown(name, state);
+    if (own) {
+      const stemDistrict = districtOfTown(stem, state) ?? districtIn.get(key);
+      return own.id === stemDistrict?.id ? stem : undefined;
+    }
+    return lgdTownDistrict.get(key) === null ? undefined : stem;
+  };
+
+  /**
+   * Other names of a district's headquarters, where the district has the
+   * headquarters' name ("Ganganagar" for Sri Ganganagar, "Purnea" for
+   * Purnia, "Ropar" for Rupnagar, "Mahabubnagar" for Mahbubnagar): one town,
+   * where the lists made two and split its jobs (8 Dec 2026). A district
+   * named apart from its headquarters keeps its other names to itself:
+   * Kanniyakumari's "Kanyakumari" is a town of its own, not Nagercoil.
+   */
+  const hqNames = new Map<string, string>(); // "state|name key" → the headquarters
+  for (const [state, districts] of Object.entries(INDIA_DISTRICTS_ALL)) {
+    for (const d of districts) {
+      if (d.city || !nearlySameName(d.name, d.hq)) continue;
+      const district = districtIn.get(`${state}|${compactKey(d.name)}`);
+      for (const other of [d.name, ...(d.aliases ?? [])]) {
+        const key = `${state}|${compactKey(other)}`;
+        if (compactKey(other) === compactKey(d.hq) || hqNames.has(key)) continue;
+        // A town of that name in another district is a town of its own
+        const elsewhere = districtOfTown(other, state);
+        if (elsewhere && district && elsewhere.id !== district.id) continue;
+        hqNames.set(key, d.hq);
+      }
+    }
+  }
+
   const makeTown = (name: string, state: string, rank: number): Place | undefined => {
     const statePlace = states.get(state);
     if (!statePlace) return undefined;
-    // Another spelling of a hub city is the hub ("Bangalore" headquarters:
-    // Bengaluru); a town's old name is the town ("Gulbarga": Kalaburagi)
-    const hub = hubBySpelling.get(placeKey(name));
-    const town =
-      (hub && hubState.get(hub) === state ? hub : undefined) ??
-      TOWN_RENAMES[`${state}|${placeKey(name)}`] ??
-      name;
+    // Another name of a town the lists make anyway: that town
+    const base = hqNames.get(`${state}|${compactKey(name)}`) ?? townBefore(name, state) ?? name;
+    const town = canonicalTown(base, state);
+    // A name that was a town of its own before 8 Dec 2026 ("Hisar Town",
+    // "Ganganagar") stays an own name of the town it is: it reads as before,
+    // and still stands for a village of its name there (`shadowed`), which
+    // would otherwise come back as a second row for one place
+    const folded = base !== name && canonicalTown(name, state) === name;
     const key = `${state}|${compactKey(town)}`;
     const had = cityIn.get(key);
     if (had) {
       if (rank > had.rank) had.rank = rank;
       if (town !== name) {
-        alsoNamed(had, name);
+        alsoNamed(had, name, folded);
         cityIn.set(`${state}|${compactKey(name)}`, had);
+        // Links and saved searches made when it was a town of its own
+        if (folded) aliasIds.set(cityId(state, name), had);
       }
       return had;
     }
@@ -720,8 +826,9 @@ function buildModel(): PlaceModel {
     });
     cityIn.set(key, place);
     if (town !== name) {
-      alsoNamed(place, name);
+      alsoNamed(place, name, folded);
       cityIn.set(`${state}|${compactKey(name)}`, place);
+      if (folded) aliasIds.set(cityId(state, name), place);
     }
     return place;
   };
@@ -823,17 +930,38 @@ function buildModel(): PlaceModel {
     const place = cityIn.get(`${state}|${compactKey(city)}`);
     if (place) for (const name of names) cityOfDistrict.set(`${state}|${compactKey(name)}`, place);
   }
+  const subDistrictIn = new Map<string, Place>(); // "parent id|name key" → the sub-district
+  /** A name without the word that tells namesakes apart ("Nagpur Urban": "Nagpur") */
+  const plainOf = (name: string) =>
+    name.replace(/\s+(?:\([^)]*\)|urban|rural|north|south|east|west|central)$/i, '').trim();
   for (const s of subDistrictRows()) {
     const parent =
       districtIn.get(`${s.state}|${compactKey(s.district)}`) ??
       cityOfDistrict.get(`${s.state}|${compactKey(s.district)}`);
     if (!parent) continue;
     const name = withSubDistrictWord(s.name, s.state);
+    // One LGD lists twice in a district under one name (Dwarka: an old code
+    // and the one its villages use) is one place, by either code
+    const twin = subDistrictIn.get(`${parent.id}|${compactKey(name)}`);
+    if (twin) {
+      aliasIds.set(subDistrictId(s.code), twin);
+      continue;
+    }
     const where = parent.level === 'city' ? parent.name : `${parent.district} District`;
     // Its name alone is as much its name as "… Tehsil", unless it is a
     // town's with "City" or "Urban" after it ("Pune City" taluka): that's the town
     const stem = /^(.+?)\s+(?:city|urban|town)$/i.exec(s.name)?.[1];
     const bare = name !== s.name && !(stem && cityIn.has(`${s.state}|${compactKey(stem)}`));
+    // One of namesakes LGD names alike in a district, told apart since 8 Dec
+    // 2026 by its bracket word ("Nagpur Urban" and "Nagpur Rural"; the build
+    // writes the name they share as its other name): that name stays its
+    // own, so "Nagpur Taluka" and "Shankarampet" name them all, as before
+    const shared =
+      s.alias &&
+      compactKey(s.alias) !== compactKey(s.name) &&
+      compactKey(s.alias) === compactKey(plainOf(s.name))
+        ? [s.alias, withSubDistrictWord(s.alias, s.state)]
+        : [];
     const place = add({
       id: subDistrictId(s.code),
       level: 'subdistrict',
@@ -843,7 +971,7 @@ function buildModel(): PlaceModel {
       names: [
         name,
         ...(bare ? [s.name] : []),
-        ...(s.alias ? [s.alias] : []),
+        ...(shared.length > 0 ? shared : s.alias ? [s.alias] : []),
         ...(s.local ? [s.local] : []),
       ],
       parents: [parent.id, ...parent.parents],
@@ -857,6 +985,8 @@ function buildModel(): PlaceModel {
       filterId: filterIdOf(parent),
     });
     if (bare) index(place, s.name, true);
+    for (const n of shared) index(place, n, true);
+    subDistrictIn.set(`${parent.id}|${compactKey(name)}`, place);
   }
 
   // ── Regions: their cities, and every place in them ──
@@ -935,13 +1065,14 @@ function buildModel(): PlaceModel {
     abroad,
     hybrid,
     regionOf,
+    aliasIds,
   };
 }
 
 /** A place by id: one of the model's, a village ("vil.405275"), or a pincode or a post-office area ("pin.411057"). */
 export function placeById(id: string): Place | null {
   const m = placeModel();
-  const known = m.byId.get(id);
+  const known = m.byId.get(id) ?? m.aliasIds.get(id);
   if (known) return known;
   const village = /^vil\.(\d{1,9})$/.exec(id);
   if (village) return villagePlace(Number(village[1]));
@@ -1006,6 +1137,60 @@ export function areaPlace(pincode: Place, area: string): Place {
 export const filterIdOf = (place: Place) => place.filterId ?? place.id;
 
 /**
+ * The town (or neighbourhood) a post-office area or a sub-district is to a
+ * search, when it bears its name where it lies (8 Dec 2026): the "Suratgarh"
+ * and "Suratgarh City" post offices of 335804 and Suratgarh Tehsil are the
+ * town Suratgarh, whose jobs are filed under it, where theirs aren't. Null
+ * when no town of the name stands there ("Hisar Kty" is a part of Hisar,
+ * not Hisar).
+ */
+export function townOfSameName(place: Place): Place | null {
+  if (place.level !== 'area' && place.level !== 'subdistrict') return null;
+  const within = filterIdOf(place);
+  const names = new Set<string>();
+  if (place.level === 'area') {
+    names.add(place.name);
+    const stem = /^(.+?)\s+(?:city|town)$/i.exec(place.name)?.[1];
+    if (stem) names.add(stem);
+  } else {
+    for (const name of place.names) names.add(subDistrictNamePart(name) ?? name);
+  }
+  const m = placeModel();
+  for (const name of names) {
+    const key = compactKey(name);
+    if (!key) continue;
+    const hits = (m.byCompact.get(key) ?? []).filter(
+      ({ place: p }) =>
+        (p.level === 'city' || p.level === 'locality') &&
+        p.country === 'IN' &&
+        (p.id === within || p.parents.includes(within))
+    );
+    if (hits.length === 0) continue;
+    const own = hits.filter((h) => h.own);
+    return (own.length > 0 ? own : hits).map((h) => h.place).sort((a, b) => b.rank - a.rank)[0];
+  }
+  return null;
+}
+
+/**
+ * The wider place a search for this one is, when not itself (8 Dec 2026): a
+ * post-office area's, a pincode's, a sub-district's or a village's district,
+ * a Delhi neighbourhood's Delhi. Records aren't filed under those, so the
+ * search and its counts are the wider place's, and the suggestions and the
+ * results header say so ("18 jobs in Sri Ganganagar District").
+ */
+export function searchedPlaceOf(
+  place: Place
+): { id: string; name: string; label: string; level: PlaceLevel } | undefined {
+  const id = filterIdOf(place);
+  if (id === place.id) return undefined;
+  const wider = placeById(id);
+  return wider && wider.id !== place.id
+    ? { id: wider.id, name: wider.name, label: wider.label, level: wider.level }
+    : undefined;
+}
+
+/**
  * A place written out as an address, for a form that keeps text (a
  * profile's city, a job's location): its name, then where it is, down to
  * the state: "Bagha Kusmar, Madhubani District, Bihar", "Phulpur Tehsil,
@@ -1050,7 +1235,9 @@ export function placeText(place: Place): string {
 
 /** A village's place from its row: in its sub-district, searching its district */
 function villagePlaceOf(row: VillageRow): Place | null {
-  const sub = placeModel().byId.get(subDistrictId(row.sub));
+  const m = placeModel();
+  // A sub-district LGD lists twice is one place (aliasIds)
+  const sub = m.byId.get(subDistrictId(row.sub)) ?? m.aliasIds.get(subDistrictId(row.sub));
   if (!sub) return null;
   const where = sub.city ?? (sub.district ? `${sub.district} District` : sub.state);
   const pin = row.pin ? String(row.pin) : undefined;
@@ -1200,7 +1387,9 @@ let version: string | null = null;
 export function placeModelVersion(): string {
   if (version) return version;
   // 2 (3 Dec 2026): "Pune & Mumbai" and "Pune - Mumbai" are two places
-  const MODEL_RULES = 2;
+  // 3 (8 Dec 2026): a town's other names are the town ("Ganganagar" is Sri
+  // Ganganagar, "Hisar Town" Hisar); a sub-district listed twice is one
+  const MODEL_RULES = 3;
   version = createHash('sha256')
     .update(
       JSON.stringify([

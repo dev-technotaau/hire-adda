@@ -14,6 +14,8 @@ import {
   placeModel,
   placeModelVersion,
   placeText,
+  searchedPlaceOf,
+  townOfSameName,
   villagePlaceForIndex,
   type Place,
 } from './model';
@@ -41,6 +43,86 @@ import { allVillages } from './villages';
 
 /** The index: alias "places" (search-index-lifecycle builds it behind the alias) */
 export const PLACES_INDEX = ELASTIC_INDICES.PLACES;
+
+/** How many places the location boxes offer, by kind */
+export interface PlaceSearchCounts {
+  total: number;
+  villages: number;
+  /** Post offices: head, sub and branch offices' areas */
+  postOffices: number;
+  pincodes: number;
+  /** Tehsils, talukas, mandals, blocks and circles */
+  subDistricts: number;
+  /** India's towns and cities */
+  towns: number;
+  /** Neighbourhoods, districts, states, regions, and the world's places */
+  others: number;
+}
+
+const COUNTS_FOR_MS = 10 * 60 * 1000;
+let counted: { at: number; counts: PlaceSearchCounts } | null = null;
+
+/**
+ * The places the location boxes offer, counted in the places index by kind
+ * (8 Dec 2026): for the Suggestion lists page, whose Places list holds only
+ * the places people use, so its total isn't read as places gone missing.
+ * Kept for 10 minutes (the index changes only with a deploy). Null when the
+ * index can't be read.
+ */
+export async function placeSearchCounts(): Promise<PlaceSearchCounts | null> {
+  if (counted && Date.now() - counted.at < COUNTS_FOR_MS) return counted.counts;
+  try {
+    const res = await searchAs('Place search counts').search({
+      index: PLACES_INDEX,
+      size: 0,
+      track_total_hits: true,
+      aggs: {
+        levels: { terms: { field: 'level', size: 20 } },
+        towns: {
+          filter: {
+            bool: { filter: [{ term: { level: 'city' } }, { term: { country: 'IN' } }] },
+          },
+        },
+      },
+    });
+    const hits = res.hits?.total as number | { value?: number } | undefined;
+    const total = typeof hits === 'number' ? hits : (hits?.value ?? 0);
+    const aggs = res.aggregations as
+      | {
+          levels?: { buckets?: Array<{ key: string; doc_count: number }> };
+          towns?: { doc_count?: number };
+        }
+      | undefined;
+    const level = new Map((aggs?.levels?.buckets ?? []).map((b) => [b.key, b.doc_count]));
+    const of = (key: string) => level.get(key) ?? 0;
+    const counts = {
+      total,
+      villages: of('village'),
+      postOffices: of('area'),
+      pincodes: of('pincode'),
+      subDistricts: of('subdistrict'),
+      towns: aggs?.towns?.doc_count ?? 0,
+      others: 0,
+    };
+    counts.others = Math.max(
+      0,
+      total -
+        counts.villages -
+        counts.postOffices -
+        counts.pincodes -
+        counts.subDistricts -
+        counts.towns
+    );
+    if (total === 0) return null;
+    counted = { at: Date.now(), counts };
+    return counts;
+  } catch (err) {
+    logger.warn('Place search counts: the places index could not be read', {
+      err: err instanceof Error ? err.message : err,
+    });
+    return null;
+  }
+}
 
 export function placesIndexBody(): IndexBody {
   // No query here reads positions (no phrases): leaving them out keeps the
@@ -231,6 +313,71 @@ export interface PlaceSuggestion {
   text: string;
   /** Records filed there (jobs, candidates or companies), when counted */
   count?: number;
+  /**
+   * The wider place a search for it is (8 Dec 2026): a post-office area's, a
+   * pincode's, a sub-district's or a village's district, a Delhi
+   * neighbourhood's Delhi. Records aren't filed under those places, so
+   * `count` is this place's, and the row says so ("18 jobs in Sri Ganganagar
+   * District").
+   */
+  searches?: { id: string; name: string; label: string; level: string };
+}
+
+/** The words a sub-district goes by, as typed ("tehsil", "taluka", "mandal") */
+const SUBDISTRICT_WORDS = [
+  'tehsil',
+  'tahsil',
+  'tahasil',
+  'taluka',
+  'taluk',
+  'mandal',
+  'block',
+  'circle',
+  'subdistrict',
+];
+
+/**
+ * Whether what's typed asks for a sub-district by its word ("suratgarh
+ * tehsil", "tehsil suratgarh"), or is on its way to ("suratgarh teh")
+ */
+function asksForSubDistrict(q: string): boolean {
+  const words = placeKey(q).split(' ').filter(Boolean);
+  if (words.length < 2) return false;
+  const last = words[words.length - 1];
+  return (
+    words.some((w) => SUBDISTRICT_WORDS.includes(w)) ||
+    (last.length >= 3 && SUBDISTRICT_WORDS.some((w) => w.startsWith(last)))
+  );
+}
+
+/**
+ * A town's own post offices and its tehsil of its name, as the town (8 Dec
+ * 2026): "Suratgarh" is one suggestion, the town, not the town, its two
+ * post offices and its tehsil, each counting the whole district's jobs. A
+ * tehsil asked for by its word stays itself. The town keeps the best score
+ * of those it stands for.
+ */
+function asTowns(
+  places: readonly Place[],
+  scores: Map<string, number>,
+  keepSubDistricts: boolean
+): Place[] {
+  const out: Place[] = [];
+  const seen = new Set<string>();
+  for (const place of places) {
+    const town =
+      place.level === 'area' || (place.level === 'subdistrict' && !keepSubDistricts)
+        ? townOfSameName(place)
+        : null;
+    const shown = town ?? place;
+    if (town) {
+      scores.set(town.id, Math.max(scores.get(town.id) ?? 0, scores.get(place.id) ?? 0));
+    }
+    if (seen.has(shown.id)) continue;
+    seen.add(shown.id);
+    out.push(shown);
+  }
+  return out;
 }
 
 /** Levels that only make a suggestion with something to show, or when asked for exactly */
@@ -418,6 +565,8 @@ export async function suggestPlaces(
     });
     places = suggestFromModel(q, limit);
   }
+  // A town's own post offices and its tehsil of its name: the town
+  places = asTowns(places, scores, asksForSubDistrict(q));
   // Not a place staff rejected in the Places list, and Hybrid only when typed.
   // An entry is a place's label or name, or the text a form keeps for it: a
   // village or tehsil picked in a form ("Bagha Kusmar, Madhubani District,
@@ -469,16 +618,22 @@ export async function suggestPlaces(
 
   const out: PlaceSuggestion[] = [];
   const seen = new Set<string>();
+  // Two rows that read the same are one to whoever reads them
+  const shownAs = new Set<string>();
   let minor = 0;
   let local = 0;
   for (const { place, count } of ranked) {
     if (out.length >= limit) break;
     if (seen.has(place.id)) continue;
+    const reads = `${placeKey(place.label)}|${placeKey(place.kind)}`;
+    if (shownAs.has(reads)) continue;
     // A few villages and sub-districts at most, and a few areas and pincodes: they're many and alike
     if (WHOLE_NAME_LEVELS.has(place.level)) {
       if (++local > 3) continue;
     } else if (MINOR_LEVELS.has(place.level) && place.level !== 'locality' && ++minor > 3) continue;
     seen.add(place.id);
+    shownAs.add(reads);
+    const searches = searchedPlaceOf(place);
     out.push({
       id: place.id,
       name: place.name,
@@ -487,6 +642,7 @@ export async function suggestPlaces(
       level: place.level,
       text: placeText(place),
       ...(count !== undefined ? { count } : {}),
+      ...(searches ? { searches } : {}),
     });
   }
   return out;

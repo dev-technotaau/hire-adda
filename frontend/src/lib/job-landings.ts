@@ -17,13 +17,12 @@ import { serverRenderHeaders } from '@/lib/server-api';
 import { withLongTail } from '@/lib/long-tail';
 import {
   curatedSlugFromMatch,
-  defaultHeroFromSlug,
-  parseJobSearchSlug,
   placeName,
   roleLabel,
   type JobSearchSlugMatch,
   type PlaceLevel,
 } from '@/lib/job-slug-resolver';
+import { companyJobsLabel, landingLabel } from '@/lib/site-pages';
 
 export interface JobLanding {
   /** The page's address: under /jobs, or /companies/{slug}/jobs for a company's */
@@ -204,23 +203,9 @@ export async function fetchLandingFile(opts: {
   };
 }
 
-/** "{Company} Jobs", "{Company} Software Engineer Jobs in Pune". */
-export function companyJobsLabel(name: string, role?: string | null, city?: string | null): string {
-  const what = role ? `${name} ${roleLabel(role)} Jobs` : `${name} Jobs`;
-  return city ? `${what} in ${placeName(city)}` : what;
-}
-
-/** A landing page's heading, as the page itself shows it. */
-export function landingLabel(path: string, landing?: JobLanding): string {
-  if (landing?.kind === 'company') {
-    return companyJobsLabel(
-      landing.name ?? landing.company ?? 'Company',
-      landing.role,
-      landing.city,
-    );
-  }
-  return defaultHeroFromSlug(parseJobSearchSlug(path.replace(/^\/jobs\//, '').split('/'))).h1;
-}
+// A company's job page heading, and any landing page's: in lib/site-pages.ts
+// since 8 Dec 2026, which the search for AI agents loads in proxy.ts
+export { companyJobsLabel, landingLabel };
 
 /**
  * The role a page is about, as the catalogue names it ("it" for

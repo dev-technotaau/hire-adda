@@ -117,6 +117,12 @@ interface AutoSuggestProps {
   maxItemLength?: number;
   /** What one value is called in that message (default "value") */
   itemNoun?: string;
+  /**
+   * Multi-mode: close the list after each pick, as a single field does; a
+   * click on the field opens it again for another (the location boxes, 8 Dec
+   * 2026). Off by default: the list stays open for several picks in a row.
+   */
+  closeOnSelect?: boolean;
 }
 
 /* ---------- size styles ---------- */
@@ -158,6 +164,7 @@ const AutoSuggest = forwardRef<AutoSuggestRef, AutoSuggestProps>(
       separators,
       maxItemLength,
       itemNoun = 'value',
+      closeOnSelect = false,
     },
     ref,
   ) => {
@@ -234,6 +241,19 @@ const AutoSuggest = forwardRef<AutoSuggestRef, AutoSuggestProps>(
       },
     }));
 
+    /**
+     * Close the list after a pick. A click on an option takes focus from the
+     * input, and handing it back must not reopen the list (onFocus); the
+     * flag is set only then, or it would swallow the next real focus (a pick
+     * by Enter leaves the input focused).
+     */
+    const closeAfterPick = useCallback(() => {
+      setIsOpen(false);
+      if (typeof document !== 'undefined' && document.activeElement !== inputRef.current) {
+        skipNextFocusOpenRef.current = true;
+      }
+    }, []);
+
     const handleSelect = useCallback(
       (optionValue: string) => {
         if (multiple) {
@@ -247,17 +267,25 @@ const AutoSuggest = forwardRef<AutoSuggestRef, AutoSuggestProps>(
           }
           handleChange(current);
           setInputValue('');
+          if (closeOnSelect) closeAfterPick();
         } else {
           handleChange(optionValue);
           const opt = suggestions.find((s) => s.value === optionValue);
           setInputValue(opt?.label ?? optionValue);
-          setIsOpen(false);
-          skipNextFocusOpenRef.current = true;
+          closeAfterPick();
         }
         setActiveIndex(-1);
         inputRef.current?.focus();
       },
-      [multiple, selectedValues, isMaxReached, handleChange, suggestions],
+      [
+        multiple,
+        selectedValues,
+        isMaxReached,
+        handleChange,
+        suggestions,
+        closeOnSelect,
+        closeAfterPick,
+      ],
     );
 
     const handleRemove = useCallback(
@@ -316,6 +344,7 @@ const AutoSuggest = forwardRef<AutoSuggestRef, AutoSuggestProps>(
 
         if (multiple && splitOn !== 'none') {
           setInputValue(addItems(splitListEntry(trimmed, splitOn)));
+          if (closeOnSelect) closeAfterPick();
           return;
         }
         if (multiple) {
@@ -323,15 +352,24 @@ const AutoSuggest = forwardRef<AutoSuggestRef, AutoSuggestProps>(
             handleChange([...selectedValues, trimmed]);
           }
           setInputValue('');
+          if (closeOnSelect) closeAfterPick();
         } else {
           handleChange(trimmed);
           setInputValue(trimmed);
-          setIsOpen(false);
-          skipNextFocusOpenRef.current = true;
+          closeAfterPick();
         }
         setActiveIndex(-1);
       },
-      [multiple, splitOn, addItems, selectedValues, isMaxReached, handleChange],
+      [
+        multiple,
+        splitOn,
+        addItems,
+        selectedValues,
+        isMaxReached,
+        handleChange,
+        closeOnSelect,
+        closeAfterPick,
+      ],
     );
 
     /* ---- input change with debounce ---- */
@@ -586,8 +624,12 @@ const AutoSuggest = forwardRef<AutoSuggestRef, AutoSuggestProps>(
               disabled ? 'cursor-not-allowed bg-[var(--bg-secondary)] opacity-60' : 'cursor-text',
               SIZE_STYLES[inputSize],
             )}
-            onClick={() => {
-              if (!disabled) inputRef.current?.focus();
+            onClick={(e) => {
+              if (disabled) return;
+              inputRef.current?.focus();
+              // A click on the field opens its list, even when the input kept
+              // focus after a pick closed it; a chip's remove button doesn't
+              if (!isMaxReached && !(e.target as HTMLElement).closest('button')) setIsOpen(true);
             }}
           >
             {/* Selected tags (multi-mode) */}

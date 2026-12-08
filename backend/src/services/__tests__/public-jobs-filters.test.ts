@@ -31,6 +31,7 @@ jest.mock('../public-sanitiser', () => ({
 }));
 jest.mock('../../ingest/surface-scope', () => ({
   INDEXABLE_JOB_WHERE: {},
+  INDEXABLE_SEO_MODES: ['INDEX_MARKUP', 'INDEX_NO_MARKUP'],
   jobSurfaceWhere: jest.fn(async () => ({})),
 }));
 jest.mock('../../ingest/job-page', () => ({
@@ -64,6 +65,27 @@ beforeEach(() => {
   // …nor the place search's ids (services/places): typed places match as before
   placeIdsIndexed.mockReset();
   placeIdsIndexed.mockResolvedValue(false);
+});
+
+describe('only jobs search engines may index (the agent search, 8 Dec 2026)', () => {
+  it('keeps to the indexable SEO modes, and to jobs indexed before the field', async () => {
+    const { clauses } = await planOf({ indexableOnly: true });
+    expect(clauses).toEqual([
+      {
+        bool: {
+          should: [
+            { terms: { seoMode: ['INDEX_MARKUP', 'INDEX_NO_MARKUP'] } },
+            { bool: { must_not: { exists: { field: 'seoMode' } } } },
+          ],
+          minimum_should_match: 1,
+        },
+      },
+    ]);
+  });
+
+  it('adds nothing for any other search', async () => {
+    expect((await planOf({ query: 'sales' })).clauses).toEqual([]);
+  });
 });
 
 describe('the /jobs sidebar filters', () => {

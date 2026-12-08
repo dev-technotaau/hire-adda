@@ -455,6 +455,11 @@ const SECTIONS: Section[] = [
         description: 'Read your jobs and applications from your own systems',
       },
       {
+        label: 'Search for AI Agents',
+        href: '/developers/agents',
+        description: 'The search API for AI agents, and every page as Markdown',
+      },
+      {
         label: 'Employer Dashboard',
         href: '/employer',
         description: 'Overview of jobs, applicants and team',
@@ -723,6 +728,21 @@ const SECTIONS: Section[] = [
         description: 'Android Digital Asset Links',
         badge: 'raw',
       },
+      {
+        // Search and Markdown for AI agents (8 Dec 2026). In a browser it opens
+        // the docs page (/developers/agents, listed under For Developers)
+        label: 'Agent Search Endpoint',
+        href: '/.well-known/search',
+        description: 'The search AI agents ask instead of crawling; in a browser, its docs',
+        badge: 'raw',
+      },
+      {
+        // RFC 9727 (8 Dec 2026): the search and our other APIs, for machines
+        label: 'API Catalog',
+        href: '/.well-known/api-catalog',
+        description: 'Every public API we offer, with its documentation (RFC 9727)',
+        badge: 'raw',
+      },
     ],
   },
   {
@@ -754,6 +774,13 @@ const SECTIONS: Section[] = [
         label: 'PWA Manifest',
         href: '/manifest.webmanifest',
         description: 'Install Hire Adda as a Progressive Web App',
+        badge: 'raw',
+      },
+      {
+        // The search for AI agents described for machines (8 Dec 2026)
+        label: 'Agent Search OpenAPI',
+        href: '/developers/agents/openapi.json',
+        description: 'The search for AI agents, described in OpenAPI 3.1',
         badge: 'raw',
       },
     ],

@@ -333,10 +333,20 @@ function Select({
                     No options found
                   </div>
                 ) : (
-                  filteredOptions.map((option) => {
-                    const isSelected = multiple
-                      ? (value as string[]).includes(option.value)
-                      : (value as string) === option.value;
+                  filteredOptions.map((option, i) => {
+                    const chosen = (o: SelectOption | undefined) =>
+                      o !== undefined &&
+                      (multiple
+                        ? (value as string[]).includes(o.value)
+                        : (value as string) === o.value);
+                    const isSelected = chosen(option);
+                    // Chosen options next to each other read as one block
+                    // (8 Dec 2026): rounded only at its ends, each one's
+                    // colour reaching 1px under the next, so no white line
+                    // shows between them where the list sits between pixels
+                    // (a scaled display)
+                    const joinsAbove = isSelected && chosen(filteredOptions[i - 1]);
+                    const joinsBelow = isSelected && chosen(filteredOptions[i + 1]);
 
                     return (
                       <button
@@ -345,8 +355,11 @@ function Select({
                         onClick={() => handleSelect(option.value)}
                         className={cn(
                           'flex w-full items-center justify-between rounded-md px-3 py-2 text-sm transition-colors duration-150',
-                          'hover:bg-[var(--bg-secondary)]',
-                          isSelected && 'text-primary bg-[var(--primary-light)] font-medium',
+                          isSelected
+                            ? 'text-primary bg-[var(--primary-light)] font-medium'
+                            : 'hover:bg-[var(--bg-secondary)]',
+                          joinsAbove && 'rounded-t-none',
+                          joinsBelow && 'rounded-b-none shadow-[0_1px_0_var(--primary-light)]',
                         )}
                       >
                         <span className="truncate">{option.label}</span>

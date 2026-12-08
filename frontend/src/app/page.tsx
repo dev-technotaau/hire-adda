@@ -66,6 +66,7 @@ import { LATEST_JOBS_LIMIT } from '@/components/home/latest-jobs';
 import type { PublicJobSearchResult } from '@/services/public-jobs.service';
 import { fetchBrowseJobGroups } from '@/lib/site-lists';
 import HireSolutionsSection from '@/components/home/HireSolutionsSection';
+import CommunityFeedSection from '@/components/home/CommunityFeedSection';
 import TrustMarquee from '@/components/home/TrustMarquee';
 import HiringJourneyArt from '@/components/home/HiringJourneyArt';
 import FaqAccordion from '@/components/home/FaqAccordion';
@@ -74,6 +75,8 @@ import TestimonialCarousel from '@/components/common/TestimonialCarousel';
 import { HOME_TESTIMONIALS } from '@/data/testimonials';
 import { fetchCuratedCounts } from '@/services/curated.service';
 import { serverRenderHeaders } from '@/lib/server-api';
+import { fetchPublicCounts } from '@/lib/public-counts';
+import { publicCountText } from '@/lib/public-count-text';
 
 export const metadata: Metadata = buildMetadata({
   title: "Hire Adda: India's Leading Job Portal & Recruitment Platform",
@@ -210,42 +213,6 @@ const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api';
 // the API limits a render's calls as one visitor otherwise, and the counters showed 0
 const INTERNAL_API_URL = process.env.BACKEND_INTERNAL_URL || API_URL;
 
-interface PublicStats {
-  activeJobs: number;
-  companies: number;
-  /** Cities and towns with open jobs (13 Nov 2026: shown in place of candidates) */
-  cities: number;
-  /** Job roles with open jobs (13 Nov 2026: shown in place of applications) */
-  roles: number;
-  candidates: number;
-  /** Applications submitted — a fully on-platform action, so always accurate. */
-  applications: number;
-}
-
-const EMPTY_STATS: PublicStats = {
-  activeJobs: 0,
-  companies: 0,
-  cities: 0,
-  roles: 0,
-  candidates: 0,
-  applications: 0,
-};
-
-async function fetchPublicStats(): Promise<PublicStats> {
-  try {
-    const res = await fetch(`${INTERNAL_API_URL}/public/stats`, {
-      headers: serverRenderHeaders(),
-      next: { revalidate: 600 },
-    });
-    if (!res.ok) return EMPTY_STATS;
-    const json = await res.json();
-    // Over the defaults: a count the answer lacks is 0, never undefined
-    return { ...EMPTY_STATS, ...(json.data ?? {}) };
-  } catch {
-    return EMPTY_STATS;
-  }
-}
-
 /**
  * The latest jobs section's jobs (5 Dec 2026), as its own fetch asks for them
  * (LatestJobsSection): in the page's HTML, where search engines read their
@@ -264,12 +231,6 @@ async function fetchHomeLatestJobs(): Promise<PublicJobSearchResult | null> {
   } catch {
     return null;
   }
-}
-
-function formatNumber(n: number): string {
-  if (n >= 1000) return `${(n / 1000).toFixed(n >= 10000 ? 0 : 1).replace(/\.0$/, '')}k+`;
-  if (n > 0) return `${n}+`;
-  return '0';
 }
 
 // ---------------------------------------------------------------------------
@@ -468,7 +429,9 @@ const trustBadges = [
 
 export default async function Home() {
   const [stats, categoryCounts, latestJobs, browse] = await Promise.all([
-    fetchPublicStats(),
+    // Live jobs, companies, cities and job roles: null, or a count left out,
+    // when it can't be read, so the page never says 0 for want of a number
+    fetchPublicCounts(),
     fetchCuratedCounts(jobCategories.map((cat) => cat.slug)),
     fetchHomeLatestJobs(),
     // The biggest city and role pages, and popular searches (5 Dec 2026)
@@ -546,15 +509,21 @@ export default async function Home() {
                 </Tooltip>
               </div>
 
-              {/* Trust badges — real numbers */}
+              {/* Trust badges — real numbers. A count that couldn't be read
+                  leaves its badge out rather than say 0 */}
               <div className="mt-10 flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-[var(--text-muted)]">
-                <span className="flex items-center gap-1.5">
-                  <Building2 className="text-success h-4 w-4" /> {formatNumber(stats.companies)}{' '}
-                  Companies
-                </span>
-                <span className="flex items-center gap-1.5">
-                  <MapPin className="text-success h-4 w-4" /> {formatNumber(stats.cities)} Cities
-                </span>
+                {stats?.companies !== undefined && (
+                  <span className="flex items-center gap-1.5">
+                    <Building2 className="text-success h-4 w-4" />{' '}
+                    {publicCountText(stats.companies)} Companies
+                  </span>
+                )}
+                {stats?.cities !== undefined && (
+                  <span className="flex items-center gap-1.5">
+                    <MapPin className="text-success h-4 w-4" /> {publicCountText(stats.cities)}{' '}
+                    Cities
+                  </span>
+                )}
                 <span className="flex items-center gap-1.5">
                   <Shield className="text-success h-4 w-4" /> Verified & Secure
                 </span>
@@ -633,6 +602,11 @@ export default async function Home() {
 
       {/* Section 4.5 — Live latest jobs (real data from the public jobs API) */}
       <LatestJobsSection initial={latestJobs} />
+
+      {/* ================================================================
+                SECTION 1.4: Community Feed (only while the feed is switched on)
+            ================================================================ */}
+      <CommunityFeedSection />
 
       {/* ================================================================
                 SECTION 1.5: Hiring solutions (per pricing-guide §"Best Website Home Options")

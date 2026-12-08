@@ -1,3 +1,4 @@
+import { readPublicCounts, type PublicCounts } from '@/lib/public-count-text';
 import { serverRenderHeaders } from '@/lib/server-api';
 
 /**
@@ -24,24 +25,28 @@ export async function fetchCompanyTotal(search: Record<string, string>): Promise
 }
 
 /**
- * The counts behind the homepage's impact section (`GET /public/stats`, kept for 10 minutes),
- * for other server-rendered pages: live jobs, and every company the directory lists, whether
- * verified, unverified or unclaimed. Null when they can't be read, so that a page can say its
- * line without a number rather than say 0.
+ * The site's counts (`GET /public/stats`, kept for 10 minutes): live jobs, every company the
+ * directory lists (verified, unverified or unclaimed), and the cities and job roles with open
+ * jobs. The homepage's hero and impact band, About's numbers and the job, company and community
+ * pages' lines read them here. Null when they can't be read, and a count missing from the
+ * answer is left out (lib/public-count-text.ts), so that a page can say its line without a
+ * number rather than say 0.
  */
-export async function fetchPublicCounts(): Promise<{
-  activeJobs?: number;
-  companies?: number;
-} | null> {
+export async function fetchPublicCounts(): Promise<PublicCounts | null> {
   const apiBase =
     process.env.BACKEND_INTERNAL_URL ||
     process.env.NEXT_PUBLIC_API_URL ||
     'http://localhost:5000/api/v1';
   try {
-    const res = await fetch(`${apiBase}/public/stats`, { next: { revalidate: 600 } });
+    const res = await fetch(`${apiBase}/public/stats`, {
+      // With the server-render pass, as every page render's call has (lib/server-api.ts):
+      // without it the API counted these calls against the pod's address like a visitor's,
+      // and a refused one left the line without its number (8 Dec 2026)
+      headers: serverRenderHeaders(),
+      next: { revalidate: 600 },
+    });
     if (!res.ok) return null;
-    const body = await res.json();
-    return body?.data ?? null;
+    return readPublicCounts((await res.json())?.data);
   } catch {
     return null;
   }
