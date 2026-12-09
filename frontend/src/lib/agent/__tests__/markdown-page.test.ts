@@ -9,6 +9,7 @@ import type { AddressInfo } from 'node:net';
 import { NextRequest } from 'next/server';
 import {
   answerAsMarkdown,
+  answerMarkdownAddress,
   isMarkdownRender,
   markdownQuery,
   MARKDOWN_RENDER_HEADER,
@@ -281,5 +282,96 @@ describe('answerAsMarkdown', () => {
     expect(slow?.status).toBe(200);
     expect(other).toBeNull();
     expect(agentMarkdownStats().events.busy).toBe(before + 1);
+  });
+});
+
+describe('pages at their .md addresses (9 Dec 2026)', () => {
+  const AGENT = { host: 'hireadda.in', 'x-real-ip': '203.0.113.9' };
+  const at = (path: string, headers: Record<string, string> = AGENT, method = 'GET') =>
+    new NextRequest(`https://hireadda.in${path}`, { headers, method });
+
+  it('answers the page as Markdown whatever the Accept, with Content-Usage', async () => {
+    const res = await answerMarkdownAddress(
+      at('/about.md', { ...AGENT, accept: 'text/html' }),
+      '/about',
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('text/markdown; charset=utf-8');
+    expect(res.headers.get('content-signal')).toBe('ai-train=yes, search=yes, ai-input=yes');
+    expect(res.headers.get('content-usage')).toBe('train-ai=y, ai-use=y, search=y');
+    expect(await res.text()).toContain('# About Hire Adda');
+    expect(seen.map((s) => s.path)).toEqual(['/about']);
+  });
+
+  it('keeps the query, and the page found by Accept shares its kept copy', async () => {
+    await answerMarkdownAddress(at('/jobs.md?page=2'), '/jobs');
+    expect(seen[0].path).toBe('/jobs?page=2');
+    const byAccept = await answerAsMarkdown(req('/jobs?page=2'));
+    expect(byAccept?.headers.get('x-agent-markdown')).toBe('HIT');
+  });
+
+  it('leads a redirect to the .md address of where the page went, and only there', async () => {
+    const [byAccept, atAddress] = await Promise.all([
+      answerAsMarkdown(req('/moved')),
+      answerMarkdownAddress(at('/moved.md'), '/moved'),
+    ]);
+    expect(byAccept?.headers.get('location')).toBe('https://hireadda.in/new-place');
+    expect(atAddress.status).toBe(308);
+    expect(atAddress.headers.get('location')).toBe('https://hireadda.in/new-place.md');
+    expect(await atAddress.text()).toBe('Moved to https://hireadda.in/new-place.md\n');
+  });
+
+  it('answers 404 for a page that can’t be read as Markdown: there is no HTML page to send', async () => {
+    const res = await answerMarkdownAddress(at('/feed.md'), '/feed');
+    expect(res.status).toBe(404);
+    expect(res.headers.get('x-robots-tag')).toBe('noindex');
+    expect(res.headers.get('content-usage')).toBe('train-ai=n, ai-use=n, search=n');
+    expect(await res.text()).toBe('There is no Markdown copy of /feed.\n');
+  });
+
+  it('answers 503 with Retry-After past the renders it may run at once', async () => {
+    process.env.AGENT_MARKDOWN_CONCURRENCY = '1';
+    const [, busy] = await Promise.all([
+      answerAsMarkdown(req('/wait')),
+      new Promise((r) => setTimeout(r, 50)).then(() =>
+        answerMarkdownAddress(at('/other.md'), '/other'),
+      ),
+    ]);
+    expect(busy.status).toBe(503);
+    expect(busy.headers.get('retry-after')).toBe('5');
+  });
+
+  it('says no to search, AI answers and training for a page kept out of search engines', async () => {
+    const res = await answerMarkdownAddress(at('/hidden-job.md'), '/hidden-job');
+    expect(res.headers.get('content-signal')).toBe('ai-train=no, search=no, ai-input=no');
+    expect(res.headers.get('content-usage')).toBe('train-ai=n, ai-use=n, search=n');
+  });
+
+  it('has no copy of a signed-in area or a sign-in page, and none when switched off', async () => {
+    for (const target of ['/candidate/profile', '/auth/login', '/billing/plans']) {
+      const res = await answerMarkdownAddress(at(`${target}.md`), target);
+      expect(res.status).toBe(404);
+    }
+    process.env.AGENT_MARKDOWN = 'off';
+    expect((await answerMarkdownAddress(at('/about.md'), '/about')).status).toBe(404);
+    expect(seen).toHaveLength(0);
+  });
+
+  it('takes GET and HEAD only, and renders nothing for Next’s own fetch', async () => {
+    const post = await answerMarkdownAddress(at('/about.md', AGENT, 'POST'), '/about');
+    expect(post.status).toBe(405);
+    expect(post.headers.get('allow')).toBe('GET, HEAD');
+    const head = await answerMarkdownAddress(at('/about.md', AGENT, 'HEAD'), '/about');
+    expect(head.status).toBe(200);
+    expect(await head.text()).toBe('');
+    seen.length = 0;
+    for (const nextFetch of [{ rsc: '1' }, { 'next-router-prefetch': '1' }]) {
+      const res = await answerMarkdownAddress(
+        at('/about.md', { ...AGENT, ...nextFetch }),
+        '/about',
+      );
+      expect(res.status).toBe(204);
+    }
+    expect(seen).toHaveLength(0);
   });
 });

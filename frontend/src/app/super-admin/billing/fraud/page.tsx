@@ -16,7 +16,6 @@ import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
 import Select from '@/components/ui/Select';
-import BillingNav from '@/components/super-admin/billing/BillingNav';
 import AdminFilterBar from '@/components/super-admin/billing/AdminFilterBar';
 import EmptyState from '@/components/super-admin/billing/EmptyState';
 import MetricCard from '@/components/super-admin/billing/MetricCard';
@@ -75,11 +74,10 @@ export default function SuperAdminFraud() {
   return (
     <DashboardLayout requiredRole={ROLE} requiredPermission="billing.fraud.view">
       <div className="space-y-6">
-        <BillingNav active="fraud" />
         <PageHeader
           variant="admin"
           icon={ShieldAlert}
-          title="Fraud detection"
+          title="Fraud queue"
           description={'Review flagged events + tune rules'}
           actions={
             <div className="flex gap-2">

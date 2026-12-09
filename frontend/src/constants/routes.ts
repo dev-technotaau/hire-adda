@@ -29,13 +29,15 @@ export const ROUTES = {
     DISCLAIMER: '/disclaimer',
     /** Security and the vulnerability disclosure policy */
     SECURITY: '/security',
+    /** How the site is hosted and what it does to use less energy (carbon.txt's disclosure) */
+    SUSTAINABILITY: '/sustainability',
     /** Legal & Docs: every policy and docs page in one place */
     LEGAL: '/legal',
     /** For developers: webhooks, the integrations API, and search for AI agents */
     DEVELOPERS: '/developers',
     DEVELOPERS_WEBHOOKS: '/developers/webhooks',
     DEVELOPERS_API: '/developers/api',
-    /** Search and Markdown for AI agents (8 Dec 2026; the search is /.well-known/search) */
+    /** Search, Markdown and MCP for AI agents (8 Dec 2026; the search is /.well-known/search, the MCP server /mcp) */
     DEVELOPERS_AGENTS: '/developers/agents',
     COMPANY: (id: string) => `/company/${id}`,
     JOBS: '/jobs',
@@ -340,6 +342,7 @@ export const PUBLIC_ROUTES = [
   ROUTES.PUBLIC.ACCESSIBILITY,
   ROUTES.PUBLIC.DISCLAIMER,
   ROUTES.PUBLIC.SECURITY,
+  ROUTES.PUBLIC.SUSTAINABILITY,
   ROUTES.PUBLIC.LEGAL,
   ROUTES.PUBLIC.DEVELOPERS,
   ROUTES.PUBLIC.DEVELOPERS_WEBHOOKS,

@@ -7,7 +7,7 @@ import JsonLd from '@/components/seo/JsonLd';
 import { generateMetadata as buildMetadata } from '@/components/common/SEO';
 import { graph, webPageSchema } from '@/lib/json-ld';
 import { ROUTES } from '@/constants/routes';
-import { PARTNER_API } from '@/lib/api-catalog';
+import { PARTNER_API, PARTNER_OPENAPI } from '@/lib/api-catalog';
 
 /**
  * /employers/feeds — how an employer, staffing firm or partner sends us its
@@ -313,7 +313,15 @@ export default function EmployerFeedsPage() {
               </table>
             </div>
             <p className="mt-3 text-sm text-[var(--text-muted)]">
-              Base address: <code>{API_BASE}</code>
+              Base address: <code>{API_BASE}</code>. Described in OpenAPI 3.1, for tools that read
+              it (no key needed):{' '}
+              <a
+                href={PARTNER_OPENAPI}
+                className="text-primary font-medium break-all hover:underline"
+              >
+                {PARTNER_OPENAPI}
+              </a>
+              .
             </p>
 
             <h3 className="mt-6 font-semibold text-[var(--text)]">A request</h3>

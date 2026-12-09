@@ -7,7 +7,6 @@ import DashboardLayout from '@/components/layout/DashboardLayout';
 import PageHeader from '@/components/layout/PageHeader';
 import Card from '@/components/ui/Card';
 import Spinner from '@/components/ui/Spinner';
-import BillingNav from '@/components/super-admin/billing/BillingNav';
 import MetricCard from '@/components/super-admin/billing/MetricCard';
 import EmptyState from '@/components/super-admin/billing/EmptyState';
 import { superAdminBillingService } from '@/services/super-admin-billing.service';
@@ -125,8 +124,6 @@ export default function CouponAnalyticsPage() {
       requiredPermission="billing.coupons.analytics"
     >
       <div className="space-y-6">
-        <BillingNav active="coupons" />
-
         <PageHeader
           variant="admin"
           icon={BarChart3}

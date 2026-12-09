@@ -308,6 +308,29 @@ describe('recruitment agencies and plans', () => {
     expect(results.some((r) => r.url.endsWith('/pricing/vendor-connect'))).toBe(false);
   });
 
+  it('says how a plan is paid: once for its days, or renewing every so many days', () => {
+    const billed = (price: ApiPlan['price']) =>
+      rankResults({
+        question: 'employer premium price',
+        api: api({ plans: [plan({ price })] }),
+        types: ['pages'],
+        limit: 5,
+        origin: ORIGIN,
+      })[0].facts.find(([label]) => label === 'Billed')?.[1];
+    expect(billed({ amount: 199, currency: 'INR', cycle: 'ONE_TIME', days: 30 })).toBe(
+      'Once, for 30 days',
+    );
+    // Vendor Connect: a custom cycle of 15 days, which read "As agreed" until 9 Dec 2026
+    expect(billed({ amount: 499, currency: 'INR', cycle: 'CUSTOM', days: 15 })).toBe(
+      'Every 15 days, renewing automatically',
+    );
+    // An older API, without the days
+    expect(billed({ amount: 499, currency: 'INR', cycle: 'CUSTOM' })).toBe('As agreed');
+    expect(billed({ amount: 499, currency: 'INR', cycle: 'MONTHLY', days: 30 })).toBe(
+      'Every month',
+    );
+  });
+
   it('says when a plan is priced on request', () => {
     const [first] = rankResults({
       question: 'vendor connect price',

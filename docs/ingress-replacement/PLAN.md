@@ -152,6 +152,7 @@ Each item becomes one or more checks in the parity suite (Phase 0). The new fron
 - **G6. Rate-limit rejections answer 503, not 429.** Kept by default; decision D4.
 - **G7. The server can be reached without Cloudflare** (post-quantum plan, side finding). Out of scope. The new front door keeps today's behaviour, and Cloudflare Authenticated Origin Pulls can follow later.
 - **G8. Argo Rollouts is installed from an unpinned chart.** Pinned in step 8.1d.
+- **G9. The webmail has no robots.txt, so its sign-in page can be indexed** (found 9 Dec 2026, after the move). Fixed on the new front door: it answers mail.hireadda.in/robots.txt itself (`Disallow: /` for every crawler), and every webmail answer says `X-Robots-Tag: noindex, nofollow` (routes.yaml). The mail server isn't touched.
 
 ---
 

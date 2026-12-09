@@ -26,7 +26,6 @@ import DashboardLayout from '@/components/layout/DashboardLayout';
 import PageHeader from '@/components/layout/PageHeader';
 import Card from '@/components/ui/Card';
 import Spinner from '@/components/ui/Spinner';
-import BillingNav from '@/components/super-admin/billing/BillingNav';
 import {
   superAdminBillingService,
   type FinancialDashboard,
@@ -131,12 +130,10 @@ export default function SuperAdminBillingDashboard() {
   return (
     <DashboardLayout requiredRole={ROLE} requiredPermission="billing.dashboard">
       <div className="space-y-6">
-        <BillingNav active="dashboard" />
-
         <PageHeader
           variant="admin"
           icon={DollarSign}
-          title="Financial control center"
+          title="Financial centre"
           description={
             <>
               KPIs computed live · refreshed{' '}
@@ -344,7 +341,7 @@ function ActionQueue({ queue }: { queue: FinancialDashboard['actionQueue'] }) {
     {
       label: 'Webhooks failed',
       count: queue.webhooksFailed,
-      href: '/super-admin/billing/transactions',
+      href: '/super-admin/billing/webhooks?status=FAILED',
     },
   ];
   const total = items.reduce((s, i) => s + i.count, 0);

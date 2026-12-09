@@ -7,7 +7,7 @@ import JsonLd from '@/components/seo/JsonLd';
 import { generateMetadata as buildMetadata } from '@/components/common/SEO';
 import { graph, webPageSchema } from '@/lib/json-ld';
 import { Code, Contents, FieldTable, Section, SubHeading } from '@/components/developers/DocParts';
-import { INTEGRATIONS_API } from '@/lib/api-catalog';
+import { INTEGRATIONS_API, INTEGRATIONS_OPENAPI } from '@/lib/api-catalog';
 
 /**
  * /developers/api — the read-only integrations API (11 Nov 2026; backend
@@ -202,6 +202,17 @@ export default function IntegrationsApiDocsPage() {
           <Section id="endpoints" title="Endpoints">
             <p>
               Base address: <code>{BASE}</code>
+            </p>
+            <p>
+              The same, for tools that read OpenAPI 3.1 (code generators, API clients, AI agents):{' '}
+              <a
+                href={INTEGRATIONS_OPENAPI}
+                className="text-primary font-medium break-all hover:underline"
+              >
+                {INTEGRATIONS_OPENAPI}
+              </a>
+              . It needs no key, and is made from the checks the API itself runs, so it always
+              matches.
             </p>
             <FieldTable rows={ENDPOINTS} />
             <SubHeading>Query options for the lists</SubHeading>

@@ -6,7 +6,6 @@ import DashboardLayout from '@/components/layout/DashboardLayout';
 import PageHeader from '@/components/layout/PageHeader';
 import Card from '@/components/ui/Card';
 import Spinner from '@/components/ui/Spinner';
-import BillingNav from '@/components/super-admin/billing/BillingNav';
 import MetricCard from '@/components/super-admin/billing/MetricCard';
 import RevenueChart from '@/components/super-admin/billing/RevenueChart';
 import Sparkline from '@/components/super-admin/billing/Sparkline';
@@ -155,8 +154,6 @@ export default function SuperAdminBillingAnalyticsPage() {
   return (
     <DashboardLayout requiredRole={['ADMIN', 'SUPER_ADMIN']} requiredPermission="billing.dashboard">
       <div className="space-y-6">
-        <BillingNav active="analytics" />
-
         <PageHeader
           variant="admin"
           icon={BarChart3}

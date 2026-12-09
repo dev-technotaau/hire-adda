@@ -20,9 +20,17 @@ import { usableScopes, type ApiKeyContext } from './api-keys';
  * take `updatedSince` so an integration can fetch only what changed.
  */
 
-const JOB_STATUSES = ['DRAFT', 'PENDING_REVIEW', 'OPEN', 'PAUSED', 'CLOSED', 'EXPIRED'] as const;
+/** The statuses a list may filter by (its OpenAPI description, webhooks/openapi.ts, reads these) */
+export const JOB_STATUSES = [
+  'DRAFT',
+  'PENDING_REVIEW',
+  'OPEN',
+  'PAUSED',
+  'CLOSED',
+  'EXPIRED',
+] as const;
 
-const APPLICATION_STATUSES = [
+export const APPLICATION_STATUSES = [
   'APPLIED',
   'VIEWED',
   'SHORTLISTED',
@@ -32,6 +40,10 @@ const APPLICATION_STATUSES = [
   'HIRED',
   'WITHDRAWN',
 ] as const;
+
+/** A list's page: this many rows unless `limit` asks for another number, up to the most */
+export const LIST_LIMIT_DEFAULT = 25;
+export const LIST_LIMIT_MAX = 100;
 
 const csv = <T extends string>(allowed: readonly T[]) =>
   z
@@ -48,7 +60,7 @@ const csv = <T extends string>(allowed: readonly T[]) =>
 export const listJobsQuery = z.object({
   status: csv(JOB_STATUSES).optional(),
   updatedSince: z.coerce.date().optional(),
-  limit: z.coerce.number().int().min(1).max(100).optional(),
+  limit: z.coerce.number().int().min(1).max(LIST_LIMIT_MAX).optional(),
   cursor: z.string().max(200).optional(),
 });
 
@@ -56,7 +68,7 @@ export const listApplicationsQuery = z.object({
   jobId: z.string().max(64).optional(),
   status: csv(APPLICATION_STATUSES).optional(),
   updatedSince: z.coerce.date().optional(),
-  limit: z.coerce.number().int().min(1).max(100).optional(),
+  limit: z.coerce.number().int().min(1).max(LIST_LIMIT_MAX).optional(),
   cursor: z.string().max(200).optional(),
 });
 
@@ -124,7 +136,7 @@ export async function apiMe(ctx: ApiKeyContext) {
 }
 
 export async function apiListJobs(ctx: ApiKeyContext, q: z.infer<typeof listJobsQuery>) {
-  const limit = q.limit ?? 25;
+  const limit = q.limit ?? LIST_LIMIT_DEFAULT;
   const where: Prisma.JobPostWhereInput = {
     companyId: ctx.companyId,
     ...(q.status?.length ? { status: { in: q.status } } : {}),
@@ -157,7 +169,7 @@ export async function apiListApplications(
   ctx: ApiKeyContext,
   q: z.infer<typeof listApplicationsQuery>
 ) {
-  const limit = q.limit ?? 25;
+  const limit = q.limit ?? LIST_LIMIT_DEFAULT;
   const where: Prisma.JobApplicationWhereInput = {
     job: { companyId: ctx.companyId },
     ...(q.jobId ? { jobId: q.jobId } : {}),

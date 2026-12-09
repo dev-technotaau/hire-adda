@@ -23,6 +23,7 @@ import {
   listJobsQuery,
 } from '../services/webhooks/public-api';
 import { sendDocument } from '../utils/send-document';
+import { integrationsOpenApiDoc } from '../controllers/well-known.controller';
 
 /**
  * /api/v1/integrations — the read-only API for a company's own systems
@@ -30,9 +31,9 @@ import { sendDocument } from '../utils/send-document';
  *
  * Mounted in app.ts before the per-IP API limiter and CSRF: callers carry an
  * API key, not a session. Every request is authenticated by the key, then
- * its scope and its own rate limit. Two routes need no key: the webhook
- * event catalogue (the developer page reads it) and the signed CV links in
- * webhook messages.
+ * its scope and its own rate limit. Three routes need no key: the webhook
+ * event catalogue (the developer page reads it), the signed CV links in
+ * webhook messages, and this API's OpenAPI description.
  */
 
 type KeyRequest = Request & { apiKey?: ApiKeyContext };
@@ -75,6 +76,9 @@ router.get(
     sendDocument(res, file, 'attachment');
   })
 );
+
+/** This API described for machines (OpenAPI 3.1; the API catalog's service-desc, 9 Dec 2026) */
+router.get('/openapi.json', integrationsOpenApiDoc);
 
 // ── With a key ──
 

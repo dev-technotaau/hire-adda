@@ -234,10 +234,6 @@ const nextConfig: NextConfig = {
         headers: [{ key: 'Content-Type', value: 'text/plain; charset=utf-8' }],
       },
       {
-        source: '/.well-known/security.txt',
-        headers: [{ key: 'Content-Type', value: 'text/plain; charset=utf-8' }],
-      },
-      {
         // Apple Universal Links — must be served as JSON WITHOUT a file
         // extension, and Content-Type must be application/json. Apple's
         // swcd crawler is strict about both.
@@ -259,7 +255,8 @@ const nextConfig: NextConfig = {
         headers: [{ key: 'Content-Type', value: 'application/json' }],
       },
       {
-        // EFF DNT Policy — plain text. Advisory (RFC 7231 / EFF DNT v1.0).
+        // How we honour Do Not Track and Global Privacy Control: our own policy
+        // in plain text (not the EFF's DNT Policy wording; 9 Dec 2026)
         source: '/.well-known/dnt-policy.txt',
         headers: [{ key: 'Content-Type', value: 'text/plain; charset=utf-8' }],
       },
@@ -269,32 +266,33 @@ const nextConfig: NextConfig = {
         headers: [{ key: 'Content-Type', value: 'application/trafficadvice+json' }],
       },
       {
-        // llms-full.txt — extended deep-crawl manifest companion to llms.txt.
+        // llms-full.txt — the full guide for AI assistants (app/llms-full.txt/route.ts).
         source: '/llms-full.txt',
         headers: [{ key: 'Content-Type', value: 'text/plain; charset=utf-8' }],
       },
       {
-        // carbon.txt — sustainability / green-hosting disclosure.
+        // carbon.txt — how the site is hosted, carbontxt.org syntax 0.6 (TOML;
+        // app/carbon.txt/route.ts, lib/sustainability.ts).
         source: '/carbon.txt',
         headers: [{ key: 'Content-Type', value: 'text/plain; charset=utf-8' }],
       },
       {
-        // humans.txt — plain-text team credits.
+        // humans.txt — who makes the site and what it's built with (app/humans.txt/route.ts).
         source: '/humans.txt',
         headers: [{ key: 'Content-Type', value: 'text/plain; charset=utf-8' }],
       },
       {
-        // ads.txt — plain-text IAB declaration.
+        // ads.txt — IAB ads.txt 1.1: no sellers, so the standard's placeholder record.
         source: '/ads.txt',
         headers: [{ key: 'Content-Type', value: 'text/plain; charset=utf-8' }],
       },
       {
-        // ai.txt — Spawning.ai training opt-out.
+        // ai.txt — what AI may use our content for (app/ai.txt/route.ts).
         source: '/ai.txt',
         headers: [{ key: 'Content-Type', value: 'text/plain; charset=utf-8' }],
       },
       {
-        // llms.txt — LLM content-use policy (llmstxt.org convention).
+        // llms.txt — the guide for AI assistants, llmstxt.org (app/llms.txt/route.ts).
         source: '/llms.txt',
         headers: [{ key: 'Content-Type', value: 'text/plain; charset=utf-8' }],
       },
@@ -408,12 +406,19 @@ const nextConfig: NextConfig = {
     return [
       // ── Canonical / well-known ─────────────────────────────────────────
       {
-        // RFC 8615 well-known convention. Password managers probe this
-        // URL when a user wants to rotate their credentials, and browsers
-        // (Chrome, Edge) surface a "Change password" button in the
+        // A Well-Known URL for Changing Passwords (W3C). Password managers
+        // probe this URL when a user wants to rotate their credentials, and
+        // browsers (Chrome, Edge) surface a "Change password" button in the
         // compromised-credentials UI when it's present.
+        //
+        // /settings opens the signed-in role's own settings, whose first tab
+        // holds the password section (lib/account-links.ts); signed out, it
+        // asks for sign-in and comes back. Until 9 Dec 2026 this went to
+        // /auth/reset-password, the page an emailed reset link opens, which
+        // needs that link's token. (Passkeys are /settings/security, named
+        // in /.well-known/passkey-endpoints, lib/well-known.ts.)
         source: '/.well-known/change-password',
-        destination: '/auth/reset-password',
+        destination: '/settings',
         permanent: false, // 307 — URL could change between releases
       },
       {
@@ -421,7 +426,8 @@ const nextConfig: NextConfig = {
         // /.well-known/security.txt as the canonical location, but many
         // scanners, bug-bounty triage tools and researchers still probe the
         // root first — where we were returning 404. A 301 costs nothing and
-        // means a would-be reporter always lands on the real policy.
+        // means a would-be reporter always lands on the real policy, which
+        // proxy.ts makes (lib/well-known.ts, 9 Dec 2026: Expires renews itself).
         source: '/security.txt',
         destination: '/.well-known/security.txt',
         permanent: true, // 301 — the canonical location is fixed by the RFC

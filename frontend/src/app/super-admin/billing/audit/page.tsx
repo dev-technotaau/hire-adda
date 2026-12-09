@@ -7,7 +7,6 @@ import DashboardLayout from '@/components/layout/DashboardLayout';
 import PageHeader from '@/components/layout/PageHeader';
 import Card from '@/components/ui/Card';
 import Spinner from '@/components/ui/Spinner';
-import BillingNav from '@/components/super-admin/billing/BillingNav';
 import EmptyState from '@/components/super-admin/billing/EmptyState';
 import Pagination from '@/components/super-admin/billing/Pagination';
 import AdminFilterBar from '@/components/super-admin/billing/AdminFilterBar';
@@ -254,12 +253,10 @@ export default function SuperAdminBillingAuditPage() {
   return (
     <DashboardLayout requiredRole={['ADMIN', 'SUPER_ADMIN']} requiredPermission="billing.audit">
       <div className="space-y-6">
-        <BillingNav active="audit" />
-
         <PageHeader
           variant="admin"
           icon={ShieldCheck}
-          title="Audit log"
+          title="Billing audit log"
           description={
             <>
               Every billing action — order creation, payment capture, refund, subscription change,

@@ -116,7 +116,7 @@ export function searchOpenApi(origin: string): Record<string, unknown> {
       contact: { name: 'Hire Adda', url: `${origin}/contact` },
     },
     externalDocs: {
-      description: 'Search and Markdown for AI agents',
+      description: 'Search, Markdown and MCP for AI agents',
       url: `${origin}${AGENT_DOCS_PATH}`,
     },
     servers: [{ url: origin }],

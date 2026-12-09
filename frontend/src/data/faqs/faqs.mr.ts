@@ -44,7 +44,7 @@ const MR_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'about-hire-adda': {
     question: 'Hire Adda म्हणजे काय?',
     answer:
-      'Hire Adda एक India-first hiring platform आहे जे नोकरी शोधणारे, नियोक्ते आणि recruitment vendors यांना एकाच stack वर एकत्र आणते. आम्ही पारंपरिक job-posting ला searchable CV database, AI-powered job matching, assisted hiring (आमचे team तुमच्यासाठी CVs source करते), आणि vendor marketplace सह जोडतो — सर्व INR मध्ये, GST-compliant, आणि भारतीय hiring market साठी बांधले गेले.',
+      'Hire Adda एक India-first hiring platform आहे जे नोकरी शोधणारे, नियोक्ते आणि recruitment vendors यांना एकाच stack वर एकत्र आणते. आम्ही पारंपरिक job-posting ला searchable CV database, प्रत्येक job आणि applicant साठी match score, assisted hiring (आमचे team तुमच्यासाठी CVs source करते), आणि vendor marketplace सह जोडतो — सर्व INR मध्ये, GST-compliant, आणि भारतीय hiring market साठी बांधले गेले.',
   },
   'regions-served': {
     question: 'Hire Adda कोणत्या प्रदेश आणि शहरांमध्ये सेवा देते?',
@@ -159,7 +159,7 @@ const MR_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'candidate-recommendations': {
     question: 'Job recommendations कशी generate केली जातात?',
     answer:
-      'Recommendations तीन signals एकत्र करतात: (1) आपले profile आणि job च्या required skills मधील skills overlap (recency-weighted), (2) Google Cloud Talent च्या AI matching, (3) आपल्या historical interaction (applies, saves, dismissals) पासून आपल्या preferences शिकणे. Recommendations प्रत्येक 4 तासांनी refresh होतात — आपण Recommendations page वरून manually देखील refresh करू शकता.',
+      'Recommendations Hire Adda च्या match engine मधून येतात. ते प्रत्येक open job ला आपल्या profile शी नऊ भागांवर 0 ते 100 पर्यंत score करते: role, skills, experience, location, field, salary, job type, work mode आणि education; 45 किंवा त्याहून जास्त score असलेल्या jobs, सर्वोत्तम आधी, सुचवते. आपण जे करता तेही मोजले जाते: ज्या jobs वर आपण apply केले किंवा ज्या नाकारल्या, त्या वगळल्या जातात; आपण save, apply किंवा search करता तशा jobs आणि आपण follow करता त्या companies च्या jobs वर येतात; आपण नाकारलेले roles, companies आणि ठिकाणे खाली जातात. यादी जास्तीत जास्त दर 10 मिनिटांनी एकदा नव्याने तयार होते, आणि Recommendations page वरील Refresh button सर्वात नवी यादी दाखवते. Candidate Premium सह आपल्यासाठी सर्वात महत्त्वाचे काय (salary, remote काम, पुढचा टप्पा इत्यादी) हेही सांगता येते, आणि क्रम त्यानुसार ठरतो.',
   },
   'candidate-interview-prep': {
     question: 'Hire Adda interview preparation सह मदत करते का?',
@@ -184,7 +184,7 @@ const MR_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'candidate-mock-interview': {
     question: 'Hire Adda mock interviews ऑफर करते का?',
     answer:
-      'AI-powered mock interviews निवडक roles (software engineering, sales, customer support) साठी beta मध्ये आहेत. System role-specific questions विचारते, आपला audio response record करते, आणि answer structure, filler words आणि उल्लेख केलेल्या key skills वर feedback देते. Premium candidates साठी विनामूल्य available, महिन्याला 3 mock sessions पर्यंत. आपले role scope मध्ये असताना Dashboard → Mock Interview वरून open करा.',
+      'नाही, Hire Adda mock interviews घेत नाही. आपण पहिली नोकरी शोधत असाल, तर Candidate Premium च्या Fresher toolkit मध्ये interview prep आहे: आपल्या profile मधून भरलेला "tell me about yourself" चा draft, आणि HR round व आपल्या प्रकारच्या role चे प्रश्न, प्रत्येकासोबत तो का विचारला जातो आणि त्याचे उत्तर कसे द्यावे. आपल्या dashboard मधील Interview Prep मधून उघडा.',
   },
   'candidate-salary-research': {
     question: 'Apply करण्यापूर्वी मी salaries research करू शकतो का?',

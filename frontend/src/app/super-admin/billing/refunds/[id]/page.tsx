@@ -8,7 +8,6 @@ import DashboardLayout from '@/components/layout/DashboardLayout';
 import PageHeader from '@/components/layout/PageHeader';
 import Card from '@/components/ui/Card';
 import Spinner from '@/components/ui/Spinner';
-import BillingNav from '@/components/super-admin/billing/BillingNav';
 import StatusBadge from '@/components/super-admin/billing/StatusBadge';
 import AdminDetailCard from '@/components/super-admin/billing/AdminDetailCard';
 import { superAdminBillingService } from '@/services/super-admin-billing.service';
@@ -93,7 +92,6 @@ export default function SuperAdminRefundDetailPage() {
         requiredPermission="billing.refunds.view"
       >
         <div className="space-y-6">
-          <BillingNav active="refunds" />
           <Card padding="lg">
             <p className="text-sm text-red-600">{error ?? 'Refund not found.'}</p>
             <Link
@@ -114,8 +112,6 @@ export default function SuperAdminRefundDetailPage() {
       requiredPermission="billing.refunds.view"
     >
       <div className="space-y-6">
-        <BillingNav active="refunds" />
-
         <PageHeader
           variant="admin"
           icon={RotateCcw}

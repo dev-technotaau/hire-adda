@@ -16,6 +16,8 @@
  *
  * If the API fails, the help answers and pages still answer, and the reply
  * says what couldn't be searched; with nothing at all, 503 and Retry-After.
+ * Steps 2 and 3 are runAgentSearch, which our MCP server's search tool asks
+ * too (lib/agent/mcp, 9 Dec 2026): one search, one set of limits and counts.
  * Answers are never stored anywhere (no-store), never indexed (X-Robots-Tag)
  * and never set a cookie. A browser (HTML first in its Accept) asking nothing
  * goes to the docs page, and sees answers as text/plain, which it can show.
@@ -24,9 +26,16 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { prefersHtml } from '../accept';
 import { markdownTokens } from '../markdown';
 import { agentSearchEvents } from '../markdown-store';
-import { AGENT_DOCS_PATH, agentSearchOn, CONTENT_SIGNAL, siteOrigin } from '../site';
+import { AGENT_DOCS_PATH, agentSearchOn, CONTENT_SIGNAL, CONTENT_USAGE, siteOrigin } from '../site';
 import { visitorOf } from '../visitor';
-import { answerJson, answerMarkdown, errorBody, usageJson, usageMarkdown } from './format';
+import {
+  answerJson,
+  answerMarkdown,
+  errorBody,
+  type SearchAnswer,
+  usageJson,
+  usageMarkdown,
+} from './format';
 import { apiCatalogLink } from '@/lib/api-catalog';
 import { countSearchedPages } from './counts';
 import { readSearchRequest, SEARCH_METHODS, type SearchType } from './request';
@@ -66,6 +75,7 @@ function respond(
     'X-Robots-Tag': 'noindex, nofollow',
     'X-Content-Type-Options': 'nosniff',
     'Content-Signal': CONTENT_SIGNAL,
+    'Content-Usage': CONTENT_USAGE,
     // Its docs, and the catalog of our APIs it's listed in (RFC 9727)
     Link: `<${origin}${AGENT_DOCS_PATH}>; rel="service-doc", ${apiCatalogLink(origin)}`,
     ...extra,
@@ -86,7 +96,7 @@ function respond(
 
 /** The API's answer for the question, as the agent: null when it can't answer */
 async function askApi(
-  request: NextRequest,
+  asker: Headers,
   q: string,
   limit: number,
   sources: string[],
@@ -103,11 +113,11 @@ async function askApi(
   const headers = new Headers({ accept: 'application/json' });
   const secret = process.env.BFF_SECRET;
   if (secret) headers.set('x-bff-secret', secret);
-  const forwarded = request.headers.get('x-forwarded-for') || request.headers.get('x-real-ip');
+  const forwarded = asker.get('x-forwarded-for') || asker.get('x-real-ip');
   if (forwarded) headers.set('x-forwarded-for', forwarded);
-  const visitor = visitorOf(request.headers);
+  const visitor = visitorOf(asker);
   if (visitor) headers.set('x-real-ip', visitor);
-  const agent = request.headers.get('user-agent');
+  const agent = asker.get('user-agent');
   if (agent) headers.set('user-agent', agent.slice(0, 512));
   try {
     const res = await fetch(url, {
@@ -201,6 +211,64 @@ export async function agentSearchResponse(request: NextRequest): Promise<NextRes
     );
   }
 
+  const run = await runAgentSearch(request.headers, { q, limit, types });
+  if (run.kind === 'limited') {
+    return respond(
+      request,
+      429,
+      format,
+      errorBody(format, 'RATE_LIMITED', RATE_LIMITED_TEXT, origin),
+      { 'Retry-After': run.retryAfter },
+    );
+  }
+  if (run.kind === 'refused') {
+    return respond(request, 400, format, errorBody(format, 'BAD_QUESTION', run.message, origin));
+  }
+  if (run.kind === 'unavailable') {
+    return respond(
+      request,
+      503,
+      format,
+      errorBody(format, 'SEARCH_UNAVAILABLE', UNAVAILABLE_TEXT, origin),
+      { 'Retry-After': '30' },
+    );
+  }
+  return respond(
+    request,
+    200,
+    format,
+    format === 'json' ? answerJson(run.answer, origin) : answerMarkdown(run.answer),
+  );
+}
+
+/** A question for the search, from either door: /.well-known/search or the MCP server */
+export interface SearchAsk {
+  q: string;
+  limit: number;
+  types: SearchType[];
+}
+
+export type SearchRun =
+  | { kind: 'answer'; answer: SearchAnswer }
+  /** The API's limit for the agent's address (30 a minute) */
+  | { kind: 'limited'; retryAfter: string }
+  /** The API couldn't read the question */
+  | { kind: 'refused'; message: string }
+  /** The API failed and nothing else answered */
+  | { kind: 'unavailable' };
+
+export const RATE_LIMITED_TEXT = 'Too many questions from this address: at most 30 a minute.';
+export const UNAVAILABLE_TEXT = 'Search is unavailable just now. Try again in a minute.';
+
+/**
+ * One question searched (steps 2 and 3): the API, asked as the agent whose
+ * request's headers these are, then this site's own help answers and pages,
+ * ranked together. Counts what happened (frontend_agent_search_events).
+ */
+export async function runAgentSearch(asker: Headers, ask: SearchAsk): Promise<SearchRun> {
+  const origin = siteOrigin();
+  const events = agentSearchEvents();
+  const { q, limit, types } = ask;
   const sources = [
     ...new Set(types.map((t) => API_SOURCES[t]).filter((s): s is string => Boolean(s))),
   ];
@@ -208,25 +276,14 @@ export async function agentSearchResponse(request: NextRequest): Promise<NextRes
   let apiFailed = false;
   // Every question is counted against the agent's limit by the API. One only for
   // help answers (no API source) goes as "none": counted, nothing searched.
-  const asked = await askApi(request, q, limit, sources.length > 0 ? sources : ['none']);
+  const asked = await askApi(asker, q, limit, sources.length > 0 ? sources : ['none']);
   if (asked.kind === 'limited') {
     events.rate_limited += 1;
-    return respond(
-      request,
-      429,
-      format,
-      errorBody(
-        format,
-        'RATE_LIMITED',
-        'Too many questions from this address: at most 30 a minute.',
-        origin,
-      ),
-      { 'Retry-After': asked.retryAfter },
-    );
+    return { kind: 'limited', retryAfter: asked.retryAfter };
   }
   if (asked.kind === 'refused') {
     events.bad_request += 1;
-    return respond(request, 400, format, errorBody(format, 'BAD_QUESTION', asked.message, origin));
+    return { kind: 'refused', message: asked.message };
   }
   if (asked.kind === 'answer') api = asked.answer;
   // Only a search the API was asked to run can be unavailable: when it can't
@@ -246,33 +303,19 @@ export async function agentSearchResponse(request: NextRequest): Promise<NextRes
     : (api?.unavailable ?? []).filter((s) => sources.includes(s));
   if (apiFailed && results.length === 0) {
     events.unavailable += 1;
-    return respond(
-      request,
-      503,
-      format,
-      errorBody(
-        format,
-        'SEARCH_UNAVAILABLE',
-        'Search is unavailable just now. Try again in a minute.',
-        origin,
-      ),
-      { 'Retry-After': '30' },
-    );
+    return { kind: 'unavailable' };
   }
   events[unavailable.length > 0 ? 'partial' : results.length > 0 ? 'answered' : 'nothing_found'] +=
     1;
-  const answer = {
-    question: q,
-    results,
-    words: api?.query.words ?? q,
-    place: api?.placeSearched ? api.query.place : null,
-    corrected: api?.corrected ?? null,
-    unavailable,
+  return {
+    kind: 'answer',
+    answer: {
+      question: q,
+      results,
+      words: api?.query.words ?? q,
+      place: api?.placeSearched ? api.query.place : null,
+      corrected: api?.corrected ?? null,
+      unavailable,
+    },
   };
-  return respond(
-    request,
-    200,
-    format,
-    format === 'json' ? answerJson(answer, origin) : answerMarkdown(answer),
-  );
 }

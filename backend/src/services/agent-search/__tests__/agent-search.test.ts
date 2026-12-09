@@ -371,7 +371,7 @@ describe('agentSearch', () => {
         name: 'Employer Premium',
         summary: null,
         category: 'EMPLOYER_JOB_POST',
-        price: { amount: 4999, currency: 'INR', cycle: 'ONE_TIME' },
+        price: { amount: 4999, currency: 'INR', cycle: 'ONE_TIME', days: 30 },
         trialDays: 0,
       },
     ];

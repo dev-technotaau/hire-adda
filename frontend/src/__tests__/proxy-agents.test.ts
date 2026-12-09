@@ -2,17 +2,30 @@
 /**
  * proxy.ts and AI agents (lib/agent): /.well-known/search answered here for
  * every method, pages as Markdown before any sign-in redirect, the HTML page
- * when Markdown can't be had, and Vary: Accept on every page.
+ * when Markdown can't be had, and Vary: Accept on every page. Since 9 Dec
+ * 2026: the /.well-known files made by code, the MCP server and its card,
+ * and pages at their .md addresses.
  */
 import { NextRequest, NextResponse } from 'next/server';
 
 const mockWants = jest.fn();
 const mockMarkdown = jest.fn();
+const mockAddress = jest.fn();
 const mockSearch = jest.fn();
 const mockCache = jest.fn();
+const mockMcp = jest.fn();
+const mockCard = jest.fn();
 jest.mock('@/lib/agent/markdown-page', () => ({
   wantsMarkdownPage: (r: unknown) => mockWants(r),
   answerAsMarkdown: (r: unknown) => mockMarkdown(r),
+  answerMarkdownAddress: (...args: unknown[]) => mockAddress(...args),
+}));
+jest.mock('@/lib/agent/mcp/handler', () => ({
+  mcpResponse: (r: unknown) => mockMcp(r),
+}));
+jest.mock('@/lib/agent/mcp/server-card', () => ({
+  ...jest.requireActual('@/lib/agent/mcp/server-card'),
+  mcpServerCardResponse: (r: unknown) => mockCard(r),
 }));
 jest.mock('@/lib/agent/search/handler', () => ({
   agentSearchResponse: (r: unknown) => mockSearch(r),
@@ -40,6 +53,11 @@ beforeEach(() => {
     .mockReset()
     .mockImplementation(async () => new NextResponse('# results', { status: 200 }));
   mockCache.mockReset().mockResolvedValue(null);
+  mockAddress.mockReset().mockImplementation(async () => new NextResponse('# md', { status: 200 }));
+  mockMcp
+    .mockReset()
+    .mockImplementation(async () => new NextResponse('{"mcp":1}', { status: 200 }));
+  mockCard.mockReset().mockImplementation(() => new NextResponse('{"card":1}', { status: 200 }));
 });
 
 describe('proxy and AI agents', () => {
@@ -53,11 +71,51 @@ describe('proxy and AI agents', () => {
     expect(mockCache).not.toHaveBeenCalled();
   });
 
-  it('runs on that address and the API catalog alone among /.well-known ones', () => {
-    expect(config.matcher).toContain('/.well-known/search');
-    expect(config.matcher).toContain('/.well-known/api-catalog');
-    expect(config.matcher).toHaveLength(3);
-    expect(config.matcher[0]).toContain('\\.well-known');
+  it('runs on that address, the API catalog and the files it makes alone among /.well-known ones', () => {
+    expect(config.matcher).toEqual([
+      expect.stringContaining('\\.well-known'),
+      '/.well-known/search',
+      '/.well-known/api-catalog',
+      '/.well-known/security.txt',
+      '/.well-known/tdmrep.json',
+      '/.well-known/passkey-endpoints',
+      '/.well-known/ai-catalog.json',
+    ]);
+  });
+
+  it('answers the /.well-known files it makes itself (9 Dec 2026)', async () => {
+    const security = await proxy(req('/.well-known/security.txt'));
+    expect(security.status).toBe(200);
+    expect(security.headers.get('content-type')).toBe('text/plain; charset=utf-8');
+    expect(await security.text()).toMatch(/^Expires: \d{4}-\d{2}-\d{2}T00:00:00\.000Z$/m);
+    const passkeys = await proxy(req('/.well-known/passkey-endpoints'));
+    expect(passkeys.status).toBe(200);
+    expect(JSON.parse(await passkeys.text())).toHaveProperty('manage');
+    for (const path of ['/.well-known/tdmrep.json', '/.well-known/ai-catalog.json']) {
+      expect((await proxy(req(path))).status).toBe(200);
+    }
+    expect(mockCache).not.toHaveBeenCalled();
+  });
+
+  it('answers the MCP server and its card, never as pages (9 Dec 2026)', async () => {
+    const cookie = `ha_access_token=${token('CANDIDATE')}`;
+    const mcp = await proxy(req('/mcp', { method: 'POST', headers: { cookie } }));
+    expect(await mcp.text()).toBe('{"mcp":1}');
+    expect(await (await proxy(req('/mcp/server-card'))).text()).toBe('{"card":1}');
+    expect(mockCache).not.toHaveBeenCalled();
+    expect(mockWants).not.toHaveBeenCalled();
+  });
+
+  it('answers a page at its .md address before the file rule and any sign-in redirect (9 Dec 2026)', async () => {
+    const cookie = `ha_access_token=${token('EMPLOYER')}`;
+    expect(await (await proxy(req('/about.md', { headers: { cookie } }))).text()).toBe('# md');
+    expect(mockAddress.mock.calls[0][1]).toBe('/about');
+    await proxy(req('/index.html.md'));
+    expect(mockAddress.mock.calls[1][1]).toBe('/');
+    // A file's address isn't a page's: left to the file rule
+    const file = await proxy(req('/robots.txt.md'));
+    expect(mockAddress).toHaveBeenCalledTimes(2);
+    expect(file.headers.get('vary')).toBeNull();
   });
 
   it('answers /.well-known/api-catalog itself, as RFC 9727 asks (8 Dec 2026)', async () => {

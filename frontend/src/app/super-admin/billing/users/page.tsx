@@ -7,7 +7,6 @@ import DashboardLayout from '@/components/layout/DashboardLayout';
 import PageHeader from '@/components/layout/PageHeader';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
-import BillingNav from '@/components/super-admin/billing/BillingNav';
 
 /**
  * Users billing landing — admin enters a user ID/email and is forwarded to
@@ -39,8 +38,6 @@ export default function SuperAdminUsersBillingPage() {
       requiredPermission="billing.orders.view"
     >
       <div className="space-y-6">
-        <BillingNav active="users" />
-
         <PageHeader
           variant="admin"
           icon={Users}

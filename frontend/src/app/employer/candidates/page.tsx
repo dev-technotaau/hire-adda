@@ -2720,7 +2720,7 @@ export default function CandidateSearchPage() {
                       Recommended for You
                     </h3>
                     <Badge variant="info" size="sm">
-                      AI-Powered
+                      By match
                     </Badge>
                   </div>
                   <p className="text-xs text-[var(--text-muted)]">

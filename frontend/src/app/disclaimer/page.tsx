@@ -18,7 +18,7 @@ const disclaimerJsonLd = graph(
     name: 'Disclaimer',
     description:
       'Limitations of liability, content accuracy, third-party links, and user-generated content on Hire Adda.',
-    dateModified: '2026-02-01',
+    dateModified: '2026-12-09',
     speakableCssSelectors: ['h1'],
   }),
   breadcrumbSchema([
@@ -49,9 +49,9 @@ const sections = [
       'The profiles, resumes, job listings, reviews, and other content posted by users on Hire Adda are the responsibility of the users who post them. Hire Adda does not endorse, guarantee, or assume responsibility for the accuracy, completeness, or legality of user-generated content. While we employ moderation practices to maintain content quality, we cannot review every piece of content in real time. If you encounter content that is inaccurate, misleading, or violates our guidelines, please report it using the reporting features on our platform.',
   },
   {
-    title: 'AI and Automated Recommendations',
+    title: 'Automated Recommendations and AI Resume Reading',
     content:
-      'Hire Adda uses artificial intelligence and machine learning algorithms to provide job recommendations, candidate matching, and other automated features. These recommendations are based on the data available to us and our algorithmic models. They are provided as suggestions only and should not be treated as professional advice or guaranteed matches. The AI systems may not capture all relevant factors, and we encourage users to exercise their own judgment when making career or hiring decisions. We are not liable for any outcomes resulting from reliance on automated recommendations.',
+      'Hire Adda uses automated systems to provide job recommendations, match scores, candidate matching, and other automated features, and uses artificial intelligence to read uploaded resumes and fill in profile details. These recommendations, scores, and extracted details are based on the data available to us and our scoring rules. They are provided as suggestions only and should not be treated as professional advice or guaranteed matches. These automated systems may not capture all relevant factors, so we encourage users to check the details read from their resume and to exercise their own judgment when making career or hiring decisions. We are not liable for any outcomes resulting from reliance on automated recommendations.',
   },
   {
     title: 'Professional Advice Disclaimer',
@@ -93,8 +93,8 @@ export default function DisclaimerPage() {
             </h1>
             <p className="mt-4 text-[var(--text-secondary)]">
               Last updated:{' '}
-              <time dateTime="2026-02-01" className="font-medium">
-                February 2026
+              <time dateTime="2026-12-09" className="font-medium">
+                9 December 2026
               </time>
             </p>
             <p className="mt-2 text-sm text-[var(--text-muted)]">

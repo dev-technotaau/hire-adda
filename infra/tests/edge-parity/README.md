@@ -1,6 +1,6 @@
 # Edge parity suite
 
-What the front door does, checked from outside. Each check maps to an item in [docs/ingress-replacement/PLAN.md §2.3](../../../docs/ingress-replacement/PLAN.md) (E1 to E38) or a gap from §2.4 (G1 to G8). The same checks run against today's ingress-nginx (`--phase baseline`) and the new Envoy Gateway front door (`--phase gateway`); the phase only changes what the owner decided to change (D3: sign-in and sign-up blocked by the firewall; D5: mail auto-setup works) and how the size limits are probed.
+What the front door does, checked from outside. Each check maps to an item in [docs/ingress-replacement/PLAN.md §2.3](../../../docs/ingress-replacement/PLAN.md) (E1 to E38) or a gap from §2.4 (G1 to G9). The same checks run against today's ingress-nginx (`--phase baseline`) and the new Envoy Gateway front door (`--phase gateway`); the phase only changes what the owner decided to change (D3: sign-in and sign-up blocked by the firewall; D5: mail auto-setup works) and how the size limits are probed.
 
 Needs Node.js 18 or later; no packages.
 

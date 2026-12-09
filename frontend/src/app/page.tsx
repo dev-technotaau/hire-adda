@@ -78,10 +78,17 @@ import { serverRenderHeaders } from '@/lib/server-api';
 import { fetchPublicCounts } from '@/lib/public-counts';
 import { publicCountText } from '@/lib/public-count-text';
 
+/**
+ * The homepage's description, for its meta tags and its WebPage JSON-LD.
+ * "AI" only where it's true (9 Dec 2026): matching is the match engine's
+ * weighted score, not AI; AI reads resumes. Not every company is verified.
+ */
+const HOME_DESCRIPTION =
+  "Find your dream job or hire top talent on Hire Adda: a match score on every job, quick apply, and a Verified badge on companies we've checked.";
+
 export const metadata: Metadata = buildMetadata({
   title: "Hire Adda: India's Leading Job Portal & Recruitment Platform",
-  description:
-    "Find your dream job or hire top talent on India's AI-powered recruitment platform. Verified employers, smart matching, and quick apply.",
+  description: HOME_DESCRIPTION,
   keywords: [
     'jobs',
     'careers',
@@ -92,7 +99,7 @@ export const metadata: Metadata = buildMetadata({
     'hire adda',
     'job search',
     'hire talent',
-    'AI recruitment',
+    'job matching',
   ],
   url: '/',
   // Surface explicit `article:published_time` /
@@ -112,32 +119,32 @@ const faqs = [
   {
     question: 'Is Hire Adda free for job seekers?',
     answer:
-      'Yes, Hire Adda is completely free for job seekers. You can create a profile, search for jobs, apply to unlimited positions, and access career insights at no cost whatsoever.',
+      "Yes. Creating a profile, searching and applying for jobs, match scores with their reasons, job alerts and the resume builder's free templates cost nothing. Candidate Premium is an optional paid plan that adds a match coach, instant alerts for strong matches, more visibility to recruiters and more resume templates.",
   },
   {
-    question: 'How does the AI-powered job matching work?',
+    question: 'How does job matching work?',
     answer:
-      'Our matching engine analyzes your profile, skills, experience, and preferences, then uses machine learning algorithms to rank and recommend jobs that best fit your career goals. The more you use the platform, the smarter the recommendations become.',
+      'Our match engine compares your profile with every open job on nine parts: role, skills, experience, location, field, pay, job type, work mode and education. Each job gets a match score from 0 to 100 with its top reasons, and your recommendations and match alerts use the same score, so a fuller profile brings better matches. AI reads your resume to fill in your profile.',
   },
   {
     question: 'Are all employers verified on the platform?',
     answer:
-      'Yes, every employer on Hire Adda undergoes a verification process that includes document checks and business validation. Verified employers display a blue badge on their profile, giving you confidence that the job listings are legitimate.',
+      "No, not every one. A company whose GST registration or identity documents our team has checked shows a Verified badge. A job posted by a company that isn't verified yet is checked by our team before it goes live, and many jobs are listed from employers' own careers sites, with the apply link going to the employer. Hire Adda never asks you to pay for a job: check an employer yourself before you apply, and report any job that asks for money.",
   },
   {
     question: 'How can I post a job as an employer?',
     answer:
-      'Register as an employer, complete your company profile, and submit it for verification. Once verified, you can post jobs from your dashboard. We offer a free plan with up to 3 active job postings, and premium plans for unlimited access and advanced features.',
+      'Register as an employer, fill in your company profile and post a job from your dashboard. The Free Job Post plan gives you 1 job for 7 days with up to 50 applications, and the paid Standard and Premium plans add more days live, more applications and CV unlocks. Until your company is verified, each job is checked by our team before it goes live.',
   },
   {
     question: 'What makes Hire Adda different from other job portals?',
     answer:
-      'Hire Adda combines AI-powered matching, verified employers, real-time analytics, and multi-channel notifications (email, push, WhatsApp) in one platform. Our focus on trust, technology, and user experience sets us apart from traditional job boards.',
+      'Every job shows how well it matches you and why, and employers see the same for every applicant. Companies we have checked carry a Verified badge, every job page warns against paying for a job, notifications reach you by email, push or WhatsApp, and our help answers are in English and five Indian languages.',
   },
   {
     question: 'Can I track my application status in real-time?',
     answer:
-      'Absolutely. Your dashboard shows real-time status updates for every application you submit. You will also receive instant notifications via email, push, or WhatsApp when an employer views your profile or shortlists you.',
+      "Yes. Your dashboard shows where every application stands, and we tell you when its status changes, for example when you're shortlisted, by email, in the app, by push or on WhatsApp, as you choose in your settings. When recruiters view your profile, you hear about it in a digest.",
   },
 ];
 
@@ -154,8 +161,7 @@ const homeJsonLd = graph(
   webPageSchema({
     url: '/',
     name: "Hire Adda: India's Leading Job Portal & Recruitment Platform",
-    description:
-      "Find your dream job or hire top talent on India's AI-powered recruitment platform. Verified employers, smart matching, and quick apply.",
+    description: HOME_DESCRIPTION,
     speakableCssSelectors: ['h1', '.hero-subtitle', '[data-speakable]'],
     primaryImage: '/images/og-home.jpg',
     // Drives JSON-LD `datePublished` + `dateModified` — Google Search
@@ -249,7 +255,7 @@ const howItWorks = [
     step: '2',
     title: 'Discover Opportunities',
     description:
-      'Browse verified jobs or let our AI matching engine find the perfect opportunities tailored to your skills and aspirations.',
+      'Browse jobs, or let our match engine find the ones that fit your skills and goals, each with its match score.',
     icon: Search,
   },
   {
@@ -264,10 +270,10 @@ const howItWorks = [
 const features = [
   {
     icon: Target,
-    title: 'AI-Powered Matching',
+    title: 'Smart Matching',
     spotlight: true,
     description:
-      'Our machine-learning engine analyses your profile and surfaces the most relevant opportunities with precision — so the right jobs find you.',
+      'Our match engine compares your profile with every job on role, skills, experience, location and more, and shows the jobs that fit you best, each with its match score and reasons — so the right jobs find you.',
   },
   {
     icon: Zap,
@@ -278,9 +284,9 @@ const features = [
   },
   {
     icon: BadgeCheck,
-    title: 'Verified Employers',
+    title: 'Verified Companies',
     description:
-      'Every company is verified, so you apply and share your details only with trustworthy, genuine recruiters.',
+      "Companies whose GST registration or identity documents we've checked carry a Verified badge, and every job page shows how to spot a fake job and report it.",
   },
   {
     icon: FileText,
@@ -303,7 +309,10 @@ const features = [
 ];
 
 const candidateBenefits = [
-  { icon: Target, text: 'AI-powered job recommendations based on your skills and preferences' },
+  {
+    icon: Target,
+    text: 'Job recommendations with a match score, based on your skills and preferences',
+  },
   { icon: Zap, text: 'One-click Quick Apply with your saved profile and resume' },
   { icon: Eye, text: 'Real-time application tracking and status updates' },
   { icon: BarChart3, text: 'Salary insights and career growth analytics' },
@@ -313,9 +322,9 @@ const candidateBenefits = [
 
 const employerBenefits = [
   { icon: Megaphone, text: 'Post jobs and reach qualified candidates instantly' },
-  { icon: Target, text: 'AI-powered candidate matching and ranking' },
+  { icon: Target, text: 'A match score on every applicant, ranked by fit to your job' },
   { icon: BadgeCheck, text: 'Verified employer badge to build trust with candidates' },
-  { icon: Search, text: 'Advanced search filters with Elasticsearch integration' },
+  { icon: Search, text: 'CV database search, ranked by fit to your job' },
   { icon: BarChart3, text: 'Real-time analytics dashboard with hiring funnel metrics' },
   { icon: Code, text: 'Webhook integrations with your existing ATS and tools' },
 ];
@@ -476,7 +485,7 @@ export default async function Home() {
             {/* Left: Text */}
             <div>
               <span className="bg-primary-light text-primary inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold">
-                <Zap className="h-3.5 w-3.5" /> AI-Powered Job Portal
+                <Zap className="h-3.5 w-3.5" /> Smart Job Matching
               </span>
 
               <h1 className="mt-6 text-4xl font-bold tracking-tight text-[var(--text)] sm:text-5xl lg:text-6xl">

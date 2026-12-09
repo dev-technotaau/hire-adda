@@ -16,7 +16,6 @@ import Pagination from '@/components/ui/Pagination';
 import { showToast } from '@/components/ui/Toast';
 import { confirmDialog, promptDialog } from '@/components/ui/dialog-service';
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
-import BillingNav from '@/components/super-admin/billing/BillingNav';
 import { PERM } from '@/constants/permissions';
 import { gstStateName } from '@/constants/gst-states';
 import { usePermissions } from '@/hooks/use-permissions';
@@ -74,7 +73,6 @@ export default function SuperAdminGstPage() {
   return (
     <DashboardLayout requiredRole={ROLE} requiredPermission={PERM.BILLING_INVOICES_VIEW}>
       <div className="space-y-6">
-        <BillingNav active="gst" />
         <PageHeader
           variant="admin"
           icon={Landmark}

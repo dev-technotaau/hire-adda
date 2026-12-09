@@ -9,12 +9,21 @@ import { graph, webPageSchema } from '@/lib/json-ld';
 import { Code, Contents, FieldTable, Section, SubHeading } from '@/components/developers/DocParts';
 import { API_CATALOG_PATH, SEARCH_OPENAPI_PATH } from '@/lib/api-catalog';
 import {
+  MCP_LEGACY_VERSIONS,
+  MCP_MODERN_VERSION,
+  MCP_PATH,
+  MCP_SERVER_CARD_PATH,
+} from '@/lib/agent/mcp/protocol';
+import {
   AGENT_SEARCH_PATH,
   agentInfo,
   CONTENT_SIGNAL,
   CONTENT_SIGNAL_NOINDEX,
+  CONTENT_USAGE,
+  CONTENT_USAGE_NOINDEX,
   siteOrigin,
 } from '@/lib/agent/site';
+import { AI_CATALOG_PATH } from '@/lib/well-known';
 import {
   LIMIT_DEFAULT,
   LIMIT_MAX,
@@ -24,24 +33,26 @@ import {
 } from '@/lib/agent/search/request';
 
 /**
- * /developers/agents — search and Markdown for AI agents (8 Dec 2026;
+ * /developers/agents — search, Markdown and MCP for AI agents (8 Dec 2026;
  * lib/agent, backend services/agent-search): /.well-known/search, every page
  * as Markdown, and the agent: meta tags. `agent:documentation` points here.
+ * 9 Dec 2026: pages at their .md addresses, and our MCP server (#mcp, which
+ * its card and the API catalog link to).
  */
 
 export const metadata: Metadata = buildMetadata({
-  title: 'Search and Markdown for AI agents',
+  title: 'Search, Markdown and MCP for AI agents',
   description:
-    'How AI assistants and agents search Hire Adda and read any page as Markdown: the /.well-known/search API, its answers and limits, pages as Markdown, and the agent meta tags.',
+    'How AI assistants and agents search Hire Adda and read any page as Markdown: the /.well-known/search API, its answers and limits, pages as Markdown, our MCP server, and the agent meta tags.',
   url: '/developers/agents',
 });
 
 const jsonLd = graph(
   webPageSchema({
     url: '/developers/agents',
-    name: 'Hire Adda search and Markdown for AI agents',
+    name: 'Hire Adda search, Markdown and MCP for AI agents',
     description:
-      'The /.well-known/search API for AI agents, every Hire Adda page as Markdown, and the agent meta tags that point to them.',
+      'The /.well-known/search API for AI agents, every Hire Adda page as Markdown, our MCP server, and the agent meta tags that point to them.',
     speakableCssSelectors: ['h1'],
   }),
 );
@@ -96,6 +107,35 @@ const KINDS: Array<[string, string]> = [
     'One of our pages: the homepage, plans and prices, contact, policies, developer docs and more.',
   ],
 ];
+
+const MCP_ENDPOINT = `${ORIGIN}${MCP_PATH}`;
+
+const MCP_TOOLS: Array<[string, string]> = [
+  [
+    'search',
+    `The search above, as a tool: q (the question, up to ${QUESTION_MAX} characters), types (any of ${SEARCH_TYPES.join(', ')}; all if not given) and limit (1 to ${LIMIT_MAX}). Answers in its Markdown.`,
+  ],
+  [
+    'read_page',
+    'Any public page as Markdown, as at its .md address: url is its address (https://hireadda.in/…) or its path (/jobs/…). Redirects to our own pages are followed. Signed-in areas, sign-in pages and pages kept out of search engines are not read.',
+  ],
+];
+
+const MCP_EXAMPLE = `curl -X POST "${MCP_ENDPOINT}" \\
+  -H "Content-Type: application/json" \\
+  -H "Accept: application/json, text/event-stream" \\
+  -H "MCP-Protocol-Version: ${MCP_MODERN_VERSION}" \\
+  -H "Mcp-Method: tools/call" -H "Mcp-Name: search" \\
+  --data '{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+    "name": "search", "arguments": {"q": "python developer in pune", "limit": 5},
+    "_meta": {"io.modelcontextprotocol/protocolVersion": "${MCP_MODERN_VERSION}",
+              "io.modelcontextprotocol/clientCapabilities": {}}}}'`;
+
+const MCP_CLIENT_EXAMPLE = `{
+  "mcpServers": {
+    "hire-adda": { "type": "http", "url": "${MCP_ENDPOINT}" }
+  }
+}`;
 
 const ERRORS: Array<[string, string]> = [
   ['200', 'The results, best first. No results is still 200.'],
@@ -182,12 +222,12 @@ export default function AgentsDocsPage() {
             <Bot className="h-4 w-4" /> For AI agents
           </p>
           <h1 className="mt-2 text-3xl font-bold tracking-tight text-[var(--text)] sm:text-4xl">
-            Search and Markdown for AI agents
+            Search, Markdown and MCP for AI agents
           </h1>
           <p className="mt-4 max-w-3xl leading-relaxed text-[var(--text-secondary)]">
             AI assistants and agents can search Hire Adda and read any of its pages as Markdown,
-            without crawling the site. Both are free and need no key. They show what anyone sees on
-            the site without signing in, and never more.
+            without crawling the site, over plain HTTP or our MCP server. All of it is free and
+            needs no key. It shows what anyone sees on the site without signing in, and never more.
           </p>
         </div>
       </section>
@@ -200,6 +240,7 @@ export default function AgentsDocsPage() {
               ['options', 'Options'],
               ['answers', 'Answers'],
               ['markdown', 'Pages as Markdown'],
+              ['mcp', 'MCP server'],
               ['discovery', 'How agents find this'],
               ['privacy', 'What is never shown'],
               ['limits', 'Limits'],
@@ -246,12 +287,22 @@ export default function AgentsDocsPage() {
 
           <Section id="markdown" title="Pages as Markdown">
             <p>
-              Ask for any page with <code>Accept: text/markdown</code> and get it as Markdown: front
-              matter with its title, description, picture, address and language (and its robots
-              rules, when it keeps search engines out), its content without the menus, footer,
-              buttons and forms, and its structured data (JSON-LD) at the end.
+              Add <code>.md</code> to any page&apos;s address, or ask for the page itself with{' '}
+              <code>Accept: text/markdown</code>, and get it as Markdown: front matter with its
+              title, description, picture, address and language (and its robots rules, when it keeps
+              search engines out), its content without the menus, footer, buttons and forms, and its
+              structured data (JSON-LD) at the end.
             </p>
-            <Code>{`curl ${ORIGIN}/jobs -H "Accept: text/markdown"`}</Code>
+            <Code label="At its .md address">{`curl ${ORIGIN}/jobs.md`}</Code>
+            <Code label="Or by asking for Markdown">{`curl ${ORIGIN}/jobs -H "Accept: text/markdown"`}</Code>
+            <p>
+              The home page&apos;s Markdown is at <code>{`${ORIGIN}/index.html.md`}</code> (as the
+              llms.txt proposal names it; <code>/index.md</code> works too), and{' '}
+              <code>/jobs/index.html.md</code> is the same as <code>/jobs.md</code>. Every page
+              names its own in its head:{' '}
+              <code>{'<link rel="alternate" type="text/markdown" href="…/about.md">'}</code>.
+              Signed-in areas and sign-in pages have none.
+            </p>
             <Code label="The start of a job's page">{FRONT_MATTER_EXAMPLE}</Code>
             <FieldTable
               rows={[
@@ -271,6 +322,10 @@ export default function AgentsDocsPage() {
                   'Content-Signal',
                   `${CONTENT_SIGNAL}, as our robots.txt allows; ${CONTENT_SIGNAL_NOINDEX} for a page kept out of search engines.`,
                 ],
+                [
+                  'Content-Usage',
+                  `The same in the IETF's AI-preferences draft: ${CONTENT_USAGE}; ${CONTENT_USAGE_NOINDEX} for a page kept out of search engines.`,
+                ],
               ]}
             />
             <p>
@@ -278,7 +333,48 @@ export default function AgentsDocsPage() {
               browser&apos;s cookies change nothing. A redirect stays a redirect, and an error page
               keeps its status. <code>text/markdown, text/html</code> gets Markdown;{' '}
               <code>text/html</code> first with Markdown weighted lower gets HTML. If a page
-              can&apos;t be read as Markdown at that moment, the HTML page is sent instead.
+              can&apos;t be read as Markdown at that moment, the HTML page is sent instead; at a{' '}
+              <code>.md</code> address there is no HTML page, so the answer is 503 with Retry-After
+              (busy) or 404, and a redirect leads to the <code>.md</code> address of where the page
+              went.
+            </p>
+          </Section>
+
+          <Section id="mcp" title="MCP server">
+            <p>
+              Our{' '}
+              <a
+                href="https://modelcontextprotocol.io/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-primary font-medium hover:underline"
+              >
+                Model Context Protocol
+              </a>{' '}
+              server is at <code>{MCP_ENDPOINT}</code>, with two tools that only read. It speaks the{' '}
+              {MCP_MODERN_VERSION} revision (stateless: no handshake, the version and the
+              client&apos;s capabilities in each request) and the earlier{' '}
+              {MCP_LEGACY_VERSIONS.join(', ')} ones (an <code>initialize</code> first, and no
+              session after it). Answers are plain JSON over Streamable HTTP, never a stream.
+            </p>
+            <FieldTable rows={MCP_TOOLS} />
+            <Code label="In an MCP client's settings, as a remote (HTTP) server">
+              {MCP_CLIENT_EXAMPLE}
+            </Code>
+            <Code label="Or call a tool yourself">{MCP_EXAMPLE}</Code>
+            <p>
+              Its card (what it is and where it answers) is at{' '}
+              <a href={MCP_SERVER_CARD_PATH} className="text-primary font-medium hover:underline">
+                {MCP_SERVER_CARD_PATH}
+              </a>
+              , listed in our{' '}
+              <a href={AI_CATALOG_PATH} className="text-primary font-medium hover:underline">
+                AI catalog
+              </a>{' '}
+              and our API catalog. It takes <code>POST</code> only (<code>GET</code> and{' '}
+              <code>DELETE</code> answer 405), one message at a time, and no requests from web pages
+              on other sites (403). A tool that can&apos;t answer (a bad question, a page with no
+              Markdown copy, the limit) says why in its result, marked as an error.
             </p>
           </Section>
 
@@ -288,7 +384,8 @@ export default function AgentsDocsPage() {
 <meta name="agent:endpoint" content="${INFO.endpoint}">
 <meta name="agent:method" content="GET">
 <meta name="agent:documentation" content="${INFO.documentation}">
-<link rel="api-catalog" href="${ORIGIN}${API_CATALOG_PATH}">`}</Code>
+<link rel="api-catalog" href="${ORIGIN}${API_CATALOG_PATH}">
+<link rel="alternate" type="text/markdown" href="${ORIGIN}/about.md">`}</Code>
             <p>
               The last one is our{' '}
               <a href={API_CATALOG_PATH} className="text-primary font-medium hover:underline">
@@ -299,8 +396,9 @@ export default function AgentsDocsPage() {
               <a href={SEARCH_OPENAPI_PATH} className="text-primary font-medium hover:underline">
                 OpenAPI 3.1 description
               </a>{' '}
-              for tools that read one. The search&apos;s answers name the catalog in their{' '}
-              <code>Link</code> header too.
+              for tools that read one, and our MCP server with its card. The search&apos;s answers
+              name the catalog in their <code>Link</code> header too. The link after it names the
+              page&apos;s own Markdown copy.
             </p>
             <p>
               Pages as Markdown carry the same four in their front matter&apos;s <code>agent:</code>{' '}
@@ -344,6 +442,10 @@ export default function AgentsDocsPage() {
                 [
                   'Pages as Markdown',
                   'The site’s usual limits for pages; past them, 429 with Retry-After.',
+                ],
+                [
+                  'MCP server',
+                  'The same limits: its search counts against the 30 questions a minute, its pages against the site’s limits for pages.',
                 ],
               ]}
             />

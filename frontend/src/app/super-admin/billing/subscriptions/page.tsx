@@ -7,7 +7,6 @@ import DashboardLayout from '@/components/layout/DashboardLayout';
 import PageHeader from '@/components/layout/PageHeader';
 import Card from '@/components/ui/Card';
 import Spinner from '@/components/ui/Spinner';
-import BillingNav from '@/components/super-admin/billing/BillingNav';
 import StatusBadge from '@/components/super-admin/billing/StatusBadge';
 import EmptyState from '@/components/super-admin/billing/EmptyState';
 import Pagination from '@/components/super-admin/billing/Pagination';
@@ -285,8 +284,6 @@ export default function SuperAdminSubscriptionsPage() {
       requiredPermission="billing.subscriptions.view"
     >
       <div className="space-y-6">
-        <BillingNav active="subscriptions" />
-
         <PageHeader
           variant="admin"
           icon={Repeat}

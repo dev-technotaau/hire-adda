@@ -7,7 +7,6 @@ import DashboardLayout from '@/components/layout/DashboardLayout';
 import PageHeader from '@/components/layout/PageHeader';
 import Card from '@/components/ui/Card';
 import Spinner from '@/components/ui/Spinner';
-import BillingNav from '@/components/super-admin/billing/BillingNav';
 import EmptyState from '@/components/super-admin/billing/EmptyState';
 import Pagination from '@/components/super-admin/billing/Pagination';
 import AdminFilterBar from '@/components/super-admin/billing/AdminFilterBar';
@@ -237,8 +236,6 @@ export default function SuperAdminLedgerPage() {
       requiredPermission="billing.ledger.view"
     >
       <div className="space-y-6">
-        <BillingNav active="ledger" />
-
         <PageHeader
           variant="admin"
           icon={Banknote}

@@ -18,7 +18,7 @@ const termsJsonLd = graph(
     name: 'Terms of Service',
     description:
       'The rules governing your use of Hire Adda — accounts, content, intellectual property, liability, and dispute resolution.',
-    dateModified: '2026-11-13',
+    dateModified: '2026-12-09',
     speakableCssSelectors: ['h1'],
   }),
   breadcrumbSchema([
@@ -36,7 +36,7 @@ const sections = [
   {
     title: 'Description of Service',
     content:
-      'Hire Adda is an online employment platform that connects job seekers with employers across India. Our services include job search and discovery, profile creation and management, job posting and applicant tracking, AI-powered candidate-job matching, application management, messaging between candidates and employers, and related career services. We provide our platform on an "as is" and "as available" basis. We reserve the right to modify, suspend, or discontinue any part of our services at any time, with or without notice. We are not responsible for any third-party services or content accessible through our platform.',
+      'Hire Adda is an online employment platform that connects job seekers with employers across India. Our services include job search and discovery, profile creation and management, job posting and applicant tracking, automated candidate-job matching, AI reading of uploaded resumes, application management, notifications, and related career services. We provide our platform on an "as is" and "as available" basis. We reserve the right to modify, suspend, or discontinue any part of our services at any time, with or without notice. We are not responsible for any third-party services or content accessible through our platform.',
   },
   {
     title: 'User Accounts',
@@ -93,8 +93,8 @@ export default function TermsPage() {
             </h1>
             <p className="mt-4 text-[var(--text-secondary)]">
               Last updated:{' '}
-              <time dateTime="2026-11-13" className="font-medium">
-                November 2026
+              <time dateTime="2026-12-09" className="font-medium">
+                9 December 2026
               </time>
             </p>
             <p className="mt-2 text-sm text-[var(--text-muted)]">

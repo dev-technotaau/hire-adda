@@ -28,6 +28,13 @@
  *   keeps search engines out, Content-Signal says no to search, AI answers
  *   and training; and Link names the page's canonical address. Without them
  *   the Markdown copy of a noindex page said "index, follow".
+ * - Content-Usage beside Content-Signal (9 Dec 2026): the same choices in the
+ *   IETF's AI-preferences vocabulary (lib/agent/site.ts CONTENT_USAGE).
+ * - At its own address too (9 Dec 2026, lib/agent/markdown-alias.ts): /about.md
+ *   is the Markdown of /about, whatever the Accept. There a busy pod answers
+ *   503 and a page that can't be read as Markdown 404, as the HTML page has
+ *   no place at a .md address; and a redirect leads to the .md of where the
+ *   page went, so the agent stays in Markdown.
  */
 import { createHash, timingSafeEqual } from 'node:crypto';
 import http from 'node:http';
@@ -42,11 +49,14 @@ import { prefersMarkdown } from './accept';
 import { htmlToMarkdown } from './html/to-markdown';
 import { markdownTokens } from './markdown';
 import { agentMarkdownStats, markdownStore } from './markdown-store';
+import { hasMarkdownCopy, markdownAliasOf } from './markdown-alias';
 import {
   agentInfo,
   agentMarkdownOn,
   CONTENT_SIGNAL,
   CONTENT_SIGNAL_NOINDEX,
+  CONTENT_USAGE,
+  CONTENT_USAGE_NOINDEX,
   siteOrigin,
 } from './site';
 import { visitorOf } from './visitor';
@@ -257,6 +267,7 @@ function respond(request: NextRequest, answer: Answer, state: 'HIT' | 'MISS'): N
         ? 'private, no-cache, max-age=0, must-revalidate'
         : 'private, no-store, max-age=0',
     'Content-Signal': answer.noindex ? CONTENT_SIGNAL_NOINDEX : CONTENT_SIGNAL,
+    'Content-Usage': answer.noindex ? CONTENT_USAGE_NOINDEX : CONTENT_USAGE,
     'X-Content-Type-Options': 'nosniff',
     'x-markdown-tokens': String(answer.tokens),
     'x-agent-markdown': state,
@@ -293,17 +304,48 @@ function locationFor(raw: string, host: string): string {
 }
 
 /**
+ * A redirect as an agent at a .md address follows it: to the .md address of
+ * the page it leads to, when that's one of our pages with a Markdown copy
+ * (else the page's own address). Done per answer, not in the shared render:
+ * an agent asking by Accept at the same moment gets the page's own address.
+ */
+function asMarkdownRedirect(answer: Answer, host: string): Answer {
+  if (!answer.location) return answer;
+  try {
+    const url = new URL(answer.location);
+    if (url.host !== host || !hasMarkdownCopy(url.pathname)) return answer;
+    url.pathname = markdownAliasOf(url.pathname);
+    const to = url.toString();
+    return { ...answer, location: to, body: note(`Moved to ${to}`) };
+  } catch {
+    return answer;
+  }
+}
+
+/** How a page is asked for as Markdown: at its own address, or at its .md address */
+export interface MarkdownAsk {
+  /** The page's path when the request's own isn't it (a .md address's page) */
+  path?: string;
+  /** Asked at a .md address: never null (no HTML page to fall back to) */
+  alias?: boolean;
+}
+
+/**
  * The page as Markdown, or null to serve the HTML page as usual (switched
  * off, too busy, or the page couldn't be read as Markdown).
  */
-export async function answerAsMarkdown(request: NextRequest): Promise<NextResponse | null> {
+export async function answerAsMarkdown(
+  request: NextRequest,
+  ask: MarkdownAsk = {},
+): Promise<NextResponse | null> {
   const cfg = settings();
   const stats = agentMarkdownStats();
   const store = markdownStore(cfg.maxBytes, Math.min(MAX_ENTRY_BYTES, cfg.maxBytes));
   const asked = (request.headers.get('host') ?? request.nextUrl.host).toLowerCase();
   // Only a host name (the front door sends only ours); anything else is this site's own
   const host = /^[a-z0-9.-]{1,253}(?::\d{1,5})?$/.test(asked) ? asked : new URL(siteOrigin()).host;
-  const { pathname } = request.nextUrl;
+  const pathname = ask.path ?? request.nextUrl.pathname;
+  const alias = ask.alias === true;
   const query = markdownQuery(request.nextUrl.searchParams);
   const path = `${pathname}${query.search}`;
   const key = `${host}${path}`;
@@ -408,8 +450,78 @@ export async function answerAsMarkdown(request: NextRequest): Promise<NextRespon
 
   if (answer === 'busy' || answer === 'fallback') {
     stats.events[answer] += 1;
-    return null;
+    if (!alias) return null;
+    // A .md address has no HTML page to fall back to
+    return respond(
+      request,
+      answer === 'busy'
+        ? {
+            status: 503,
+            body: note('Hire Adda is busy right now. Try again in a few seconds.'),
+            etag: null,
+            tokens: 0,
+            retryAfter: '5',
+            ...NOTE_RULES,
+          }
+        : {
+            status: 404,
+            body: note(`There is no Markdown copy of ${pathname}.`),
+            etag: null,
+            tokens: 0,
+            ...NOTE_RULES,
+          },
+      'MISS',
+    );
   }
   stats.events.miss += 1;
-  return respond(request, answer, 'MISS');
+  return respond(request, alias ? asMarkdownRedirect(answer, host) : answer, 'MISS');
+}
+
+/** A short answer of our own at a .md address: never kept, never indexed */
+function markdownNote(
+  request: NextRequest,
+  status: number,
+  text: string,
+  extra: Record<string, string> = {},
+): NextResponse {
+  const headers = new Headers({
+    'Content-Type': 'text/markdown; charset=utf-8',
+    'Cache-Control': 'private, no-store, max-age=0',
+    'Content-Signal': CONTENT_SIGNAL_NOINDEX,
+    'Content-Usage': CONTENT_USAGE_NOINDEX,
+    'X-Robots-Tag': 'noindex',
+    'X-Content-Type-Options': 'nosniff',
+    ...extra,
+  });
+  const body = request.method === 'HEAD' ? null : new Uint8Array(note(text));
+  return new NextResponse(body, { status, headers });
+}
+
+/**
+ * A page asked for at its Markdown address (/about.md, /index.html.md;
+ * lib/agent/markdown-alias.ts), from proxy.ts: the page as Markdown whatever
+ * the Accept, or a short Markdown note why not. `target` is the page's path
+ * (markdownAliasTarget). Signed-in areas, one-off links and sign-in pages
+ * have no Markdown copy (404), and with AGENT_MARKDOWN=off nothing has.
+ */
+export async function answerMarkdownAddress(
+  request: NextRequest,
+  target: string,
+): Promise<NextResponse> {
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return markdownNote(request, 405, 'A Markdown address answers GET and HEAD only.', {
+      Allow: 'GET, HEAD',
+    });
+  }
+  if (!agentMarkdownOn() || !hasMarkdownCopy(target)) {
+    return markdownNote(request, 404, `There is no Markdown copy of ${target}.`);
+  }
+  // Next's own fetch for a link to here on our pages (the site map's): a
+  // prefetch needs nothing, and a click, finding no page data, loads the
+  // address as usual. No render for either.
+  if (request.headers.has('rsc') || request.headers.has('next-router-prefetch')) {
+    return new NextResponse(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
+  }
+  // Never null at a .md address (alias: busy and unreadable pages answer a note)
+  return (await answerAsMarkdown(request, { path: target, alias: true })) as NextResponse;
 }

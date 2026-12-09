@@ -174,6 +174,7 @@ beforeEach(async () => {
       basePricePaise: 499900,
       currency: 'INR',
       billingCycle: 'ONE_TIME',
+      validityDays: 30,
       requiresQuote: false,
       isCustom: false,
       trialDays: 0,
@@ -333,7 +334,7 @@ describe('searchSitePages', () => {
       name: 'Employer Premium',
       summary: 'Post 5 jobs for 30 days',
       category: 'EMPLOYER_JOB_POST',
-      price: { amount: 4999, currency: 'INR', cycle: 'ONE_TIME' },
+      price: { amount: 4999, currency: 'INR', cycle: 'ONE_TIME', days: 30 },
       trialDays: 0,
     });
     // Priced on request

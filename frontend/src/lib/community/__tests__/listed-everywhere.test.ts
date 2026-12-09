@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { PUBLIC_ROUTES, ROUTES } from '@/constants/routes';
+import { PRIVATE_DISALLOW_PATHS, PUBLIC_ALLOW_PATHS } from '@/lib/crawl-policy';
+import { llmsFullTxt, llmsTxt } from '@/lib/llms/build';
 import { COMMUNITY_FEEDS } from '../feed-files';
 
 /**
@@ -21,25 +23,32 @@ it.each(PAGES)('%s is in the list of public pages, and opens without signing in'
   expect(read('src/proxy.ts')).toContain(`'${page}'`);
 });
 
-it.each(PAGES)('%s is allowed in both of the robots lists', (page) => {
-  const robots = read('src/app/robots.txt/route.ts');
-  expect(robots.split(`'${page}',`)).toHaveLength(3);
+it.each(PAGES)('%s is in the public list every robots.txt group and ai.txt allow', (page) => {
+  // One list since 9 Dec 2026 (lib/crawl-policy.ts), not two copies in the route
+  expect(PUBLIC_ALLOW_PATHS).toContain(page);
 });
 
 it('lets search engines open posts and their feeds, but not the API', () => {
-  const robots = read('src/app/robots.txt/route.ts');
-  expect(robots.split("'/community/',")).toHaveLength(3);
-  expect(robots).toContain("'/api/',");
+  expect(PUBLIC_ALLOW_PATHS).toContain('/community/');
+  expect(PRIVATE_DISALLOW_PATHS).toContain('/api/');
   // A shared link's code never makes a page of its own
-  expect(robots).toContain("'/*?ref=*'");
+  expect(read('src/app/robots.txt/route.ts')).toContain("'/*?ref=*'");
 });
 
+/** The guides for AI assistants while the feed is on (lib/llms/build.ts) */
+const guide = {
+  origin: 'https://hireadda.in',
+  plans: [],
+  counts: null,
+  communityOn: true,
+};
+
 it.each([...PAGES, ...FEEDS])('%s is in a file for AI assistants', (address) => {
-  expect(read('public/llms-full.txt')).toContain(`https://hireadda.in${address})`);
+  expect(llmsFullTxt(guide)).toContain(`https://hireadda.in${address})`);
 });
 
 it.each(PAGES)('%s is in the short file for AI assistants, and its data is checked', (page) => {
-  expect(read('public/llms.txt')).toContain(`https://hireadda.in${page})`);
+  expect(llmsTxt(guide)).toContain(`https://hireadda.in${page})`);
   expect(read('scripts/validate-structured-data.mjs')).toContain(`'${page}'`);
 });
 

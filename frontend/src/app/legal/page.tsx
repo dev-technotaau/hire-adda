@@ -11,6 +11,7 @@ import {
   HeartHandshake,
   Info,
   KeyRound,
+  Leaf,
   LifeBuoy,
   Lock,
   Mail,
@@ -30,15 +31,17 @@ import ManageCookiesButton from '@/components/common/ManageCookiesButton';
 import JsonLd from '@/components/seo/JsonLd';
 import { generateMetadata as buildMetadata } from '@/components/common/SEO';
 import { ROUTES } from '@/constants/routes';
+import { INTEGRATIONS_OPENAPI, PARTNER_OPENAPI } from '@/lib/api-catalog';
 import { COMMUNITY_FEEDS } from '@/lib/community/feed-files';
 import { communityOn } from '@/lib/community/switch';
 import { breadcrumbSchema, collectionPageSchema, graph, itemListSchema } from '@/lib/json-ld';
 
 /**
  * Legal & Docs (12 Nov 2026): every policy and reference document on Hire
- * Adda in one place. That means the six legal policies, security, the
- * developer docs, job feeds and HireAddaBot, and the plain files crawlers,
- * AI tools and feed readers use. Linked from the header's Resources menu.
+ * Adda in one place. That means the six legal policies, security,
+ * sustainability (9 Dec 2026), the developer docs, job feeds and
+ * HireAddaBot, and the plain files crawlers, AI tools and feed readers use.
+ * Linked from the header's Resources menu.
  *
  * A new policy or docs page belongs here too, as well as wherever a public
  * page is listed (site-map page, sitemap.ts, robots.txt, llms.txt).
@@ -164,6 +167,32 @@ const GROUPS: DocGroup[] = [
     ],
   },
   {
+    id: 'sustainability',
+    label: 'Sustainability',
+    title: 'Sustainability',
+    description: 'How Hire Adda is hosted, and what the site does to use less energy.',
+    icon: Leaf,
+    docs: [
+      {
+        title: 'Sustainability',
+        href: ROUTES.PUBLIC.SUSTAINABILITY,
+        icon: Leaf,
+        audience: 'Everyone',
+        description:
+          'Where Hire Adda runs, what the site does to send less data and use less energy, and what we haven’t measured yet.',
+      },
+      {
+        title: 'carbon.txt',
+        href: '/carbon.txt',
+        icon: FileText,
+        audience: 'Sustainability tools',
+        file: true,
+        description:
+          'The same facts in the carbon.txt format, for tools that check how sites are hosted.',
+      },
+    ],
+  },
+  {
     id: 'developers',
     label: 'Developer docs',
     title: 'Developer documentation',
@@ -196,12 +225,12 @@ const GROUPS: DocGroup[] = [
           'Read your jobs and applications, with candidate details and CVs, using an API key: endpoints, paging, limits and errors.',
       },
       {
-        title: 'Search and Markdown for AI agents',
+        title: 'Search, Markdown and MCP for AI agents',
         href: '/developers/agents',
         icon: Bot,
         audience: 'AI agents',
         description:
-          'The /.well-known/search API for AI agents, every page as Markdown, and the agent meta tags that point to them.',
+          'The /.well-known/search API for AI agents, our MCP server, every page as Markdown (at its .md address too), and the tags and files that point to them.',
       },
     ],
   },
@@ -247,6 +276,11 @@ const FILES: { name: string; href: string; description: string }[] = [
   },
   { name: 'llms.txt', href: '/llms.txt', description: 'A guide to Hire Adda for AI assistants' },
   {
+    name: 'llms-full.txt',
+    href: '/llms-full.txt',
+    description: 'The full guide for AI assistants: every feature, plan and kind of page',
+  },
+  {
     name: '.well-known/search',
     href: '/.well-known/search',
     description: 'Search for AI agents: a question in, Markdown with links and scores out',
@@ -265,6 +299,37 @@ const FILES: { name: string; href: string; description: string }[] = [
     name: 'ai.txt',
     href: '/ai.txt',
     description: 'What AI tools may use our content for, training included',
+  },
+  {
+    name: 'index.html.md',
+    href: '/index.html.md',
+    description: 'Any page as Markdown: add .md to its address (this is the home page’s)',
+  },
+  {
+    name: 'mcp/server-card',
+    href: '/mcp/server-card',
+    description: 'Our MCP server for AI agents: what it is and where it answers',
+  },
+  {
+    name: '.well-known/ai-catalog.json',
+    href: '/.well-known/ai-catalog.json',
+    description: 'Our MCP server, for AI tools that look up a site’s servers',
+  },
+  {
+    name: '.well-known/tdmrep.json',
+    href: '/.well-known/tdmrep.json',
+    description:
+      'Text and data mining: allowed on public pages, reserved everywhere else (W3C TDMRep)',
+  },
+  {
+    name: 'integrations/openapi.json',
+    href: INTEGRATIONS_OPENAPI,
+    description: 'The integrations API, described in OpenAPI 3.1 (on api.hireadda.in)',
+  },
+  {
+    name: 'partner/openapi.json',
+    href: PARTNER_OPENAPI,
+    description: 'The partner push API, described in OpenAPI 3.1 (on api.hireadda.in)',
   },
   { name: 'feed.xml', href: '/feed.xml', description: 'The latest public jobs as an RSS feed' },
   { name: 'feed.atom', href: '/feed.atom', description: 'The same jobs as an Atom feed' },

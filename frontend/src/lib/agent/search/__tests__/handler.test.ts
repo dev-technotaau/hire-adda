@@ -167,6 +167,8 @@ describe('a question', () => {
       ['x-robots-tag', 'noindex, nofollow'],
       ['x-content-type-options', 'nosniff'],
       ['content-signal', 'ai-train=yes, search=yes, ai-input=yes'],
+      // The same in the IETF's AI-preferences vocabulary (9 Dec 2026)
+      ['content-usage', 'train-ai=y, ai-use=y, search=y'],
       [
         'link',
         '<https://hireadda.in/developers/agents>; rel="service-doc", <https://hireadda.in/.well-known/api-catalog>; rel="api-catalog"',

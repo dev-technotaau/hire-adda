@@ -255,13 +255,13 @@ export function softwareApplicationSchema(): JsonLd {
     author: { '@id': ORGANIZATION_ID },
     publisher: { '@id': ORGANIZATION_ID },
     description:
-      'Full-featured job portal and recruitment platform: AI-matched opportunities, verified employers, quick-apply, passkey sign-in, and real-time application tracking.',
+      'Full-featured job portal and recruitment platform: a match score on every job, verified company profiles, quick-apply, passkey sign-in, and application tracking.',
     featureList: [
-      'AI-powered job matching',
-      'Verified employer profiles',
+      'Match score on every job and applicant',
+      'Verified company profiles',
       'Quick apply with saved profile',
       'Passkey (WebAuthn) authentication',
-      'Real-time application status',
+      'Application status tracking',
       'Resume parsing with Document AI',
       'Employer dashboard with analytics',
       'Canary-deployed progressive delivery',

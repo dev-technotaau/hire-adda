@@ -52,7 +52,7 @@ const values = [
     glyph: 'innovation' as const,
     title: 'Innovation',
     description:
-      'We continuously push the boundaries of recruitment technology, leveraging AI-powered matching and smart search to create better outcomes for candidates and employers alike.',
+      'We continuously push the boundaries of recruitment technology, with our own match engine, smart search and AI resume reading, to create better outcomes for candidates and employers alike.',
   },
   {
     tone: 'text-primary',
@@ -237,8 +237,9 @@ export default async function AboutPage() {
               </p>
               <p className="mt-4 text-lg leading-relaxed text-[var(--text-secondary)]">
                 Founded in 2026, we set out to solve the inefficiencies that plague traditional
-                hiring. From AI-powered job matching to verified employer profiles, every feature we
-                build is designed to create meaningful connections between candidates and companies.
+                hiring. From a match score on every job to verified company profiles, every feature
+                we build is designed to create meaningful connections between candidates and
+                companies.
               </p>
               <p className="mt-4 text-lg leading-relaxed text-[var(--text-secondary)]">
                 Whether you are a fresh graduate looking for your first opportunity or a seasoned

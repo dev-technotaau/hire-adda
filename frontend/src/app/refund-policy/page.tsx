@@ -17,8 +17,8 @@ const refundJsonLd = graph(
     url: '/refund-policy',
     name: 'Refund Policy',
     description:
-      'Refund and cancellation terms for Hire Adda paid plans — Candidate Premium, Employer Standard/Premium, CV Lite/Pro/Enterprise, Assisted Hiring, and Vendor Connect. 2-day refund window, automated via Razorpay.',
-    dateModified: '2026-11-13',
+      'Refund and cancellation terms for Hire Adda paid plans — Candidate Premium, Employer Standard/Premium, CV Lite/Pro/Enterprise, Assisted Hiring, and Vendor Connect. 2-day refund window; refunds are approved by our billing team and paid back through Razorpay.',
+    dateModified: '2026-12-09',
     speakableCssSelectors: ['h1'],
   }),
   breadcrumbSchema([
@@ -31,17 +31,17 @@ const sections = [
   {
     title: 'Overview',
     content:
-      'This Refund Policy governs paid services purchased on Hire Adda — the recruitment platform operated by Opportunity Makers Group (GSTIN 03EBLPK4190M1ZA). It applies to candidate premium plans, employer job-post plans, the CV-database (Talent Vault / HireDex) plans, assisted-hiring orders, and the Vendor Connect subscription. Our refund flow is automated end-to-end through Razorpay: once a refund is approved by our system or our team, the credit is initiated immediately and is returned to your original payment method without manual intervention.',
+      'This Refund Policy governs paid services purchased on Hire Adda — the recruitment platform operated by Opportunity Makers Group (GSTIN 03EBLPK4190M1ZA). It applies to candidate premium plans, employer job-post plans, the CV-database (Talent Vault / HireDex) plans, assisted-hiring orders, and the Vendor Connect subscription. Every refund is reviewed and approved by our billing team. Once a refund is approved, it is started with Razorpay immediately and the credit is returned to your original payment method automatically.',
   },
   {
     title: 'Free plans (no refund needed)',
     content:
-      'All candidate features on Hire Adda are free — profile creation, job search, applications, AI-powered recommendations, saved searches, alerts, messaging. The Free Job Post plan for employers (1 job, 7 days, up to 50 applications) is also free of charge. Because no money changes hands for these plans, this policy does not apply to them. If you believe you have been charged for something that should be free, email support@hireadda.in and we will reverse the charge in full.',
+      'The free plan for job seekers costs nothing: creating a profile, searching and applying for jobs, match scores and job recommendations, saved searches and job alerts, and the resume builder\'s free templates. Candidate Premium is the only paid plan for job seekers, and this policy covers it (see "Eligible plans" below). The Free Job Post plan for employers (1 job, 7 days, up to 50 applications) is also free of charge. Because no money changes hands for these free plans, this policy does not apply to them. If you believe you have been charged for something that should be free, email support@hireadda.in and we will reverse the charge in full.',
   },
   {
     title: 'Refund window — 2 days from purchase',
     content:
-      'Self-service refunds are eligible within 2 calendar days (48 hours) of the payment being captured on Razorpay. The window is enforced programmatically: after 48 hours from capture, the automated refund path is closed and the purchase is treated as fully consumed. For situations after the 2-day window, see "Goodwill refunds" below.',
+      'A refund can be requested within 2 calendar days (48 hours) of the payment being captured on Razorpay. Our refund system enforces the window: after 48 hours from capture, the purchase is treated as fully consumed, and a refund can only be made as a goodwill refund. For situations after the 2-day window, see "Goodwill refunds" below.',
   },
   {
     title: 'Eligible plans',
@@ -61,7 +61,7 @@ const sections = [
   {
     title: 'How to request a refund',
     content:
-      'Raise a ticket from the Help Desk in your dashboard under "Refunds & cancellations", or email support@hireadda.in, with your order\'s receipt number and the reason, within 2 days of purchase. Our billing team checks the window and anything already used on the plan, and if the refund is approved, starts it with Razorpay on your behalf. You can follow its status in the Refunds section of the order on your Billing → Orders page, and we email you when it is processed.',
+      'Raise a ticket from the Help Desk in your dashboard under "Refunds & cancellations", use "Contact support" on the order\'s page under Billing → Orders, or email support@hireadda.in, with your order\'s receipt number and the reason, within 2 days of purchase. Our billing team checks the window and anything already used on the plan, and if the refund is approved, starts it with Razorpay on your behalf. You can follow its status in the Refunds section of the order on your Billing → Orders page, and we email you when it is processed.',
   },
   {
     title: 'Refund timeline',
@@ -76,7 +76,7 @@ const sections = [
   {
     title: 'Goodwill refunds (after 2 days)',
     content:
-      'Once the 2-day window has passed, the automated path is closed. You can still write to support@hireadda.in with your receipt number and the situation — we review goodwill refund requests case by case. Cases where we typically grant goodwill refunds include: a platform outage that prevented you from using the plan, service quality that fell short of what was promised, a duplicate charge, or a billing error on our end. Goodwill is at the company’s discretion and is not contractually owed.',
+      'Once the 2-day window has passed, a refund is no longer owed. You can still raise a ticket under "Refunds & cancellations" or write to support@hireadda.in with your receipt number and the situation — we review goodwill refund requests case by case. Cases where we typically grant goodwill refunds include: a platform outage that prevented you from using the plan, service quality that fell short of what was promised, a duplicate charge, or a billing error on our end. Goodwill is at the company’s discretion and is not contractually owed.',
   },
   {
     title: 'Non-refundable items',
@@ -96,7 +96,7 @@ const sections = [
   {
     title: 'Contact us',
     content:
-      'For refund and billing matters, email support@hireadda.in or call +91 80540 50551 (Mon–Fri, 10:00 AM – 6:00 PM IST). You can also write to Opportunity Makers Group, House No. 302, Village Dhogri Road, Tehsil Nangal Salempur-1, Jalandhar, Punjab 144004, India — GSTIN 03EBLPK4190M1ZA. For general support the same channels work; billing-specific requests get routed to the right person internally.',
+      'For refund and billing matters, email support@hireadda.in or call +91 1762 469136 (Mon–Fri, 9:00 AM – 6:00 PM IST), as on our Contact page. You can also write to Opportunity Makers Group, House No. 302, Village Dhogri Road, Tehsil Nangal Salempur-1, Jalandhar, Punjab 144004, India — GSTIN 03EBLPK4190M1ZA. For general support the same channels work; billing-specific requests get routed to the right person internally.',
   },
 ];
 
@@ -113,8 +113,8 @@ export default function RefundPolicyPage() {
             </h1>
             <p className="mt-4 text-[var(--text-secondary)]">
               Last updated:{' '}
-              <time dateTime="2026-11-13" className="font-medium">
-                13 November 2026
+              <time dateTime="2026-12-09" className="font-medium">
+                9 December 2026
               </time>
             </p>
             <p className="mt-2 text-sm text-[var(--text-muted)]">
@@ -132,9 +132,10 @@ export default function RefundPolicyPage() {
             <p className="leading-relaxed text-[var(--text-secondary)]">
               This Refund Policy governs all paid services offered on Hire Adda by Opportunity
               Makers Group, a sole proprietorship (&quot;Hire Adda,&quot; &quot;we,&quot;
-              &quot;us,&quot; or &quot;our&quot;). It is aligned with our live billing engine —
-              every rule below is enforced in code, not just in prose. Please read this carefully
-              before making any purchase on the platform.
+              &quot;us,&quot; or &quot;our&quot;). It is aligned with our live billing system: the
+              refund window, credit notes and the release of unused plan resources are applied by
+              the system itself, and every refund is reviewed by our billing team. Please read this
+              carefully before making any purchase on the platform.
             </p>
 
             <div className="mt-10 space-y-10">

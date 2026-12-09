@@ -1,11 +1,20 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { accountLinkTarget, isAccountLink } from '@/lib/account-links';
-import { answerAsMarkdown, wantsMarkdownPage } from '@/lib/agent/markdown-page';
+import { markdownAliasTarget } from '@/lib/agent/markdown-alias';
+import {
+  answerAsMarkdown,
+  answerMarkdownAddress,
+  wantsMarkdownPage,
+} from '@/lib/agent/markdown-page';
+import { mcpResponse } from '@/lib/agent/mcp/handler';
+import { MCP_PATH, MCP_SERVER_CARD_PATH } from '@/lib/agent/mcp/protocol';
+import { mcpServerCardResponse } from '@/lib/agent/mcp/server-card';
 import { agentSearchResponse } from '@/lib/agent/search/handler';
 import { AGENT_SEARCH_PATH } from '@/lib/agent/site';
 import { API_CATALOG_PATH } from '@/lib/api-catalog';
 import { apiCatalogResponse } from '@/lib/api-catalog-response';
+import { wellKnownResponse } from '@/lib/well-known-response';
 import { loginPathFor } from '@/lib/login-path';
 import { answerFromPageCache, isPageCacheFill, PLACEHOLDER_NONCE } from '@/lib/page-cache';
 
@@ -387,9 +396,11 @@ const publicPaths = [
   '/disclaimer',
   // Security and the vulnerability disclosure policy (security.txt's Policy)
   '/security',
+  // How the site is hosted and what it does to use less energy (carbon.txt's disclosure)
+  '/sustainability',
   // Legal & Docs: every policy and docs page in one place
   '/legal',
-  // For developers, and search and Markdown for AI agents (8 Dec 2026)
+  // For developers, and search, Markdown and MCP for AI agents (8 Dec 2026)
   '/developers',
   '/developers/webhooks',
   '/developers/api',
@@ -476,6 +487,13 @@ export async function proxy(request: NextRequest) {
   if (request.nextUrl.pathname === API_CATALOG_PATH) {
     return apiCatalogResponse(request);
   }
+  // The /.well-known files made by code (lib/well-known.ts): security.txt,
+  // tdmrep.json, passkey-endpoints and ai-catalog.json
+  const wellKnown = wellKnownResponse(request);
+  if (wellKnown) return wellKnown;
+  // Our MCP server and its card (lib/agent/mcp): for agents, never a page
+  if (request.nextUrl.pathname === MCP_PATH) return mcpResponse(request);
+  if (request.nextUrl.pathname === MCP_SERVER_CARD_PATH) return mcpServerCardResponse(request);
 
   // The page cache asking this process for a page to store: render it with
   // the placeholder nonce, which every visitor's copy replaces with their own.
@@ -488,6 +506,13 @@ export async function proxy(request: NextRequest) {
   // It may be framed by this site only, and shows the page itself even to a
   // signed-in viewer (no redirect to their dashboard)
   const framable = request.nextUrl.searchParams.get('ha_heatmap') === '1';
+
+  // A page at its Markdown address (/about.md, /index.html.md: the llms.txt
+  // convention, lib/agent/markdown-alias.ts): its Markdown whatever the
+  // Accept, before the file rule below (the address has a dot) and before
+  // any sign-in redirect, as for Accept: text/markdown
+  const markdownTarget = markdownAliasTarget(pathname);
+  if (markdownTarget) return answerMarkdownAddress(request, markdownTarget);
 
   // Allow static assets, API routes, etc.
   if (
@@ -623,5 +648,11 @@ export const config = {
     // here (lib/agent, lib/api-catalog.ts)
     '/.well-known/search',
     '/.well-known/api-catalog',
+    // The /.well-known files made by code (lib/well-known.ts). Literals: Next
+    // reads the matcher before the code runs (WELL_KNOWN_PATHS lists the same)
+    '/.well-known/security.txt',
+    '/.well-known/tdmrep.json',
+    '/.well-known/passkey-endpoints',
+    '/.well-known/ai-catalog.json',
   ],
 };

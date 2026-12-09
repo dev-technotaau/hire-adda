@@ -73,7 +73,7 @@ const COPY: Record<DripRole, Record<OnboardingDripStep, DripCopy>> = {
     },
     day7: {
       subject: 'Discover our candidate matching features',
-      body: 'use our AI-powered candidate search to find the perfect match. Filter by skills, experience, and location.',
+      body: 'use our candidate search, ranked by how well each person fits your job, to find the right match. Filter by skills, experience, and location.',
       path: '/employer/candidates',
       cta: 'Search candidates',
       icon: '&#128269;',

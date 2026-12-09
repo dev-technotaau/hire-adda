@@ -2,7 +2,8 @@
 # The new front door's routes (docs/ingress-replacement/PLAN.md §2.3)
 # ============================================================
 # The same sites and paths as infra/k8s/ingress/ingress.yaml, plus mail
-# auto-setup (owner's decision D5) and a test host.
+# auto-setup (owner's decision D5), a test host, and the webmail's robots.txt
+# (9 Dec 2026).
 #
 # Every rule that reaches an app sets what ingress-nginx sent it (E8, E10):
 #   X-Real-IP and X-Forwarded-For: the visitor's address only, as Envoy
@@ -542,6 +543,11 @@ spec:
           weight: 0
 ---
 # ── mail.hireadda.in: webmail, through our nginx (reached directly, no Cloudflare) ──
+# Its sign-in page is for staff, never for a search engine (9 Dec 2026): the
+# front door answers /robots.txt itself (mail-robots-txt below; the exact
+# match wins over the webmail's /), and every webmail answer says
+# X-Robots-Tag noindex, for a crawler that reaches a page anyway. Nothing
+# here touches the mail server.
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
@@ -558,6 +564,17 @@ spec:
   hostnames:
     - mail.hireadda.in
   rules:
+    - name: robots
+      matches:
+        - path:
+            type: Exact
+            value: /robots.txt
+      filters:
+        - type: ExtensionRef
+          extensionRef:
+            group: gateway.envoyproxy.io
+            kind: HTTPRouteFilter
+            name: mail-robots-txt
     - name: webmail
       matches:
         - path:
@@ -590,6 +607,8 @@ spec:
                 value: SAMEORIGIN
               - name: Referrer-Policy
                 value: strict-origin-when-cross-origin
+              - name: X-Robots-Tag
+                value: noindex, nofollow
       backendRefs:
         - group: ''
           kind: Service
@@ -964,6 +983,26 @@ spec:
     body:
       type: Inline
       inline: "404 Not Found\n"
+---
+# mail.hireadda.in/robots.txt: no crawler belongs on the webmail (9 Dec 2026)
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: HTTPRouteFilter
+metadata:
+  name: mail-robots-txt
+  namespace: hire-adda
+  labels:
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  directResponse:
+    statusCode: 200
+    contentType: text/plain; charset=utf-8
+    body:
+      type: Inline
+      inline: |
+        # mail.hireadda.in is Hire Adda's webmail sign-in, for staff only.
+        # Nothing here is for search engines or any other crawler.
+        User-agent: *
+        Disallow: /
 ---
 # The body is an Envoy format string: a literal % is written %%.
 apiVersion: gateway.envoyproxy.io/v1alpha1

@@ -25,7 +25,7 @@ const termsSections = [
   {
     title: 'Description of Service',
     content:
-      'HireAdda is an online employment platform that connects job seekers with employers across India. Our services include job search and discovery, profile creation and management, job posting and applicant tracking, AI-powered candidate-job matching, application management, messaging between candidates and employers, and related career services. We provide our platform on an "as is" and "as available" basis. We reserve the right to modify, suspend, or discontinue any part of our services at any time, with or without notice. We are not responsible for any third-party services or content accessible through our platform.',
+      'HireAdda is an online employment platform that connects job seekers with employers across India. Our services include job search and discovery, profile creation and management, job posting and applicant tracking, automated candidate-job matching, AI reading of uploaded resumes, application management, notifications, and related career services. We provide our platform on an "as is" and "as available" basis. We reserve the right to modify, suspend, or discontinue any part of our services at any time, with or without notice. We are not responsible for any third-party services or content accessible through our platform.',
   },
   {
     title: 'User Accounts',
@@ -125,7 +125,7 @@ const privacySections = [
 const config = {
   terms: {
     title: 'Terms of Service',
-    subtitle: 'Last updated: November 2026',
+    subtitle: 'Last updated: December 2026',
     icon: FileText,
     intro:
       'Welcome to HireAdda. These Terms of Service ("Terms") govern your access to and use of the HireAdda website, applications, and services (collectively, the "Platform") operated by Opportunity Makers Group ("HireAdda," "we," "us," or "our"), a sole proprietorship registered under the laws of India. Please read these terms carefully before using our platform.',

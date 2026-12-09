@@ -19,7 +19,6 @@ import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
 import Modal from '@/components/ui/Modal';
 import Select from '@/components/ui/Select';
-import BillingNav from '@/components/super-admin/billing/BillingNav';
 import StatusBadge from '@/components/super-admin/billing/StatusBadge';
 import AdminDetailCard from '@/components/super-admin/billing/AdminDetailCard';
 import EmptyState from '@/components/super-admin/billing/EmptyState';
@@ -198,7 +197,6 @@ export default function SuperAdminUserBillingPage() {
         requiredPermission="billing.orders.view"
       >
         <div className="space-y-6">
-          <BillingNav active="users" />
           <Card padding="lg">
             <p className="text-sm text-red-600">{error ?? 'User not found.'}</p>
             <Link
@@ -227,12 +225,10 @@ export default function SuperAdminUserBillingPage() {
       requiredPermission="billing.orders.view"
     >
       <div className="space-y-6">
-        <BillingNav active="users" />
-
         <PageHeader
           variant="admin"
           icon={UserIcon}
-          back={{ href: '/super-admin/billing/users', label: 'User lookup' }}
+          back={{ href: '/super-admin/billing/users', label: 'Per-user billing' }}
           title={<>{userName || data.user.email}</>}
           badge={
             <>

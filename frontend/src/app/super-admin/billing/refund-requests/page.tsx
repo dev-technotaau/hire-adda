@@ -21,7 +21,6 @@ import Badge from '@/components/ui/Badge';
 import Spinner from '@/components/ui/Spinner';
 import Select from '@/components/ui/Select';
 import Textarea from '@/components/ui/Textarea';
-import BillingNav from '@/components/super-admin/billing/BillingNav';
 import AdminFilterBar from '@/components/super-admin/billing/AdminFilterBar';
 import EmptyState from '@/components/super-admin/billing/EmptyState';
 import MetricCard from '@/components/super-admin/billing/MetricCard';
@@ -231,8 +230,6 @@ export default function SuperAdminRefundRequests() {
   return (
     <DashboardLayout requiredRole={ROLE} requiredPermission="billing.refunds.view">
       <div className="space-y-6">
-        <BillingNav active="refund-requests" />
-
         <PageHeader
           variant="admin"
           icon={Undo2}

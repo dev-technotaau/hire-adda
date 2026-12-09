@@ -54,7 +54,7 @@ export const EMPLOYER_TESTIMONIALS: Testimonial[] = [
 export const CANDIDATE_TESTIMONIALS: Testimonial[] = [
   {
     quote:
-      'The AI matching found roles that actually fit my skills. I got three interview calls in my first week and accepted an offer within a month.',
+      'The matching found roles that actually fit my skills. I got three interview calls in my first week and accepted an offer within a month.',
     name: 'Kavitha Nair',
     title: 'Software Engineer',
     company: 'Now at a leading fintech',

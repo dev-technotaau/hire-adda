@@ -8,7 +8,6 @@ import DashboardLayout from '@/components/layout/DashboardLayout';
 import PageHeader from '@/components/layout/PageHeader';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
-import BillingNav from '@/components/super-admin/billing/BillingNav';
 import Select from '@/components/ui/Select';
 import { superAdminBillingService } from '@/services/super-admin-billing.service';
 import type { Plan, AdminPlan } from '@/types/billing';
@@ -76,11 +75,10 @@ export default function NewPlanPage() {
   return (
     <DashboardLayout requiredRole={ROLE} requiredPermission="billing.plans.create">
       <div className="space-y-6">
-        <BillingNav active="plans" />
         <PageHeader
           variant="admin"
           icon={Tag}
-          back={{ href: '/super-admin/billing/plans', label: 'Back to plans' }}
+          back={{ href: '/super-admin/billing/plans', label: 'Back to plan catalog' }}
           title="Create plan"
           description="A new plan for the catalogue. It starts as a draft: add its features, then publish it."
         />

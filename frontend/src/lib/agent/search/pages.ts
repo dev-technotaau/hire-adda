@@ -238,6 +238,13 @@ export const AGENT_PAGES: readonly AgentPage[] = [
     keywords: ['security', 'vulnerability', 'bug', 'bounty', 'disclosure', 'report'],
   },
   {
+    path: '/sustainability',
+    title: 'Sustainability',
+    description:
+      'How Hire Adda is hosted, what the site does to use less energy, and what is not measured yet.',
+    keywords: ['sustainability', 'carbon', 'energy', 'green', 'hosting', 'climate'],
+  },
+  {
     path: '/legal',
     title: 'Legal and docs',
     description: 'Every policy and documentation page on Hire Adda in one place.',
@@ -247,7 +254,7 @@ export const AGENT_PAGES: readonly AgentPage[] = [
     path: '/developers',
     title: 'Hire Adda for developers',
     description:
-      'Webhooks, the integrations API, job feeds, and search and Markdown for AI agents.',
+      'Webhooks, the integrations API, job feeds, and search, Markdown and MCP for AI agents.',
     keywords: ['developers', 'api', 'integration', 'webhooks', 'ats'],
   },
   {
@@ -265,9 +272,9 @@ export const AGENT_PAGES: readonly AgentPage[] = [
   },
   {
     path: '/developers/agents',
-    title: 'Search and Markdown for AI agents',
+    title: 'Search, Markdown and MCP for AI agents',
     description:
-      'The /.well-known/search API for AI agents, every page as Markdown, and the agent meta tags.',
+      'The /.well-known/search API for AI agents, every page as Markdown, our MCP server, and the agent meta tags.',
     keywords: ['agents', 'ai', 'llm', 'markdown', 'search', 'api', 'mcp', 'chatgpt', 'claude'],
   },
   {

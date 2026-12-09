@@ -88,8 +88,13 @@ export interface AgentPlan {
   summary: string | null;
   /** The catalogue's category: CANDIDATE_PREMIUM, EMPLOYER_JOB_POST, … */
   category: string;
-  /** Null for a plan priced on request */
-  price: { amount: number; currency: string; cycle: string } | null;
+  /**
+   * Null for a plan priced on request. `days` is the plan's validity: how long
+   * a one-time plan lasts, or how often a CUSTOM cycle renews (Vendor
+   * Connect: every 15 days). Without it agents read Vendor Connect's cycle as
+   * "As agreed" (until 9 Dec 2026).
+   */
+  price: { amount: number; currency: string; cycle: string; days: number | null } | null;
   trialDays: number;
 }
 
@@ -613,6 +618,7 @@ async function planPages(question: Question): Promise<AgentPlan[]> {
               amount: Math.round(plan.basePricePaise) / 100,
               currency: plan.currency,
               cycle: plan.billingCycle,
+              days: plan.validityDays ?? null,
             },
       trialDays: plan.trialDays,
     }));

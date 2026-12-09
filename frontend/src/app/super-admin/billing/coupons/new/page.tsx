@@ -10,7 +10,6 @@ import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Select from '@/components/ui/Select';
 import DatePicker from '@/components/ui/DatePicker';
-import BillingNav from '@/components/super-admin/billing/BillingNav';
 import {
   superAdminBillingService,
   type CouponType,
@@ -142,7 +141,6 @@ export default function NewCouponPage() {
   return (
     <DashboardLayout requiredRole={ROLE} requiredPermission="billing.coupons.create">
       <div className="space-y-6">
-        <BillingNav active="coupons" />
         <PageHeader
           variant="admin"
           icon={TicketPercent}

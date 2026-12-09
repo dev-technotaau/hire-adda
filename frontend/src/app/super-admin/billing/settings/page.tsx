@@ -7,7 +7,6 @@ import PageHeader from '@/components/layout/PageHeader';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
-import BillingNav from '@/components/super-admin/billing/BillingNav';
 import StatusBadge from '@/components/super-admin/billing/StatusBadge';
 import EmptyState from '@/components/super-admin/billing/EmptyState';
 import Select from '@/components/ui/Select';
@@ -151,8 +150,6 @@ export default function SuperAdminBillingSettingsPage() {
       requiredPermission="billing.settings.view"
     >
       <div className="space-y-6">
-        <BillingNav active="settings" />
-
         <PageHeader
           variant="admin"
           icon={Settings}

@@ -24,7 +24,7 @@ const QUEUE_HREF: Record<NeedsAttentionKey, string> = {
   communitySchedule: `${ROUTES.SUPER_ADMIN.COMMUNITY.SCHEDULED}?problem=yes`,
   disputes: '/super-admin/billing/disputes',
   fraudFlags: '/super-admin/billing/fraud',
-  failedWebhooks: '/super-admin/billing/webhooks',
+  failedWebhooks: '/super-admin/billing/webhooks?status=FAILED',
 };
 
 /**

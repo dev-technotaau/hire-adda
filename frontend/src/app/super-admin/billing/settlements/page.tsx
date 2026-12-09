@@ -8,7 +8,6 @@ import PageHeader from '@/components/layout/PageHeader';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
-import BillingNav from '@/components/super-admin/billing/BillingNav';
 import AdminFilterBar from '@/components/super-admin/billing/AdminFilterBar';
 import EmptyState from '@/components/super-admin/billing/EmptyState';
 import MetricCard from '@/components/super-admin/billing/MetricCard';
@@ -231,7 +230,6 @@ export default function SuperAdminSettlements() {
   return (
     <DashboardLayout requiredRole={ROLE} requiredPermission="billing.settlements.view">
       <div className="space-y-6">
-        <BillingNav active="settlements" />
         <PageHeader
           variant="admin"
           icon={Wallet}

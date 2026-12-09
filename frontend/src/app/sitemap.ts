@@ -183,7 +183,7 @@ const STATIC_ENTRIES: SitemapEntry[] = [
     changeFrequency: 'monthly',
     priority: 0.5,
   },
-  // Search and Markdown for AI agents (8 Dec 2026)
+  // Search, Markdown and MCP for AI agents (8 Dec 2026; MCP 9 Dec)
   {
     path: '/developers/agents',
     source: 'src/app/developers/agents/page.tsx',
@@ -313,6 +313,13 @@ const STATIC_ENTRIES: SitemapEntry[] = [
   {
     path: '/security',
     source: 'src/app/security/page.tsx',
+    changeFrequency: 'yearly',
+    priority: 0.3,
+  },
+  // How the site is hosted and what it does to use less energy (carbon.txt's disclosure)
+  {
+    path: '/sustainability',
+    source: 'src/app/sustainability/page.tsx',
     changeFrequency: 'yearly',
     priority: 0.3,
   },

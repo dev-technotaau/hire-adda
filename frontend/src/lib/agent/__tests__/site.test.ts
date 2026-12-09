@@ -1,18 +1,22 @@
 /** @jest-environment node */
 /**
  * The agent features' shared values (lib/agent/site.ts) and every place that
- * repeats them: the meta tags in the root layout, llms.txt, ai.txt and
- * robots.txt's training stance. A change to one without the others fails here.
+ * repeats them: the meta tags in the root layout, llms.txt, ai.txt and the
+ * training stance (AI_TRAINING_ALLOWED). A change to one without the others
+ * fails here.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import AgentMetaTags from '@/components/seo/AgentMetaTags';
+import { buildAiTxt } from '@/lib/ai-txt';
+import { llmsFullTxt, llmsTxt } from '@/lib/llms/build';
 import {
   AGENT_DOCS_PATH,
   AGENT_SEARCH_PATH,
   agentInfo,
+  AI_TRAINING_ALLOWED,
   CONTENT_SIGNAL,
   CONTENT_SIGNAL_NOINDEX,
   siteOrigin,
@@ -31,6 +35,9 @@ describe('agentInfo', () => {
     });
     expect(info.instructions).toContain('https://hireadda.in/.well-known/search?q={query}');
     expect(info.instructions).toContain('Accept: text/markdown');
+    // 9 Dec 2026: the .md addresses and the MCP server
+    expect(info.instructions).toContain('add .md to its address');
+    expect(info.instructions).toContain('Or connect over MCP: https://hireadda.in/mcp.');
   });
 
   it('reads the site’s own address, and never a bad one', () => {
@@ -85,20 +92,42 @@ describe('where the values are repeated', () => {
     expect(CONTENT_SIGNAL_NOINDEX).toBe('ai-train=no, search=no, ai-input=no');
   });
 
-  it('points AI tools to the search in llms.txt, llms-full.txt and ai.txt', () => {
-    for (const file of ['public/llms.txt', 'public/llms-full.txt', 'public/ai.txt']) {
-      const text = read(file);
+  it('points AI tools to the search in llms.txt, llms-full.txt and ai.txt', async () => {
+    const guide = {
+      origin: 'https://hireadda.in',
+      plans: [],
+      counts: null,
+      communityOn: false,
+    };
+    for (const text of [llmsTxt(guide), llmsFullTxt(guide), await productionAiTxt()]) {
       expect(text).toContain(AGENT_SEARCH_PATH);
       expect(text).toContain(AGENT_DOCS_PATH);
     }
   });
 
-  it('says the same about training in Content-Signal as robots.txt and ai.txt', () => {
-    // robots.txt's Tier 6 lets training crawlers read every public page, and ai.txt says so
-    expect(CONTENT_SIGNAL).toContain('ai-train=yes');
-    expect(read('public/ai.txt')).toContain(`(${CONTENT_SIGNAL})`);
-    expect(read('src/app/robots.txt/route.ts')).toMatch(
-      /Tier 6: AI training crawlers — public surfaces/,
+  it('says about training what the one switch says, in Content-Signal and every file', async () => {
+    // robots.txt's Tier 6 (app/robots.txt/__tests__), ai.txt and llms.txt follow it too
+    expect(CONTENT_SIGNAL).toBe(
+      `ai-train=${AI_TRAINING_ALLOWED ? 'yes' : 'no'}, search=yes, ai-input=yes`,
     );
+    expect(await productionAiTxt()).toContain(`Content-Signal: ${CONTENT_SIGNAL}`);
+    // These files are made by code now, not kept by hand in public/ (9 Dec 2026)
+    for (const file of ['public/llms.txt', 'public/llms-full.txt', 'public/ai.txt']) {
+      expect(fs.existsSync(path.join(ROOT, file))).toBe(false);
+    }
   });
 });
+
+/** ai.txt as production serves it */
+async function productionAiTxt(): Promise<string> {
+  const env = process.env as Record<string, string | undefined>;
+  const saved = { NODE_ENV: env.NODE_ENV, NEXT_PUBLIC_APP_URL: env.NEXT_PUBLIC_APP_URL };
+  env.NODE_ENV = 'production';
+  env.NEXT_PUBLIC_APP_URL = 'https://hireadda.in';
+  try {
+    return buildAiTxt();
+  } finally {
+    env.NODE_ENV = saved.NODE_ENV;
+    env.NEXT_PUBLIC_APP_URL = saved.NEXT_PUBLIC_APP_URL;
+  }
+}

@@ -9,7 +9,6 @@ import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
 import Tooltip from '@/components/ui/Tooltip';
-import BillingNav from '@/components/super-admin/billing/BillingNav';
 import MetricCard from '@/components/super-admin/billing/MetricCard';
 import { superAdminBillingService } from '@/services/super-admin-billing.service';
 import { confirmDialog } from '@/components/ui/dialog-service';
@@ -232,11 +231,10 @@ export default function SuperAdminPlans() {
   return (
     <DashboardLayout requiredRole={ROLE} requiredPermission="billing.plans.view">
       <div className="space-y-6">
-        <BillingNav active="plans" />
         <PageHeader
           variant="admin"
           icon={Tag}
-          title="Plans"
+          title="Plan catalog"
           description={
             "The plan catalogue: each plan's category, price, billing cycle and validity, and whether it's public."
           }

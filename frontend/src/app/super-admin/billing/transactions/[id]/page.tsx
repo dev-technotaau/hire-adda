@@ -19,7 +19,6 @@ import PageHeader from '@/components/layout/PageHeader';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
-import BillingNav from '@/components/super-admin/billing/BillingNav';
 import StatusBadge from '@/components/super-admin/billing/StatusBadge';
 import AdminConfirmModal from '@/components/super-admin/billing/AdminConfirmModal';
 import AdminDetailCard from '@/components/super-admin/billing/AdminDetailCard';
@@ -191,7 +190,6 @@ export default function SuperAdminTransactionDetailPage() {
         requiredPermission="billing.transactions.view"
       >
         <div className="space-y-6">
-          <BillingNav active="transactions" />
           <Card padding="lg">
             <p className="text-sm text-red-600">{error ?? 'Payment not found.'}</p>
             <Link
@@ -222,8 +220,6 @@ export default function SuperAdminTransactionDetailPage() {
       requiredPermission="billing.transactions.view"
     >
       <div className="space-y-6">
-        <BillingNav active="transactions" />
-
         <PageHeader
           variant="admin"
           icon={Receipt}

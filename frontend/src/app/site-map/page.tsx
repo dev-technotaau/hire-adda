@@ -40,6 +40,7 @@ import {
 } from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { INTEGRATIONS_OPENAPI, PARTNER_OPENAPI } from '@/lib/api-catalog';
 import { COMMUNITY_FEEDS } from '@/lib/community/feed-files';
 import { communityOn } from '@/lib/community/switch';
 import { fetchLandingFeed, landingLabel, type JobLanding } from '@/lib/job-landings';
@@ -405,7 +406,7 @@ const SECTIONS: Section[] = [
       {
         label: 'Recommendations',
         href: '/candidate/recommendations',
-        description: 'AI-matched job recommendations',
+        description: 'Jobs ranked by how well they match you',
         badge: 'private',
       },
       {
@@ -455,9 +456,9 @@ const SECTIONS: Section[] = [
         description: 'Read your jobs and applications from your own systems',
       },
       {
-        label: 'Search for AI Agents',
+        label: 'Search, Markdown and MCP for AI Agents',
         href: '/developers/agents',
-        description: 'The search API for AI agents, and every page as Markdown',
+        description: 'The search API for AI agents, every page as Markdown, and our MCP server',
       },
       {
         label: 'Employer Dashboard',
@@ -582,6 +583,11 @@ const SECTIONS: Section[] = [
         description: 'How we protect you, and how to report a vulnerability',
       },
       {
+        label: 'Sustainability',
+        href: '/sustainability',
+        description: 'How the site is hosted, and what it does to use less energy',
+      },
+      {
         label: 'Community Guidelines',
         href: '/community-guidelines',
         description: 'Spotting fake jobs, reporting, removing your details, and review rules',
@@ -636,7 +642,8 @@ const SECTIONS: Section[] = [
       {
         label: 'robots.txt',
         href: '/robots.txt',
-        description: 'Crawler policy with per-agent rules + AI bot disallows',
+        description:
+          'Crawler rules for search engines and AI crawlers, and what our content may be used for',
         badge: 'raw',
       },
       {
@@ -652,24 +659,41 @@ const SECTIONS: Section[] = [
     title: 'AI & LLM Resources',
     accent: 'text-info bg-info-light',
     description:
-      'Policy + content guidance for AI engines (ChatGPT search, Claude, Perplexity, Gemini, etc.).',
+      'Guides for AI assistants (ChatGPT search, Claude, Perplexity, Gemini, etc.) and what our content may be used for.',
     links: [
       {
-        label: 'llms.txt — short policy',
+        label: 'llms.txt — guide for AI assistants',
         href: '/llms.txt',
-        description: 'High-level overview of public surfaces + AI ingest policy',
+        description:
+          'What Hire Adda offers, its plans and prices, and its main pages, for AI assistants',
         badge: 'raw',
       },
       {
-        label: 'llms-full.txt — deep manifest',
+        label: 'llms-full.txt — the full guide',
         href: '/llms-full.txt',
-        description: 'Every public URL family + every JSON-LD schema in rotation',
+        description:
+          'Every feature and plan, every kind of public page, and the structured data our pages carry',
         badge: 'raw',
       },
       {
-        label: 'ai.txt — training opt-out',
+        label: 'ai.txt — AI use policy',
         href: '/ai.txt',
-        description: 'Spawning.ai-format training-data policy',
+        description:
+          'What AI tools may use our content for, training included (Spawning ai.txt format)',
+        badge: 'raw',
+      },
+      {
+        // Pages at their Markdown addresses (9 Dec 2026, lib/agent/markdown-alias.ts)
+        label: 'Pages as Markdown',
+        href: '/index.html.md',
+        description: 'Any page as Markdown: add .md to its address (the home page’s is this one)',
+        badge: 'raw',
+      },
+      {
+        // Our MCP server's card (9 Dec 2026, lib/agent/mcp); the server answers POST at /mcp
+        label: 'MCP Server Card',
+        href: '/mcp/server-card',
+        description: 'Our MCP server for AI agents: what it is and where it answers',
         badge: 'raw',
       },
     ],
@@ -689,7 +713,14 @@ const SECTIONS: Section[] = [
       {
         label: 'Change Password',
         href: '/.well-known/change-password',
-        description: 'RFC 8615 — password-manager redirect',
+        description: 'Where password managers send you to change your password',
+        badge: 'raw',
+      },
+      {
+        // W3C Passkey Endpoints (9 Dec 2026, lib/well-known.ts)
+        label: 'Passkey Endpoints',
+        href: '/.well-known/passkey-endpoints',
+        description: 'Where password managers send you to add or manage a passkey',
         badge: 'raw',
       },
       {
@@ -707,7 +738,14 @@ const SECTIONS: Section[] = [
       {
         label: 'DNT Policy',
         href: '/.well-known/dnt-policy.txt',
-        description: 'EFF Do-Not-Track policy v1.0',
+        description: 'How we honour Do Not Track and Global Privacy Control',
+        badge: 'raw',
+      },
+      {
+        // W3C TDMRep (9 Dec 2026, lib/well-known.ts)
+        label: 'TDM Reservation (tdmrep.json)',
+        href: '/.well-known/tdmrep.json',
+        description: 'Text and data mining: allowed on public pages, reserved everywhere else',
         badge: 'raw',
       },
       {
@@ -729,7 +767,7 @@ const SECTIONS: Section[] = [
         badge: 'raw',
       },
       {
-        // Search and Markdown for AI agents (8 Dec 2026). In a browser it opens
+        // The search for AI agents (8 Dec 2026). In a browser it opens
         // the docs page (/developers/agents, listed under For Developers)
         label: 'Agent Search Endpoint',
         href: '/.well-known/search',
@@ -741,6 +779,13 @@ const SECTIONS: Section[] = [
         label: 'API Catalog',
         href: '/.well-known/api-catalog',
         description: 'Every public API we offer, with its documentation (RFC 9727)',
+        badge: 'raw',
+      },
+      {
+        // MCP server discovery (9 Dec 2026, lib/well-known.ts)
+        label: 'AI Catalog',
+        href: '/.well-known/ai-catalog.json',
+        description: 'Our MCP server, for AI tools that look up a site’s servers',
         badge: 'raw',
       },
     ],
@@ -755,19 +800,19 @@ const SECTIONS: Section[] = [
       {
         label: 'humans.txt',
         href: '/humans.txt',
-        description: 'Team and technology credits',
+        description: 'Who makes Hire Adda, and what it’s built with',
         badge: 'raw',
       },
       {
         label: 'ads.txt',
         href: '/ads.txt',
-        description: 'IAB Authorized Digital Sellers declaration',
+        description: 'IAB Authorized Digital Sellers: we sell no ads (the standard’s placeholder)',
         badge: 'raw',
       },
       {
         label: 'carbon.txt',
         href: '/carbon.txt',
-        description: 'Sustainability disclosure (carbontxt.org)',
+        description: 'How the site is hosted, for sustainability tools (carbontxt.org)',
         badge: 'raw',
       },
       {
@@ -782,6 +827,21 @@ const SECTIONS: Section[] = [
         href: '/developers/agents/openapi.json',
         description: 'The search for AI agents, described in OpenAPI 3.1',
         badge: 'raw',
+      },
+      {
+        // The API host serves these itself, no key needed (9 Dec 2026, backend utils/openapi.ts)
+        label: 'Integrations API OpenAPI',
+        href: INTEGRATIONS_OPENAPI,
+        description: 'The integrations API, described in OpenAPI 3.1',
+        badge: 'raw',
+        external: true,
+      },
+      {
+        label: 'Partner Push API OpenAPI',
+        href: PARTNER_OPENAPI,
+        description: 'The partner push API, described in OpenAPI 3.1',
+        badge: 'raw',
+        external: true,
       },
     ],
   },

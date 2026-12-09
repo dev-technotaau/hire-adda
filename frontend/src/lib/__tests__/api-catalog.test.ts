@@ -34,6 +34,7 @@ describe('apiCatalog', () => {
       anchor: `${ORIGIN}/.well-known/api-catalog`,
       item: [
         { href: `${ORIGIN}/.well-known/search`, title: 'Search for AI agents' },
+        { href: `${ORIGIN}/mcp`, title: 'MCP server' },
         { href: INTEGRATIONS_API, title: 'Integrations API' },
         { href: PARTNER_API, title: 'Partner push API' },
       ],
@@ -43,12 +44,29 @@ describe('apiCatalog', () => {
       'service-desc': [{ href: `${ORIGIN}/developers/agents/openapi.json`, type: OPENAPI_TYPE }],
       'service-doc': [{ href: `${ORIGIN}/developers/agents`, type: 'text/html' }],
     });
+    // 9 Dec 2026: the MCP server with its card, and OpenAPI for the APIs on the API host
+    expect(byAnchor.get(`${ORIGIN}/mcp`)).toMatchObject({
+      'service-desc': [
+        { href: `${ORIGIN}/mcp/server-card`, type: 'application/mcp-server-card+json' },
+      ],
+      'service-doc': [{ href: `${ORIGIN}/developers/agents#mcp`, type: 'text/html' }],
+    });
     expect(byAnchor.get(INTEGRATIONS_API)).toMatchObject({
+      'service-desc': [{ href: `${INTEGRATIONS_API}/openapi.json`, type: OPENAPI_TYPE }],
       'service-doc': [{ href: `${ORIGIN}/developers/api` }],
     });
     expect(byAnchor.get(PARTNER_API)).toMatchObject({
+      'service-desc': [{ href: `${PARTNER_API}/openapi.json`, type: OPENAPI_TYPE }],
       'service-doc': [{ href: `${ORIGIN}/employers/feeds` }],
     });
+    // The same type and addresses the API serves them at (backend utils/openapi.ts)
+    expect(OPENAPI_TYPE).toBe('application/vnd.oai.openapi+json;version=3.1');
+    expect(`${INTEGRATIONS_API}/openapi.json`).toBe(
+      'https://api.hireadda.in/api/v1/integrations/openapi.json',
+    );
+    expect(`${PARTNER_API}/openapi.json`).toBe(
+      'https://api.hireadda.in/api/v1/partner/openapi.json',
+    );
     // Every API listed has its own context, and every context an API listed
     const listed = (linkset[0].item as Array<{ href: string }>).map((i) => i.href).sort();
     expect([...byAnchor.keys()].sort()).toEqual(listed);

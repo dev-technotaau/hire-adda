@@ -7,7 +7,6 @@ import DashboardLayout from '@/components/layout/DashboardLayout';
 import PageHeader from '@/components/layout/PageHeader';
 import Card from '@/components/ui/Card';
 import Spinner from '@/components/ui/Spinner';
-import BillingNav from '@/components/super-admin/billing/BillingNav';
 import StatusBadge from '@/components/super-admin/billing/StatusBadge';
 import EmptyState from '@/components/super-admin/billing/EmptyState';
 import Tooltip from '@/components/ui/Tooltip';
@@ -224,8 +223,6 @@ export default function SuperAdminWebhooksPage() {
       requiredPermission="billing.webhooks.view"
     >
       <div className="space-y-6">
-        <BillingNav active="webhooks" />
-
         <PageHeader
           variant="admin"
           icon={Webhook}

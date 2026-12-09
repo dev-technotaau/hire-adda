@@ -23,7 +23,6 @@ import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
 import Select from '@/components/ui/Select';
 import Spinner from '@/components/ui/Spinner';
-import BillingNav from '@/components/super-admin/billing/BillingNav';
 import CustomOfferModal from '@/components/super-admin/billing/CustomOfferModal';
 import AssistedHiringOfferModal from '@/components/super-admin/billing/AssistedHiringOfferModal';
 import LevelCheck from '@/components/assisted-hiring/LevelCheck';
@@ -249,11 +248,10 @@ export default function QuoteDetailPage() {
   return (
     <DashboardLayout requiredRole={ROLE} requiredPermission="billing.quotes.view">
       <div className="space-y-6">
-        <BillingNav active="quotes" />
         <PageHeader
           variant="admin"
           icon={MessageSquare}
-          back={{ href: '/super-admin/billing/quotes', label: 'Back to quotes' }}
+          back={{ href: '/super-admin/billing/quotes', label: 'Back to quote requests' }}
           title={quote.companyName}
           badge={
             <Badge

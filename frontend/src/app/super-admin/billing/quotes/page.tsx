@@ -15,7 +15,6 @@ import DashboardLayout from '@/components/layout/DashboardLayout';
 import PageHeader from '@/components/layout/PageHeader';
 import Card from '@/components/ui/Card';
 import Spinner from '@/components/ui/Spinner';
-import BillingNav from '@/components/super-admin/billing/BillingNav';
 import AdminFilterBar from '@/components/super-admin/billing/AdminFilterBar';
 import EmptyState from '@/components/super-admin/billing/EmptyState';
 import MetricCard from '@/components/super-admin/billing/MetricCard';
@@ -297,11 +296,10 @@ export default function SuperAdminQuotes() {
   return (
     <DashboardLayout requiredRole={ROLE} requiredPermission="billing.quotes.view">
       <div className="space-y-6">
-        <BillingNav active="quotes" />
         <PageHeader
           variant="admin"
           icon={MessageSquare}
-          title={kind ? `${QUOTE_KIND_LABELS[kind]} quotes` : 'Quotes'}
+          title={kind ? `${QUOTE_KIND_LABELS[kind]} quote requests` : 'Quote requests'}
           description="Custom-plan requests from employers for CV Enterprise and Assisted Hiring. Open one to review it and send an offer."
         />
 

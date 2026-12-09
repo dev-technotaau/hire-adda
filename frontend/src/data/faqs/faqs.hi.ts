@@ -110,7 +110,7 @@ const HI_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'candidate-recommendations': {
     question: 'जॉब सिफ़ारिशें कैसे जनरेट होती हैं?',
     answer:
-      'सिफ़ारिशें तीन संकेतों को मिलाती हैं: (1) आपकी प्रोफ़ाइल और जॉब के आवश्यक कौशल का overlap (recency-weighted), (2) Google Cloud Talent का AI मैचिंग जो लाखों hires पर प्रशिक्षित है, और (3) आपके पिछले इंटरैक्शन (apply, save, dismiss) से सीखी गई पसंद। सिफ़ारिशें हर 4 घंटे में रिफ़्रेश होती हैं — Recommendations पेज से मैनुअली भी रिफ़्रेश कर सकते हैं।',
+      'सिफ़ारिशें Hire Adda के match engine से आती हैं। यह हर खुली जॉब को आपकी प्रोफ़ाइल से नौ हिस्सों पर 0 से 100 तक score करता है: role, skills, experience, location, field, salary, job type, work mode और education, और 45 या उससे ज़्यादा score वाली जॉब्स, सबसे अच्छी पहले, सुझाता है। आप जो करते हैं वह भी गिना जाता है: जिन जॉब्स पर आपने apply किया या जिन्हें मना किया, वे हटा दी जाती हैं; जैसी जॉब्स आप save, apply या search करते हैं, और जिन companies को आप follow करते हैं उनकी जॉब्स, ऊपर आती हैं; जिन roles, companies और जगहों को आप मना करते हैं, वे नीचे जाती हैं। सूची अधिक से अधिक हर 10 मिनट में एक बार नई बनती है, और Recommendations पेज का Refresh बटन सबसे नई सूची लाता है। Candidate Premium के साथ आप यह भी बता सकते हैं कि आपके लिए क्या सबसे ज़रूरी है, जैसे salary, remote काम या अगला कदम, और क्रम उसी के हिसाब से बनता है।',
   },
   'candidate-interview-prep': {
     question: 'क्या Hire Adda इंटरव्यू तैयारी में मदद करता है?',
@@ -250,7 +250,7 @@ const HI_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'about-hire-adda': {
     question: 'Hire Adda क्या है?',
     answer:
-      'Hire Adda एक भारत-केंद्रित हायरिंग प्लेटफ़ॉर्म है जो नौकरी ढूँढ़ने वालों, नियोक्ताओं और recruitment वेंडरों को एक ही स्टैक पर लाता है। हम पारंपरिक job-posting को searchable CV database, AI-powered जॉब मैचिंग, assisted hiring (हमारी टीम आपके लिए CV स्रोत करती है) और vendor मार्केटप्लेस के साथ जोड़ते हैं — सभी INR में, GST-अनुपालन और भारतीय हायरिंग बाज़ार के लिए बना।',
+      'Hire Adda एक भारत-केंद्रित हायरिंग प्लेटफ़ॉर्म है जो नौकरी ढूँढ़ने वालों, नियोक्ताओं और recruitment वेंडरों को एक ही स्टैक पर लाता है। हम पारंपरिक job-posting को searchable CV database, हर जॉब और आवेदक पर match score, assisted hiring (हमारी टीम आपके लिए CV स्रोत करती है) और vendor मार्केटप्लेस के साथ जोड़ते हैं — सभी INR में, GST-अनुपालन और भारतीय हायरिंग बाज़ार के लिए बना।',
   },
   'regions-served': {
     question: 'Hire Adda कौन-कौन से क्षेत्र और शहर सेवा करता है?',
@@ -320,7 +320,7 @@ const HI_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'candidate-mock-interview': {
     question: 'क्या Hire Adda mock interviews प्रदान करता है?',
     answer:
-      'AI-powered mock interviews चयनित रोल्स (software engineering, sales, customer support) के लिए beta में हैं। सिस्टम role-specific प्रश्न पूछता है, आपकी audio प्रतिक्रिया रिकॉर्ड करता है, और answer structure, filler words और उल्लिखित मुख्य कौशलों पर feedback देता है। Premium candidates के लिए मुफ़्त उपलब्ध, प्रति माह 3 mock sessions तक सीमित। जब आपका role दायरे में है तो Dashboard → Mock Interview से खोलें।',
+      'नहीं, Hire Adda mock interviews नहीं कराता। अगर आप पहली नौकरी ढूँढ़ रहे हैं, तो Candidate Premium के Fresher toolkit में interview prep है: आपकी प्रोफ़ाइल से भरा "tell me about yourself" का draft, और HR round व आपके तरह के role के प्रश्न, हर एक के साथ कि वह क्यों पूछा जाता है और उसका जवाब कैसे दें। इसे अपने dashboard में Interview Prep से खोलें।',
   },
   'candidate-salary-research': {
     question: 'क्या मैं apply करने से पहले salaries research कर सकता हूँ?',

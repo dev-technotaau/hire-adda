@@ -141,7 +141,12 @@ export interface ApiPlan {
   name: string;
   summary: string | null;
   category: string;
-  price: { amount: number; currency: string; cycle: string } | null;
+  /**
+   * Null for a plan priced on request. `days` (9 Dec 2026; absent from an
+   * older API) is the plan's validity: how long a one-time plan lasts, or how
+   * often a CUSTOM cycle renews.
+   */
+  price: { amount: number; currency: string; cycle: string; days?: number | null } | null;
   trialDays: number;
 }
 
@@ -227,6 +232,21 @@ const PLAN_CYCLES: Record<string, string> = {
   YEARLY: 'Every year',
   CUSTOM: 'As agreed',
 };
+
+/**
+ * How a plan's price is paid: "Once, for 30 days"; "Every 15 days, renewing
+ * automatically" for a CUSTOM cycle of a week or more, as the plan cards read
+ * one (types/billing.ts customCycleDays: Vendor Connect); otherwise the
+ * cycle's name. Vendor Connect read "As agreed" until 9 Dec 2026.
+ */
+function billedText(price: NonNullable<ApiPlan['price']>): string {
+  const days = typeof price.days === 'number' && price.days > 0 ? Math.floor(price.days) : null;
+  if (price.cycle === 'CUSTOM' && days !== null && days >= 7) {
+    return `Every ${days} days, renewing automatically`;
+  }
+  if (price.cycle === 'ONE_TIME' && days !== null) return `Once, for ${days} days`;
+  return PLAN_CYCLES[price.cycle] ?? displayName(price.cycle.toLowerCase());
+}
 
 /** "2026-12-05" from an ISO time; null for none */
 export function dateOf(iso: string | null | undefined): string | null {
@@ -579,7 +599,7 @@ function planResult(p: ApiPlan, asked: string[], origin: string): SearchResult {
       'Price',
       p.price.amount === 0 ? 'Free' : moneyText(p.price.amount, p.price.currency),
     ]);
-    facts.push(['Billed', PLAN_CYCLES[p.price.cycle] ?? displayName(p.price.cycle.toLowerCase())]);
+    facts.push(['Billed', billedText(p.price)]);
   } else {
     facts.push(['Price', 'On request']);
   }

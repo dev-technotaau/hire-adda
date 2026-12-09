@@ -10,147 +10,43 @@
  *   - Wildcard `Disallow` patterns for query-string parameters (e.g.
  *     `/*?utm_*`) — explicit belt-and-braces on top of Google's canonical
  *     tag handling.
+ *   - `Content-Signal` (contentsignals.org) — what the content may be used
+ *     for, in every group that lets crawlers in, and `Content-Usage` (the
+ *     IETF's AI-preferences draft, 9 Dec 2026) saying the same.
+ *   - `$` patterns keeping search engines, link previews, ads crawlers and
+ *     archives off the pages' Markdown copies (/about.md), which are for AI
+ *     tools (9 Dec 2026).
+ *
+ * The public and private path lists are lib/crawl-policy.ts, shared with
+ * /ai.txt; the AI training stance is AI_TRAINING_ALLOWED (lib/agent/site.ts).
  *
  * Non-production environments return a blanket `Disallow: /` to prevent
  * staging URLs from being indexed.
  */
 
-import { AGENT_DOCS_PATH, AGENT_SEARCH_PATH } from '@/lib/agent/site';
+import { MCP_PATH, MCP_SERVER_CARD_PATH } from '@/lib/agent/mcp/protocol';
+import {
+  AGENT_DOCS_PATH,
+  AGENT_SEARCH_PATH,
+  AI_TRAINING_ALLOWED,
+  CONTENT_SIGNAL,
+  CONTENT_USAGE,
+} from '@/lib/agent/site';
 import { API_CATALOG_PATH } from '@/lib/api-catalog';
+import {
+  crawlBaseUrl,
+  isLiveSite,
+  PRIVATE_DISALLOW_PATHS,
+  PUBLIC_ALLOW_PATHS,
+  RENDER_ASSET_ALLOW_PATHS,
+} from '@/lib/crawl-policy';
 
-const BASE_URL = process.env.NEXT_PUBLIC_APP_URL || 'https://hireadda.in';
-const IS_PRODUCTION = process.env.NODE_ENV === 'production';
+const BASE_URL = crawlBaseUrl();
 
 // ── Path groups ─────────────────────────────────────────────────────────
-
-// What a crawler needs to render the pages (12 Nov 2026): the CSS and JS
-// chunks, and the optimised images (company logos go through /_next/image).
-// With them blocked Google rendered every page without styles, scripts or
-// logos. The rest of /_next/ stays disallowed below: a rule's longest match
-// wins, so these two prefixes beat `Disallow: /_next/` and nothing else does.
-// Every group that disallows /_next/ allows these.
-const RENDER_ASSET_ALLOW_PATHS = ['/_next/static/', '/_next/image'];
-
-/**
- * Search and Markdown for AI agents (lib/agent/site.ts): the docs page (its
- * OpenAPI description is under it), the search, and our API catalog
- * (lib/api-catalog.ts), which lists the search and our other APIs
- */
-const AGENT_ALLOW_PATHS = [AGENT_DOCS_PATH, AGENT_SEARCH_PATH, API_CATALOG_PATH];
-
-const PUBLIC_ALLOW_PATHS = [
-  '/',
-  '/about',
-  '/contact',
-  '/hiring-enquiry',
-  '/help',
-  '/site-map',
-  '/reviews/write',
-  // Employer-facing: job feeds and the push API, and the HireAddaBot page.
-  // The rest of /employers/ is token links (notices, opt-outs), disallowed below.
-  '/employers/feeds',
-  '/bot',
-  // For developers: webhooks and the integrations API docs (11 Nov 2026)
-  '/developers',
-  // Search and Markdown for AI agents (8 Dec 2026): its docs, and the search
-  // itself (answers say noindex, so search engines list neither the answers
-  // nor the address). '/' and '/developers' allow both already; named so
-  // whoever reads this file finds them.
-  ...AGENT_ALLOW_PATHS,
-  // Jobs listings — `/jobs/*` (public listing page, future) + individual
-  // detail pages under the same prefix.
-  '/jobs',
-  '/jobs/',
-  // Company profiles — the actual route is `/company/[id]` (singular);
-  // `/companies` is the planned public index page. Allow both so crawlers
-  // find the listing AND individual profile pages.
-  '/company/',
-  '/companies',
-  '/companies/',
-  // Pricing pages — public landing surfaces for both the catch-all index
-  // and the audience-split variants. The trailing-slash form covers the
-  // per-plan detail pages at `/pricing/[slug]`.
-  '/pricing',
-  '/pricing/',
-  '/pricing/candidate',
-  '/pricing/employer',
-  // Enterprise "Contact Sales" quote form. The rest of /billing/* is
-  // disallowed below (private user dashboard), but this single URL is
-  // a public lead-capture page. More-specific Allow > broader Disallow
-  // is honoured by Googlebot, Bingbot, YandexBot, and other modern
-  // crawlers — defence-in-depth across all rule tiers.
-  '/billing/quote',
-  '/billing/quote/',
-  // …and the Assisted Hiring quote form (27 Nov 2026)
-  '/billing/quote/assisted-hiring',
-  // Public vendor directory — `/vendors/*` is the public browse + profile
-  // pages (employers holding the VENDOR_CONNECT plan). The `/vendor/*`
-  // prefix (no `s`) is legacy-redirect-only and is disallowed below.
-  '/vendors',
-  '/vendors/',
-  '/privacy',
-  '/terms',
-  '/cookie-policy',
-  '/refund-policy',
-  '/accessibility',
-  '/disclaimer',
-  // Security and the vulnerability disclosure policy (security.txt's Policy)
-  '/security',
-  // Legal & Docs: every policy and docs page in one place
-  '/legal',
-  // The community feed, its posts and its RSS, Atom and JSON feeds. While
-  // it's off, its page says noindex. The guidelines page is always there.
-  '/community',
-  '/community/',
-  '/community-guidelines',
-  '/auth/login',
-  '/auth/login/candidate',
-  '/auth/login/employer',
-  '/auth/register',
-  '/auth/register/candidate',
-  '/auth/register/employer',
-  ...RENDER_ASSET_ALLOW_PATHS,
-];
-
-const PRIVATE_DISALLOW_PATHS = [
-  '/candidate/',
-  '/employer/',
-  '/admin/',
-  '/super-admin/',
-  '/portal/',
-  // Legacy `/vendor/*` prefix — the vendor dashboard moved to
-  // /employer/vendor (already covered by the `/employer/` disallow above);
-  // these URLs are now just 308 redirects and shouldn't be crawled.
-  // DO NOT confuse with `/vendors/*` which is the PUBLIC vendor directory;
-  // the trailing slash ensures we don't disallow the public prefix.
-  '/vendor/',
-  // Billing / payment / subscription pages — all auth-required user flows.
-  '/billing/',
-  // Team-invite acceptance flow — signed-token, single-use URL.
-  '/team/',
-  '/notifications',
-  '/notifications/',
-  '/auth/reset-password',
-  '/auth/verify-email',
-  '/auth/forgot-password',
-  '/auth/callback',
-  '/verify-employment/', // signed-token employment verification flow
-  // Help desk ticket links and the survey page: signed-token URLs.
-  '/support/',
-  // External jobs' apply redirects: every hit is a logged (often paid) click.
-  '/go/',
-  // An employer's notice and opt-out confirmation pages: signed-token links.
-  '/employers/notice/',
-  '/employers/opt-out/',
-  '/api/',
-  // Next's internals; its CSS, JS and optimised images are allowed above
-  // (RENDER_ASSET_ALLOW_PATHS, the longer and so winning match)
-  '/_next/',
-  '/share',
-  '/offline',
-  '/404',
-  '/500',
-];
+// The public and private lists live in lib/crawl-policy.ts, which /ai.txt
+// reads too (9 Dec 2026), so the two files can't disagree. The lists below
+// are robots.txt's own.
 
 // Tracking-parameter URL variants that should NEVER be indexed as separate
 // pages. Google normally dedupes these via canonical tags, but explicit
@@ -183,6 +79,24 @@ const YANDEX_CLEAN_PARAMS = [
   'msclkid',
   'mc_eid',
   'ref',
+];
+
+// The pages' Markdown copies (/about.md, /index.html.md; lib/agent/markdown-alias.ts)
+// are for AI tools, not search results: the groups that index, preview, sell
+// ads against or archive pages are kept off them, and the page itself stays
+// the one they list. A crawler takes the longest rule that matches, and Allow
+// on a tie, so `Disallow: /*.md$` alone would lose to `Allow: /jobs/` for
+// /jobs/x.md: each public Allow gets its own, longer, `.md` Disallow. Each copy
+// also names its page as canonical (a Link header) for any engine that
+// reaches one. The render assets, /.well-known and the MCP server have no
+// pages under them.
+const MARKDOWN_COPY_DISALLOW = [
+  ...new Set(
+    PUBLIC_ALLOW_PATHS.filter(
+      (p) =>
+        !RENDER_ASSET_ALLOW_PATHS.includes(p) && !p.startsWith('/.well-known/') && p !== MCP_PATH,
+    ).map((p) => `${p}*.md$`),
+  ),
 ];
 
 // ── AI crawler policy ───────────────────────────────────────────────────
@@ -334,6 +248,15 @@ function assertNoDuplicateAgents(rendered: string): void {
 }
 
 // ── Serialisation helpers ───────────────────────────────────────────────
+/**
+ * One group. A group that lets crawlers in says what the content may be used
+ * for in a `Content-Signal` line (contentsignals.org, 9 Dec 2026): the same
+ * value as the Content-Signal header (lib/agent/site.ts) and /ai.txt; and in
+ * a `Content-Usage` line, the same choices in the IETF's AI-preferences
+ * vocabulary (draft-ietf-aipref-attach and -vocab, 9 Dec 2026). They go in
+ * every such group, as a crawler reads only the most specific group that
+ * names it. Crawlers that don't know a line skip it (RFC 9309 2.2.4).
+ */
 function renderRule(
   agents: string | string[],
   allow: string[],
@@ -342,6 +265,10 @@ function renderRule(
 ): string {
   const lines: string[] = [];
   (Array.isArray(agents) ? agents : [agents]).forEach((ua) => lines.push(`User-agent: ${ua}`));
+  if (allow.length > 0) {
+    lines.push(`Content-Signal: ${CONTENT_SIGNAL}`);
+    lines.push(`Content-Usage: ${CONTENT_USAGE}`);
+  }
   allow.forEach((p) => lines.push(`Allow: ${p}`));
   disallow.forEach((p) => lines.push(`Disallow: ${p}`));
   if (crawlDelay !== undefined) lines.push(`Crawl-delay: ${crawlDelay}`);
@@ -350,7 +277,7 @@ function renderRule(
 
 function buildRobotsTxt(): string {
   // Staging / preview / local — block everything.
-  if (!IS_PRODUCTION || BASE_URL.includes('localhost') || BASE_URL.includes('vercel.app')) {
+  if (!isLiveSite()) {
     return [
       '# Non-production environment — all crawling disallowed.',
       'User-agent: *',
@@ -366,8 +293,15 @@ function buildRobotsTxt(): string {
     // For AI agents reading this file (8 Dec 2026, lib/agent): where to search, and how
     '# AI agents: search this site instead of crawling it:',
     `#   GET ${BASE_URL}${AGENT_SEARCH_PATH}?q={query}  (docs: ${BASE_URL}${AGENT_DOCS_PATH})`,
-    '# Every page is also served as Markdown: send Accept: text/markdown.',
+    `#   or over MCP: ${BASE_URL}${MCP_PATH} (its card: ${BASE_URL}${MCP_SERVER_CARD_PATH})`,
+    '# Every page is also served as Markdown: send Accept: text/markdown, or add',
+    `# .md to its address (${BASE_URL}/about.md; the home page: ${BASE_URL}/index.html.md).`,
     `# Our APIs, for machines (RFC 9727): ${BASE_URL}${API_CATALOG_PATH}`,
+    // The guides for AI tools, and what our content may be used for (9 Dec 2026)
+    `# A guide to Hire Adda for AI assistants: ${BASE_URL}/llms.txt (in full: ${BASE_URL}/llms-full.txt)`,
+    `# What our content may be used for: ${BASE_URL}/ai.txt. Each group below says it too:`,
+    `#   Content-Signal: ${CONTENT_SIGNAL} (contentsignals.org)`,
+    `#   Content-Usage: ${CONTENT_USAGE} (IETF AI preferences, a draft)`,
     '',
 
     // Tier 1: Major search engines — full public access
@@ -375,7 +309,7 @@ function buildRobotsTxt(): string {
     renderRule(
       ['Googlebot', 'Googlebot-Image', 'Googlebot-News', 'Googlebot-Video'],
       PUBLIC_ALLOW_PATHS,
-      [...PRIVATE_DISALLOW_PATHS, ...TRACKING_PARAM_DISALLOW],
+      [...PRIVATE_DISALLOW_PATHS, ...TRACKING_PARAM_DISALLOW, ...MARKDOWN_COPY_DISALLOW],
     ),
     '',
     // No Crawl-delay here, deliberately.
@@ -413,7 +347,7 @@ function buildRobotsTxt(): string {
         'Terracotta',
       ],
       PUBLIC_ALLOW_PATHS,
-      [...PRIVATE_DISALLOW_PATHS, ...TRACKING_PARAM_DISALLOW],
+      [...PRIVATE_DISALLOW_PATHS, ...TRACKING_PARAM_DISALLOW, ...MARKDOWN_COPY_DISALLOW],
     ),
     '',
 
@@ -431,6 +365,7 @@ function buildRobotsTxt(): string {
     renderRule(['YandexBot', 'Yandex'], PUBLIC_ALLOW_PATHS, [
       ...PRIVATE_DISALLOW_PATHS,
       ...TRACKING_PARAM_DISALLOW,
+      ...MARKDOWN_COPY_DISALLOW,
     ]),
     // Inside the Yandex group — no blank line above, or it becomes a separate
     // record and stops applying to Yandex.
@@ -459,7 +394,7 @@ function buildRobotsTxt(): string {
         'redditbot',
       ],
       PUBLIC_ALLOW_PATHS,
-      PRIVATE_DISALLOW_PATHS,
+      [...PRIVATE_DISALLOW_PATHS, ...MARKDOWN_COPY_DISALLOW],
     ),
     '',
 
@@ -468,56 +403,16 @@ function buildRobotsTxt(): string {
     renderRule(
       ['AdsBot-Google', 'AdsBot-Google-Mobile', 'Mediapartners-Google', 'APIs-Google'],
       PUBLIC_ALLOW_PATHS,
-      PRIVATE_DISALLOW_PATHS,
+      [...PRIVATE_DISALLOW_PATHS, ...MARKDOWN_COPY_DISALLOW],
     ),
     '',
 
-    // Tier 4: Generic catch-all
-    '# ── Tier 4: Generic crawlers — restrictive default ───────────────',
-    renderRule(
-      '*',
-      [
-        '/',
-        '/about',
-        '/contact',
-        '/help',
-        '/site-map',
-        '/pricing',
-        '/pricing/',
-        '/pricing/candidate',
-        '/pricing/employer',
-        // Enterprise quote form — explicit allow overrides the
-        // /billing/ disallow further down for catch-all UAs too.
-        '/billing/quote',
-        '/billing/quote/',
-        '/billing/quote/assisted-hiring',
-        '/vendors',
-        '/vendors/',
-        '/auth/login',
-        '/auth/login/candidate',
-        '/auth/login/employer',
-        '/auth/register',
-        '/auth/register/candidate',
-        '/auth/register/employer',
-        '/privacy',
-        '/terms',
-        '/cookie-policy',
-        '/refund-policy',
-        '/accessibility',
-        '/disclaimer',
-        '/security',
-        '/legal',
-        '/community',
-        '/community/',
-        '/community-guidelines',
-        // The developer docs, and the search for AI agents (8 Dec 2026)
-        '/developers',
-        ...AGENT_ALLOW_PATHS,
-        ...RENDER_ASSET_ALLOW_PATHS,
-      ],
-      [...PRIVATE_DISALLOW_PATHS, ...TRACKING_PARAM_DISALLOW],
-      2,
-    ),
+    // Tier 4: Generic catch-all. The same public pages as every other group
+    // (one list since 9 Dec 2026: this group had its own shorter copy, which
+    // left out /jobs and /companies among others; `Allow: /` let them in
+    // anyway), at a slower pace for crawlers we don't know.
+    '# ── Tier 4: Generic crawlers — public surfaces, 2 s apart ─────────',
+    renderRule('*', PUBLIC_ALLOW_PATHS, [...PRIVATE_DISALLOW_PATHS, ...TRACKING_PARAM_DISALLOW], 2),
     '',
 
     // ── Tier 5: AI search / answer engines / assistants ──────────────
@@ -533,20 +428,30 @@ function buildRobotsTxt(): string {
 
     // ── Tier 6: AI model-training crawlers ───────────────────────────
     // Allowed by explicit product decision (maximum AI presence). Unlike
-    // Tier 5 these generally send no traffic back, so this is the list to
-    // flip to `Disallow: /` if the trade stops being worth it. Flip
-    // /ai.txt and CONTENT_SIGNAL (lib/agent/site.ts: the Content-Signal
-    // header of pages served to agents as Markdown) with it.
-    '# ── Tier 6: AI training crawlers — public surfaces ───────────────',
-    renderRule(AI_TRAINING_BOTS, PUBLIC_ALLOW_PATHS, [
-      ...PRIVATE_DISALLOW_PATHS,
-      ...TRACKING_PARAM_DISALLOW,
-    ]),
+    // Tier 5 these generally send no traffic back, so this is the group to
+    // shut if the trade stops being worth it: AI_TRAINING_ALLOWED
+    // (lib/agent/site.ts) turns it into `Disallow: /`, and /ai.txt, /llms.txt
+    // and every Content-Signal follow the same switch.
+    ...(AI_TRAINING_ALLOWED
+      ? [
+          '# ── Tier 6: AI training crawlers — public surfaces ───────────────',
+          renderRule(AI_TRAINING_BOTS, PUBLIC_ALLOW_PATHS, [
+            ...PRIVATE_DISALLOW_PATHS,
+            ...TRACKING_PARAM_DISALLOW,
+          ]),
+        ]
+      : [
+          '# ── Tier 6: AI training crawlers — disallow ──────────────────────',
+          renderRule(AI_TRAINING_BOTS, [], ['/']),
+        ]),
     '',
 
     // ── Tier 7: Web archives ─────────────────────────────────────────
     '# ── Tier 7: Web archives ─────────────────────────────────────────',
-    renderRule(ARCHIVE_BOTS, PUBLIC_ALLOW_PATHS, [...PRIVATE_DISALLOW_PATHS]),
+    renderRule(ARCHIVE_BOTS, PUBLIC_ALLOW_PATHS, [
+      ...PRIVATE_DISALLOW_PATHS,
+      ...MARKDOWN_COPY_DISALLOW,
+    ]),
     '',
 
     // ── Tier 8: Commercial scrapers — full disallow ──────────────────

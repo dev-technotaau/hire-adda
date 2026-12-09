@@ -44,7 +44,7 @@ const BN_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'about-hire-adda': {
     question: 'Hire Adda কি?',
     answer:
-      'Hire Adda একটি India-first hiring platform — যা চাকরি প্রার্থী, employers এবং recruitment vendors-কে এক stack-এ একত্রিত করে। আমরা ঐতিহ্যবাহী job-posting-কে searchable CV database, AI-powered job matching, assisted hiring (আমাদের টিম আপনার জন্য CVs source করে), এবং vendor marketplace-এর সাথে একত্রিত করি — সবগুলি INR-এ, GST-compliant, এবং ভারতীয় hiring market-এর জন্য নির্মিত।',
+      'Hire Adda একটি India-first hiring platform — যা চাকরি প্রার্থী, employers এবং recruitment vendors-কে এক stack-এ একত্রিত করে। আমরা ঐতিহ্যবাহী job-posting-কে searchable CV database, প্রতিটি job ও applicant-এর match score, assisted hiring (আমাদের টিম আপনার জন্য CVs source করে), এবং vendor marketplace-এর সাথে একত্রিত করি — সবগুলি INR-এ, GST-compliant, এবং ভারতীয় hiring market-এর জন্য নির্মিত।',
   },
   'regions-served': {
     question: 'Hire Adda কোন অঞ্চল এবং শহরগুলিতে পরিষেবা দেয়?',
@@ -159,7 +159,7 @@ const BN_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'candidate-recommendations': {
     question: 'Job recommendations কীভাবে generate করা হয়?',
     answer:
-      'Recommendations তিনটি signals একত্রিত করে: (1) আপনার profile এবং job-এর required skills-এর মধ্যে skills overlap (recency-weighted), (2) Google Cloud Talent-এর AI matching, (3) আপনার historical interaction (applies, saves, dismissals) থেকে আপনার preferences শিখা। Recommendations প্রতি 4 ঘন্টায় refresh হয় — আপনি Recommendations page থেকে manually-ও refresh করতে পারেন।',
+      'Recommendations আসে Hire Adda-র match engine থেকে। এটি প্রতিটি open job-কে আপনার profile-এর সাথে নয়টি অংশে 0 থেকে 100 পর্যন্ত score করে: role, skills, experience, location, field, salary, job type, work mode এবং education; 45 বা তার বেশি score পাওয়া jobs, সেরাগুলো আগে, সুপারিশ করে। আপনি যা করেন তাও হিসাবে ধরা হয়: যে jobs-এ আপনি apply করেছেন বা যেগুলো প্রত্যাখ্যান করেছেন, সেগুলো বাদ যায়; আপনি যেমন jobs save, apply বা search করেন, আর যে companies আপনি follow করেন তাদের jobs, উপরে আসে; আপনি যে roles, companies ও জায়গা প্রত্যাখ্যান করেন, সেগুলো নিচে যায়। তালিকা সর্বোচ্চ প্রতি 10 মিনিটে একবার নতুন করে তৈরি হয়, আর Recommendations page-এর Refresh button সর্বশেষ তালিকা দেখায়। Candidate Premium-এ আপনার কাছে কী সবচেয়ে জরুরি (salary, remote কাজ, পরের ধাপ ইত্যাদি) তাও বলতে পারেন, আর ক্রম সেই অনুযায়ী হয়।',
   },
   'candidate-interview-prep': {
     question: 'Hire Adda কি interview preparation-এ সাহায্য করে?',
@@ -184,7 +184,7 @@ const BN_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'candidate-mock-interview': {
     question: 'Hire Adda কি mock interviews অফার করে?',
     answer:
-      'AI-powered mock interviews নির্বাচিত roles (software engineering, sales, customer support)-এর জন্য beta-তে আছে। System role-specific questions জিজ্ঞাসা করে, আপনার audio response record করে, এবং answer structure, filler words, এবং mention করা key skills-এ feedback দেয়। Premium candidates-এর জন্য বিনামূল্যে available, প্রতি মাসে 3 mock sessions-এ capped। যখন আপনার role scope-এ থাকে তখন Dashboard → Mock Interview থেকে open করুন।',
+      'না, Hire Adda mock interviews নেয় না। আপনি যদি প্রথম চাকরি খোঁজেন, তাহলে Candidate Premium-এর Fresher toolkit-এ interview prep আছে: আপনার profile থেকে পূরণ করা "tell me about yourself"-এর একটি draft, এবং HR round ও আপনার ধরনের role-এর প্রশ্ন, প্রতিটির সাথে কেন জিজ্ঞাসা করা হয় এবং কীভাবে উত্তর দেবেন। আপনার dashboard-এর Interview Prep থেকে খুলুন।',
   },
   'candidate-salary-research': {
     question: 'Apply করার আগে salaries research করতে পারি?',

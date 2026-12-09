@@ -98,7 +98,7 @@ export const FAQS_EN: FaqEntry[] = [
     keywords: ['about', 'company', 'mission', 'history', 'india'],
     question: 'What is Hire Adda?',
     answer:
-      'Hire Adda is an India-first hiring platform that brings job seekers, employers, and recruitment vendors together on one stack. We combine traditional job-posting with a searchable CV database, AI-powered job matching, assisted hiring (where our team sources CVs for you), and a vendor marketplace — all priced in INR, GST-compliant, and built for the Indian hiring market.',
+      'Hire Adda is an India-first hiring platform that brings job seekers, employers, and recruitment vendors together on one stack. We combine traditional job-posting with a searchable CV database, a match score on every job and applicant, assisted hiring (where our team sources CVs for you), and a vendor marketplace — all priced in INR, GST-compliant, and built for the Indian hiring market.',
   },
   {
     id: 'regions-served',
@@ -374,7 +374,7 @@ export const FAQS_EN: FaqEntry[] = [
     keywords: ['recommended jobs', 'matched jobs', 'ai matching', 'cloud talent'],
     question: 'How are job recommendations generated?',
     answer:
-      "Recommendations combine three signals: (1) skills overlap between your profile and the job's required skills, weighted by recency; (2) Google Cloud Talent's AI matching trained on millions of hires; (3) your historical interaction (applies, saves, dismissals) to learn your preferences. Recommendations refresh every 4 hours — you can manually refresh from the Recommendations page.",
+      "Recommendations come from Hire Adda's match engine. It scores every open job against your profile from 0 to 100 on nine parts: role, skills, experience, location, field, pay, job type, work mode and education, and recommends the jobs that score 45 or more, best first. What you do counts too: jobs you've applied to or turned down are left out; jobs like the ones you save, apply to or search for, and jobs at companies you follow, move up; roles, companies and places you turn down move down. The list is made again at most every 10 minutes, and the Refresh button on the Recommendations page loads the latest one. With Candidate Premium you can also say what matters most to you, such as pay, remote work or a step up, and the order follows it.",
   },
   {
     id: 'candidate-interview-prep',
@@ -434,7 +434,7 @@ export const FAQS_EN: FaqEntry[] = [
     keywords: ['mock interview', 'practice', 'rehearsal', 'ai interview'],
     question: 'Does Hire Adda offer mock interviews?',
     answer:
-      'AI-powered mock interviews are in beta for selected roles (software engineering, sales, customer support). The system asks role-specific questions, records your audio response, and gives feedback on answer structure, filler words, and key skills mentioned. Available free for Premium candidates, capped at 3 mock sessions per month. Open from Dashboard → Mock Interview when your role is in scope.',
+      "No, Hire Adda doesn't run mock interviews. If you're looking for your first job, Candidate Premium's Fresher toolkit includes interview prep: a \"tell me about yourself\" draft filled in from your profile, and the questions of the HR round and of your kind of role, each with why it's asked and how to answer it. Open it from Interview Prep in your dashboard.",
   },
   {
     id: 'candidate-salary-research',
@@ -830,7 +830,7 @@ export const FAQS_EN: FaqEntry[] = [
     keywords: ['refund', 'cancellation', 'money back', 'return policy'],
     question: 'Can I cancel a plan after purchase and get a refund?',
     answer:
-      'You can request a refund within 2 days of purchase if you have not consumed any quota (no CV unlocks, no job posts on paid plans, no Assisted Hiring calls scheduled). After 2 days or after consumption, plans are non-refundable but you can cancel auto-renew anytime to stop future charges and continue using the plan till validity expires. See Refund Policy for full terms.',
+      'You can ask for a refund within 2 days of purchase: raise a ticket under "Refunds & cancellations" in the Help Desk, or use "Contact support" on the order\'s page under Billing → Orders. Our billing team checks every request. If you have already used part of the plan (CV unlocks, job posts, Assisted Hiring calls), we may refund only the unused part, and a fully used plan is not refunded. After 2 days, a refund is a goodwill decision, case by case. You can cancel auto-renew at any time to stop future charges and keep using the plan until it ends. See the Refund Policy for the full terms.',
   },
   {
     id: 'billing-recurring',

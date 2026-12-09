@@ -10,7 +10,6 @@ import Button from '@/components/ui/Button';
 import Select from '@/components/ui/Select';
 import Spinner from '@/components/ui/Spinner';
 import DatePicker from '@/components/ui/DatePicker';
-import BillingNav from '@/components/super-admin/billing/BillingNav';
 import LockBanner, { StaleWriteNotice } from '@/components/admin/LockBanner';
 import { useResourceLock } from '@/hooks/use-resource-lock';
 import {
@@ -211,7 +210,6 @@ export default function EditCouponPage() {
       requiredPermission="billing.coupons.edit"
     >
       <div className="space-y-6">
-        <BillingNav active="coupons" />
         <LockBanner lock={lock} entityLabel="coupon" />
         {/* One focus handler claims the exclusive edit hold for the whole
             form — cheaper and less error-prone than threading claimEdit()

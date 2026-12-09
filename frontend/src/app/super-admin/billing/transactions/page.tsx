@@ -7,7 +7,6 @@ import DashboardLayout from '@/components/layout/DashboardLayout';
 import PageHeader from '@/components/layout/PageHeader';
 import Card from '@/components/ui/Card';
 import Spinner from '@/components/ui/Spinner';
-import BillingNav from '@/components/super-admin/billing/BillingNav';
 import AdminFilterBar from '@/components/super-admin/billing/AdminFilterBar';
 import EmptyState from '@/components/super-admin/billing/EmptyState';
 import MetricCard from '@/components/super-admin/billing/MetricCard';
@@ -273,7 +272,6 @@ export default function SuperAdminTransactions() {
   return (
     <DashboardLayout requiredRole={ROLE} requiredPermission="billing.transactions.view">
       <div className="space-y-6">
-        <BillingNav active="transactions" />
         <PageHeader
           variant="admin"
           icon={Receipt}

@@ -54,6 +54,7 @@ const PAGES_TO_VALIDATE = [
   '/accessibility',
   '/disclaimer',
   '/security',
+  '/sustainability',
   '/legal',
   '/community-guidelines',
   // Search and Markdown for AI agents (8 Dec 2026)

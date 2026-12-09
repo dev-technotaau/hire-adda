@@ -9,7 +9,6 @@ import PageHeader from '@/components/layout/PageHeader';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
-import BillingNav from '@/components/super-admin/billing/BillingNav';
 import StatusBadge from '@/components/super-admin/billing/StatusBadge';
 import AdminConfirmModal from '@/components/super-admin/billing/AdminConfirmModal';
 import AdminDetailCard from '@/components/super-admin/billing/AdminDetailCard';
@@ -86,7 +85,6 @@ export default function SuperAdminWebhookDetailPage() {
         requiredPermission="billing.webhooks.view"
       >
         <div className="space-y-6">
-          <BillingNav active="webhooks" />
           <Card padding="lg">
             <p className="text-sm text-red-600">{error ?? 'Webhook event not found.'}</p>
             <Link
@@ -107,8 +105,6 @@ export default function SuperAdminWebhookDetailPage() {
       requiredPermission="billing.webhooks.view"
     >
       <div className="space-y-6">
-        <BillingNav active="webhooks" />
-
         <PageHeader
           variant="admin"
           icon={Webhook}

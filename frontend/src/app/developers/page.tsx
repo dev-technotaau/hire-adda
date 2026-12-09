@@ -10,13 +10,13 @@ import { graph, webPageSchema } from '@/lib/json-ld';
 /**
  * /developers — the ways a company's systems work with Hire Adda (11 Nov
  * 2026): webhooks, the integrations API, and sending jobs in; and since 8 Dec
- * 2026, search and Markdown for AI agents.
+ * 2026, search, Markdown and MCP for AI agents.
  */
 
 export const metadata: Metadata = buildMetadata({
   title: 'Hire Adda for developers',
   description:
-    'Connect your systems to Hire Adda: webhooks for live events, a read-only API for your jobs and applications, feeds or a push API to send your jobs in, and search and Markdown for AI agents.',
+    'Connect your systems to Hire Adda: webhooks for live events, a read-only API for your jobs and applications, feeds or a push API to send your jobs in, and search, Markdown and MCP for AI agents.',
   url: '/developers',
 });
 
@@ -53,7 +53,7 @@ const CARDS = [
     href: '/developers/agents',
     icon: Bot,
     title: 'AI agents',
-    text: 'Search jobs, companies and help from an AI agent, and read any page as Markdown. Free, no key.',
+    text: 'Search jobs, companies and help from an AI agent, read any page as Markdown, or connect over MCP. Free, no key.',
   },
 ];
 

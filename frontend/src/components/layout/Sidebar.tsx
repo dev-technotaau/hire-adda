@@ -26,6 +26,7 @@ import {
   BadgeCheck,
   BarChart3,
   Bell,
+  BookOpen,
   Bookmark,
   Briefcase,
   Building,
@@ -91,6 +92,7 @@ import {
   Share2,
   Shield,
   ShieldCheck,
+  ShoppingCart,
   SlidersHorizontal,
   SquarePen,
   Stamp,
@@ -127,6 +129,7 @@ import type { TeamPermission } from '@/constants/team-permissions';
 import { useSidebarPrefs } from '@/hooks/use-sidebar-prefs';
 import { useBoxSmoothScroll } from '@/hooks/use-box-smooth-scroll';
 import { PERM } from '@/constants/permissions';
+import { BILLING_ADMIN_PAGES, type BillingAdminPageKey } from '@/constants/billing-admin-pages';
 import { getRolePricingHref } from '@/lib/pricing-href';
 import type { LucideIcon } from 'lucide-react';
 import type { Role } from '@/types/auth';
@@ -266,75 +269,40 @@ function buildBillingNav(role: Role | undefined): NavItem[] {
   return items;
 }
 
-// Super-admin financial centre — its own grouped section.
-const superAdminBillingNav: NavItem[] = [
-  {
-    label: 'Financial Centre',
-    href: '/super-admin/billing',
-    icon: DollarSign,
-    requiresPermission: PERM.BILLING_DASHBOARD,
-  },
-  {
-    label: 'Transactions',
-    href: '/super-admin/billing/transactions',
-    icon: Receipt,
-    requiresPermission: PERM.BILLING_TRANSACTIONS_VIEW,
-    // The Financial Centre sends "Webhooks failed" here
-    counters: ['failedWebhooks'],
-  },
-  {
-    label: 'Refunds',
-    href: '/super-admin/billing/refunds',
-    icon: AlertCircle,
-    requiresPermission: PERM.BILLING_REFUNDS_VIEW,
-    counters: ['refundRequests', 'refundsPending'],
-  },
-  {
-    label: 'Settlements',
-    href: '/super-admin/billing/settlements',
-    icon: DollarSign,
-    requiresPermission: PERM.BILLING_SETTLEMENTS_VIEW,
-  },
-  {
-    label: 'Disputes',
-    href: '/super-admin/billing/disputes',
-    icon: AlertCircle,
-    requiresPermission: PERM.BILLING_DISPUTES_VIEW,
-    counters: ['disputes'],
-  },
-  {
-    label: 'Plan Catalog',
-    href: '/super-admin/billing/plans',
-    icon: Tag,
-    requiresPermission: PERM.BILLING_PLANS_VIEW,
-  },
-  {
-    label: 'Coupons',
-    href: '/super-admin/billing/coupons',
-    icon: Tag,
-    requiresPermission: PERM.BILLING_COUPONS_VIEW,
-  },
-  {
-    label: 'Quote Requests',
-    href: '/super-admin/billing/quotes',
-    icon: MessageSquare,
-    requiresPermission: PERM.BILLING_QUOTES_VIEW,
-    counters: ['quoteRequests'],
-  },
-  {
-    label: 'Fraud Queue',
-    href: '/super-admin/billing/fraud',
-    icon: Shield,
-    requiresPermission: PERM.BILLING_FRAUD_VIEW,
-    counters: ['fraudFlags'],
-  },
-  {
-    label: 'Billing Settings',
-    href: '/super-admin/billing/settings',
-    icon: Settings,
-    requiresPermission: PERM.BILLING_SETTINGS_VIEW,
-  },
-];
+// Super-admin financial centre — its own grouped section: every billing page,
+// from constants/billing-admin-pages.ts (names, order, permissions). It's the
+// only way between the billing pages since their header tab strip was
+// removed (9 Dec 2026). Only the icons and the counters are set here.
+const BILLING_PAGE_NAV: Record<BillingAdminPageKey, Pick<NavItem, 'icon' | 'counters'>> = {
+  dashboard: { icon: DollarSign },
+  analytics: { icon: BarChart3 },
+  orders: { icon: ShoppingCart },
+  transactions: { icon: Receipt },
+  subscriptions: { icon: Repeat },
+  // A request is the decision, a refund the money that moved: each counts its own
+  'refund-requests': { icon: Inbox, counters: ['refundRequests'] },
+  refunds: { icon: AlertCircle, counters: ['refundsPending'] },
+  settlements: { icon: DollarSign },
+  disputes: { icon: AlertCircle, counters: ['disputes'] },
+  plans: { icon: Tag },
+  coupons: { icon: Tag },
+  quotes: { icon: MessageSquare, counters: ['quoteRequests'] },
+  gst: { icon: Landmark },
+  fraud: { icon: Shield, counters: ['fraudFlags'] },
+  // Failed payment webhooks, where the Financial Centre and Billing Analytics send them
+  webhooks: { icon: Webhook, counters: ['failedWebhooks'] },
+  audit: { icon: History },
+  ledger: { icon: BookOpen },
+  users: { icon: User },
+  settings: { icon: Settings },
+};
+
+const superAdminBillingNav: NavItem[] = BILLING_ADMIN_PAGES.map((page) => ({
+  label: page.label,
+  href: page.href,
+  requiresPermission: page.permission,
+  ...BILLING_PAGE_NAV[page.key],
+}));
 
 // ───────────────────────────────────────────────────────────────────────
 // Per-role nav structures (top tabs + accordion groups)

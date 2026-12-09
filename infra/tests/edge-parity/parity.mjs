@@ -690,6 +690,28 @@ autoconfigCheck('Outlook autodiscover (POST)', {
   headers: { 'Content-Type': 'text/xml' },
 });
 
+// G9 — the webmail kept out of search engines (9 Dec 2026, new on the front door: routes.yaml)
+check(
+  'G9',
+  'Webmail robots.txt keeps every crawler out',
+  async () => {
+    const r = await request({ host: H.mail, path: '/robots.txt' });
+    return r.ok && r.status === 200 && r.body.includes('User-agent: *\nDisallow: /') ? pass() : fail(describe(r));
+  },
+  { expectFailIn: ['baseline'] },
+);
+check(
+  'G9',
+  'Webmail answers say noindex',
+  async () => {
+    const r = await request({ host: H.mail, path: '/' });
+    if (!r.ok) return fail(r.error);
+    const got = headerValues(r, 'x-robots-tag');
+    return got.length === 1 && got[0] === 'noindex, nofollow' ? pass(got[0]) : fail(JSON.stringify(got));
+  },
+  { expectFailIn: ['baseline'] },
+);
+
 // ── Run ────────────────────────────────────────────────────────────────────
 const selected = checks.filter(
   (c) => c.modes.includes(MODE) && c.phases.includes(PHASE) && (!ONLY.length || ONLY.some((o) => c.id.includes(o))),
