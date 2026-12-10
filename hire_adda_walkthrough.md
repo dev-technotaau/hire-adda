@@ -37449,10 +37449,10 @@ The body also carries a skip link (`href="#main-content"`, `sr-only focus:not-sr
 
 **Rewrites** — both sitemap-related, and both rewrites rather than redirects because a direct 200 XML response is what Google prefers for sitemaps:
 
-| Source                     | Destination          | Why                                                                                                                                                                                                                                                                                                 |
-| -------------------------- | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/sitemap.xml`             | `/sitemap-index.xml` | `/sitemap.xml` is the path crawlers and Search Console submissions try first, but `generateSitemaps()` emits shards at `/sitemap/{id}.xml`. This serves the canonical `<sitemapindex>` there. An `app/sitemap.xml/route.ts` cannot be added — it collides with the metadata route Next 16.2.x owns. |
-| `/sitemap-:id([0-9]+).xml` | `/sitemap/:id.xml`   | Makes each shard addressable at the site root so it is in scope to list root URLs (§23.5.4). The `([0-9]+)` constraint keeps the rule off `/sitemap-index.xml` and `/sitemap-news.xml`.                                                                                                             |
+| Source                                 | Destination                | Why                                                                                                                                                                                                                                                                                                 |
+| -------------------------------------- | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/sitemap.xml`                         | `/sitemap-index.xml`       | `/sitemap.xml` is the path crawlers and Search Console submissions try first, but `generateSitemaps()` emits shards at `/sitemap/{id}.xml`. This serves the canonical `<sitemapindex>` there. An `app/sitemap.xml/route.ts` cannot be added — it collides with the metadata route Next 16.2.x owns. |
+| `/sitemap-:id([0-9]+).xml`             | `/sitemap/:id.xml`         | Makes each shard addressable at the site root so it is in scope to list root URLs (§23.5.4). The `([0-9]+)` constraint keeps the rule off `/sitemap-index.xml` and `/sitemap-news.xml`.                                                                                                             |
 | `/sitemap-index-:part([a-z0-9-]+).xml` | `/sitemap-index/:part.xml` | Serves the sitemap index one list at a time (10 Dec 2026) at the site root, like the shards, from `app/sitemap-index/[part]/route.ts` (§23.5.4). The hyphen after `index` keeps it off `/sitemap-index.xml`.                                                                                        |
 
 **Redirects:**
@@ -55753,6 +55753,18 @@ ingress-nginx was uninstalled the same day, so there is no second front door to 
   `FRONTEND_SERVERID` and `SERVERID` with the same attributes (they also keep a browser on one
   version during a canary); no limit on a whole request, 60 s (3,600 s for WebSockets) without data;
   idle connections to the apps closed after 55 s.
+- **Gzip for the sitemaps and robots.txt** (10 Dec 2026, parity check G10).
+  - **Why:** Next.js compresses pages but not route handler answers, so these left the server
+    whole. A 441 KB sitemap file took 59 s to reach Cloudflare for Bingbot (gzipped: 22 KB).
+  - **Route:** their addresses have their own route, `website-sitemaps` (routes.yaml). It
+    carries the website's filters, the `waf-detect-web` firewall and the stable `frontend`.
+    The matches are regexes, because PathPrefix matches whole path segments.
+  - **Policy:** gzip, from the `website-sitemaps` BackendTrafficPolicy. It needs `gzip: {}`:
+    Envoy Gateway 1.9 drops a bare `type: Gzip` and still reports the policy Accepted.
+  - **Why not the whole website:** the compressor removes Accept-Encoding from the forwarded
+    request, which would stop Next.js compressing pages, their data and the Markdown
+    copies. It also compresses event streams, ignores no-transform and drops strong ETags.
+  - **Testing:** tried on edge-test first.
 - **The firewall** (`firewall.yaml`) is OWASP's ModSecurity CRS image (CRS 4.25.2 LTS) as a
   service Envoy asks about each request (ext_authz): blocking on api.hireadda.in (sign-in and
   sign-up included), detection everywhere else. It also enforces the body-size limits (413).

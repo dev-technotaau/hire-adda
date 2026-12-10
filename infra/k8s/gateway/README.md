@@ -7,7 +7,7 @@ The front door for every site since 7 Dec 2026; it replaced ingress-nginx, which
 | `envoy-gateway-values.yaml` | Helm values for the controller (chart v1.9.4). Not synced by Argo CD; installed by Ansible.                                                 |
 | `gateway.yaml`              | The proxy (EnvoyProxy: a DaemonSet on the node's network, ports 10443 and 10080, IPv4 and IPv6), the Gateway, certificates, client policies |
 | `routes.yaml`               | Every site and path, the headers sent to the apps and back, the 404s, mail auto-setup, HTTP to HTTPS                                        |
-| `traffic-policies.yaml`     | Timeouts, rate limits (503 on rejection), sticky cookies, retries                                                                           |
+| `traffic-policies.yaml`     | Timeouts, rate limits (503 on rejection), sticky cookies, retries, gzip for the sitemaps and robots.txt                                     |
 | `firewall.yaml`             | ModSecurity + OWASP CRS as a service Envoy asks about each request; body size limits                                                        |
 | `certificates.yaml`         | The web certificates Envoy serves and the Argo CD server's own (cert-manager, DNS-01, ECDSA P-256)                                          |
 | `edge-test.yaml`            | `edge-test.hireadda.in` (an echo app for the parity suite)                                                                                  |

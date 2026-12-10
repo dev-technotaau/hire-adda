@@ -3,7 +3,7 @@
  * Edge parity suite: what the front door does, checked from outside.
  *
  * Every check maps to an item in docs/ingress-replacement/PLAN.md §2.3 (E1–E38)
- * or a gap from §2.4 (G1–G8). The same suite ran against ingress-nginx ("baseline",
+ * or a gap from §2.4 (G1–G10). The same suite ran against ingress-nginx ("baseline",
  * until its removal on 7 Dec 2026) and runs against Envoy Gateway ("gateway"); the phase only
  * changes the few expectations the owner decided to change (D3, D5).
  *
@@ -710,6 +710,47 @@ check(
     return got.length === 1 && got[0] === 'noindex, nofollow' ? pass(got[0]) : fail(JSON.stringify(got));
   },
   { expectFailIn: ['baseline'] },
+);
+
+// G10 — the sitemaps and robots.txt gzipped by the front door (10 Dec 2026: the
+// website-sitemaps route and policy). Next.js compresses pages but not route
+// handler answers, so these left the server whole (a 441 KB sitemap file took
+// 59 s to reach Cloudflare). Origin mode only: Cloudflare gzips for visitors anyway.
+for (const path of ['/sitemap-index.xml', '/sitemap-0.xml', '/sitemap-index-core.xml', '/robots.txt']) {
+  check(
+    'G10',
+    `${path} comes gzipped when gzip is accepted`,
+    async () => {
+      const r = await request({ host: H.web, path, headers: { 'Accept-Encoding': 'gzip' } });
+      const got = headerValues(r, 'content-encoding');
+      return r.ok && r.status === 200 && got.length === 1 && got[0] === 'gzip'
+        ? pass()
+        : fail(`${describe(r)} ${JSON.stringify(got)}`);
+    },
+    { modes: ['origin'], expectFailIn: ['baseline'] },
+  );
+}
+check(
+  'G10',
+  'A sitemap file comes plain when gzip is not accepted',
+  async () => {
+    const r = await request({ host: H.web, path: '/sitemap-index.xml' });
+    const got = headerValues(r, 'content-encoding');
+    return r.ok && r.status === 200 && got.length === 0 ? pass() : fail(`${describe(r)} ${JSON.stringify(got)}`);
+  },
+  { modes: ['origin'] },
+);
+check(
+  'G10',
+  'A page is still gzipped once, by the website (the front door leaves it alone)',
+  async () => {
+    const r = await request({ host: H.web, path: '/about', headers: { 'Accept-Encoding': 'gzip' } });
+    const got = headerValues(r, 'content-encoding');
+    return r.ok && r.status === 200 && got.length === 1 && got[0] === 'gzip'
+      ? pass()
+      : fail(`${describe(r)} ${JSON.stringify(got)}`);
+  },
+  { modes: ['origin'] },
 );
 
 // ── Run ────────────────────────────────────────────────────────────────────

@@ -537,6 +537,10 @@ spec:
     - group: gateway.networking.k8s.io
       kind: HTTPRoute
       name: mta-sts
+    # The website's sitemaps and robots.txt, on their own route for gzip (10 Dec 2026)
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: website-sitemaps
   extAuth:
     failOpen: true
     timeout: 2s

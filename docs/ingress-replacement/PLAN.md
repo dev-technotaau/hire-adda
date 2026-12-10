@@ -153,6 +153,12 @@ Each item becomes one or more checks in the parity suite (Phase 0). The new fron
 - **G7. The server can be reached without Cloudflare** (post-quantum plan, side finding). Out of scope. The new front door keeps today's behaviour, and Cloudflare Authenticated Origin Pulls can follow later.
 - **G8. Argo Rollouts is installed from an unpinned chart.** Pinned in step 8.1d.
 - **G9. The webmail has no robots.txt, so its sign-in page can be indexed** (found 9 Dec 2026, after the move). Fixed on the new front door: it answers mail.hireadda.in/robots.txt itself (`Disallow: /` for every crawler), and every webmail answer says `X-Robots-Tag: noindex, nofollow` (routes.yaml). The mail server isn't touched.
+- **G10. The sitemaps and robots.txt leave the server uncompressed** (found 10 Dec 2026). Next.js compresses pages but not route handler answers, so a 441 KB sitemap file took 59 s to reach Cloudflare for Bingbot (gzipped: 22 KB; a jobs file 1.8 MB, gzipped 160 KB). Fixed on the front door:
+  - **Route:** the sitemap addresses and robots.txt have their own route, `website-sitemaps` (routes.yaml). It has the website's filters, sits behind the `waf-detect-web` firewall, and points at the stable `frontend`.
+  - **Policy:** gzip, through the `website-sitemaps` BackendTrafficPolicy.
+  - **Why not the whole website:** Envoy Gateway's compressor takes Accept-Encoding off the forwarded request. On the whole website that would stop Next.js compressing pages, their data and the Markdown copies. It also compresses event streams, ignores no-transform and drops strong ETags.
+  - **Settings block:** Envoy Gateway 1.9 needs `gzip: {}`. It drops a bare `type: Gzip` while still reporting the policy Accepted.
+  - **Testing:** tried on edge-test first.
 
 ---
 

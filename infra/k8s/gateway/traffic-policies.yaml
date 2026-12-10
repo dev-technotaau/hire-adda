@@ -356,6 +356,48 @@ spec:
         baseInterval: 100ms
         maxInterval: 1s
 ---
+# ── hireadda.in, www: the sitemaps and robots.txt, gzipped (10 Dec 2026) ──
+# Their route (website-sitemaps, routes.yaml) says why they have their own. Gzip
+# only when the client accepts it, never on an answer that's already encoded;
+# Envoy's text types include application/xml and text/plain. It also compresses
+# event streams, ignores no-transform and drops strong ETags (edge-test, 10 Dec
+# 2026): none of that touches these files, another reason it stays off the rest
+# of the website. `gzip: {}` is required: Envoy Gateway 1.9 drops a bare
+# `type: Gzip` while still calling the policy Accepted. The website's timeouts
+# and retries; no sticky cookie (no sign-in here).
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: website-sitemaps
+  namespace: hire-adda
+  labels:
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: website-sitemaps
+  compressor:
+    - type: Gzip
+      gzip: {}
+  timeout:
+    tcp:
+      connectTimeout: 5s
+    http:
+      requestTimeout: 0s
+      streamIdleTimeout: 60s
+      connectionIdleTimeout: 55s
+  retry:
+    numRetries: 2
+    retryOn:
+      triggers:
+        - connect-failure
+        - reset-before-request
+    perRetry:
+      backOff:
+        baseInterval: 100ms
+        maxInterval: 1s
+---
 # ── hireadda.in/otel/: browser traces (E13) ──
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: BackendTrafficPolicy
@@ -474,12 +516,13 @@ spec:
     - group: gateway.networking.k8s.io
       kind: HTTPRoute
       name: edge-test
-  # Gzip for answers the upstream sends uncompressed (10 Dec 2026), tried here
-  # before the website's sitemaps: only when the client accepts gzip, never on
-  # an answer that's already encoded or says no-transform, only Envoy's text
-  # types. `gzip: {}` is required: Envoy Gateway 1.9 keeps a compressor only
-  # with its settings block, and drops a bare `type: Gzip` while still calling
-  # the policy Accepted (no filter reached Envoy without it).
+  # Gzip, tried here before the website's sitemaps (10 Dec 2026). What the echo
+  # app showed: gzip only when the client accepts it, never on an answer that's
+  # already encoded, weak ETags kept; but also on text/event-stream, despite
+  # Cache-Control: no-transform, and a strong ETag dropped; and Accept-Encoding
+  # taken off the request it forwards. `gzip: {}` is required: Envoy Gateway
+  # 1.9 keeps a compressor only with its settings block, and drops a bare
+  # `type: Gzip` while still calling the policy Accepted.
   compressor:
     - type: Gzip
       gzip: {}

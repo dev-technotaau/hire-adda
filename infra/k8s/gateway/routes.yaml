@@ -429,6 +429,84 @@ spec:
           port: 3000
           weight: 0
 ---
+# ── hireadda.in, www.hireadda.in: the sitemaps and robots.txt, gzipped (10 Dec 2026) ──
+# The website's own addresses, on a route of their own for one reason: their
+# policy (website-sitemaps, traffic-policies.yaml) gzips them. Next.js compresses
+# pages but not route handler answers, so these left the server whole: a 441 KB
+# sitemap file took 59 s to reach Cloudflare for Bingbot (gzipped: 22 KB). Envoy
+# Gateway's compressor also takes Accept-Encoding off the request it forwards,
+# which on the whole website would stop Next.js compressing pages, their data
+# and the Markdown copies, so it stays on these addresses. Same filters as the
+# website rule, same firewall (waf-detect-web names this route too). The stable
+# frontend only: canaries weigh the website and mta-sts routes, so during one
+# these come from the stable version until it's promoted.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: website-sitemaps
+  namespace: hire-adda
+  labels:
+    app.kubernetes.io/part-of: hire-adda
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: edge
+      sectionName: https
+  hostnames:
+    - hireadda.in
+    - www.hireadda.in
+  rules:
+    - name: sitemaps
+      matches:
+        # /sitemap.xml, /sitemap-index.xml, /sitemap-news.xml, /sitemap-{n}.xml and
+        # /sitemap-index-{list}.xml, then the inner /sitemap/{n}.xml and
+        # /sitemap-index/{list}.xml. Regexes, as PathPrefix matches whole path
+        # segments (/sitemap wouldn't take /sitemap-4.xml); Envoy matches the
+        # whole path, query string aside, and puts these before the website's /.
+        - path:
+            type: RegularExpression
+            value: '^/sitemap(-[a-z0-9-]+)?\.xml$'
+        - path:
+            type: RegularExpression
+            value: '^/sitemap(-index)?/[a-z0-9.-]+$'
+        - path:
+            type: Exact
+            value: /robots.txt
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - name: X-Real-IP
+                value: '%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%'
+              - name: X-Forwarded-For
+                value: '%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%'
+              - name: X-Forwarded-Proto
+                value: https
+              - name: X-Forwarded-Scheme
+                value: https
+              - name: X-Scheme
+                value: https
+              - name: X-Forwarded-Host
+                value: '%REQ(:AUTHORITY)%'
+              - name: X-Forwarded-Port
+                value: '443'
+            remove:
+              - Proxy
+              - x-page-cache-fill
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set:
+              - name: X-Frame-Options
+                value: SAMEORIGIN
+              - name: Referrer-Policy
+                value: strict-origin-when-cross-origin
+      backendRefs:
+        - group: ''
+          kind: Service
+          name: frontend
+          port: 3000
+---
 # ── hireadda.in/otel/: browser traces, through our nginx to the collector ──
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
