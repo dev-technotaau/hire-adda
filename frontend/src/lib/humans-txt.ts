@@ -226,7 +226,8 @@ export function buildHumansTxt(
         'For machines',
         `${AGENT_SEARCH_PATH} (search for AI agents), ${MCP_PATH} (MCP server), ` +
           `${API_CATALOG_PATH}, /llms.txt, /llms-full.txt, /ai.txt, /robots.txt, ` +
-          '/sitemap-index.xml, any page as Markdown (/about.md, or Accept: text/markdown)',
+          '/sitemap-index.xml (and /sitemap-index-{list}.xml, one list at a time), ' +
+          'any page as Markdown (/about.md, or Accept: text/markdown)',
       ),
       ...field('Site', origin),
     ]),

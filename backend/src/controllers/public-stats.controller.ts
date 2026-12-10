@@ -96,8 +96,10 @@ export const roleCounts = async (
  * GET /public/sitemap-lastmod
  *
  * Newest `updatedAt` per sitemap dataset, so `/sitemap-index.xml` can stamp each
- * child with a real change time instead of the render time. Anonymous-safe: it
- * returns timestamps only, no content.
+ * child with a real change time instead of the render time. Since 10 Dec 2026
+ * that's each list's date: a file's own date is when its content last changed
+ * (frontend lib/sitemap-file-dates.ts), and this is what a file has until then
+ * and starts at. Anonymous-safe: it returns timestamps only, no content.
  */
 export const sitemapLastmods = async (_req: Request, res: Response, next: NextFunction) => {
   try {

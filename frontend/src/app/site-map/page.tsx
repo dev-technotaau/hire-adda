@@ -634,6 +634,13 @@ const SECTIONS: Section[] = [
         badge: 'raw',
       },
       {
+        label: 'Sitemap Indexes by List',
+        href: '/sitemap-index-core.xml',
+        description:
+          'The same shards one list at a time (/sitemap-index-jobs.xml, -companies…), each named in robots.txt',
+        badge: 'raw',
+      },
+      {
         label: 'Google News Sitemap',
         href: '/sitemap-news.xml',
         description: 'Google News-eligible content (≤48h old)',

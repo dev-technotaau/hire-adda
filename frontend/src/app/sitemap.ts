@@ -9,10 +9,16 @@ import { unstable_rethrow } from 'next/navigation';
 const BASE_URL = process.env.NEXT_PUBLIC_APP_URL || 'https://hireadda.in';
 
 /**
- * Build-time timestamp. Used as the fallback when no git or filesystem
- * history is available for a page.
+ * The release's date: the deployed commit's (lib/sitemap-shards.ts
+ * getDeployStamp, NEXT_PUBLIC_SITE_LAST_MODIFIED from cd.yml). Used as the
+ * fallback when no git or filesystem history is available for a page, which is
+ * every page in the production image (no `.git`, no `src/`). It was this
+ * process's start until 10 Dec 2026, so each pod dated the static file's 41
+ * pages by its own start and every restart moved them; now every pod of a
+ * release gives them the same date, and the file's content only changes when
+ * it does (lib/sitemap-file-dates.ts).
  */
-const LAST_BUILD = new Date();
+const LAST_BUILD = new Date(getDeployStamp());
 
 /**
  * Per-page lastModified resolution order:
@@ -395,7 +401,9 @@ import {
   SITEMAP_MAX_URLS,
   STATIC_FILE_ID,
   fileOf,
+  getDeployStamp,
   getServableIds,
+  noteSitemapFile,
   type SplitFile,
   type SplitLevel,
 } from '@/lib/sitemap-shards';
@@ -1327,6 +1335,17 @@ export default async function sitemap({ id }: { id: number }): Promise<MetadataR
       ? Number(await (id as unknown as Promise<number>))
       : Number(id);
 
+  const entries = await sitemapFile(resolvedId);
+  // What the file holds now, so the index gives it the date its content last
+  // changed (10 Dec 2026, lib/sitemap-file-dates.ts). Only a file that
+  // rendered: one whose list can't be read throws above, and Next.js keeps its
+  // last good copy and date. Never fails the file, nor holds it up.
+  await noteSitemapFile(resolvedId, entries);
+  return entries;
+}
+
+/** One sitemap file's entries, by its number */
+async function sitemapFile(resolvedId: number): Promise<MetadataRoute.Sitemap> {
   if (resolvedId === STATIC_FILE_ID) return staticShardEntries();
 
   // Single mapper — propagates url, lastModified, change-freq, priority,

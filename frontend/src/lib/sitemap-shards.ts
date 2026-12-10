@@ -52,11 +52,20 @@
  * small, so while two pods' counts disagree about a level (a count crossing
  * 10,000, 144,000 or 2,304,000) each one serves the files the other one lists.
  *
+ * The index in parts, and a date for each file (10 Dec 2026). Google read the
+ * same 164 of /sitemap-index.xml's 282 files over and over and never the other
+ * 118. So the same files are listed again one index per list as well, at most
+ * 128 files to an index: /sitemap-index-{list}.xml, then -2, -3… as a list
+ * grows (getIndexParts), every one named in robots.txt. /sitemap-index.xml
+ * and the files stay exactly as they were. Each file's `<lastmod>` is when its
+ * own content last changed (lib/sitemap-file-dates.ts), not its list's.
+ *
  * @see https://www.sitemaps.org/protocol.html
  */
 import { unstable_rethrow } from 'next/navigation';
 import { COMMUNITY_SETTINGS_TAG, COMMUNITY_TAG } from '@/lib/cache-tags';
 import { serverRenderHeaders } from '@/lib/server-api';
+import { contentFingerprint, fileChangeDates, noteFileContent } from '@/lib/sitemap-file-dates';
 
 /**
  * The most URLs a sitemap file is meant to hold (owner decision, 6 Nov 2026).
@@ -524,20 +533,26 @@ export async function getServableIds(): Promise<number[]> {
 /* ------------------------------------------------------------------ */
 
 /**
- * Deploy stamp for content that only changes when we ship.
+ * Deploy stamp for content that only changes when we ship: the deployed
+ * commit's date, which cd.yml gives the build as NEXT_PUBLIC_SITE_LAST_MODIFIED
+ * (constants/seo.ts reads the same date), so every pod of a release has the
+ * same one and it moves only when a release does (10 Dec 2026). It was each
+ * process's start before: pods started a minute apart gave the same file
+ * different dates, and every restart moved them. Where the build had no date
+ * (a laptop), this process's start.
  *
- * Process start, not `new Date()` at call time. That matters: the sitemap index
- * revalidates every 10 minutes, and a `lastmod` recomputed per render told
- * crawlers that every shard had just changed, every 10 minutes — which teaches
- * Google to disregard `lastmod` and re-crawl unchanged shards. Process start is
- * stable for the life of the pod and moves on deploy, which is exactly the
- * semantics for the static/marketing shard.
- *
- * Pods started at different times report slightly different values for these
- * shards. That is harmless — it is a coarse "changed at deploy" signal either
- * way — and far better than a timestamp that always says "now".
+ * Never `new Date()` at call time. That matters: the sitemap index is built per
+ * request, and a `lastmod` recomputed per render told crawlers that every shard
+ * had just changed, every time — which teaches Google to disregard `lastmod`
+ * and re-crawl unchanged shards.
  */
-const PROCESS_START_ISO = new Date().toISOString();
+const DEPLOY_STAMP_ISO = deployStampIso();
+
+function deployStampIso(): string {
+  const released = process.env.NEXT_PUBLIC_SITE_LAST_MODIFIED;
+  const at = released ? new Date(released) : null;
+  return at && !Number.isNaN(at.getTime()) ? at.toISOString() : new Date().toISOString();
+}
 
 /** Datasets the backend reports a newest-`updatedAt` for. */
 interface SitemapLastmods {
@@ -601,16 +616,15 @@ export async function listChangedAt(list: 'jobs' | 'companies'): Promise<string 
 }
 
 /**
- * `shard id → <lastmod>` for every shard in the index.
- *
- * Each shard is stamped with the freshness of the data it actually contains:
- * a jobs shard moves when a job is edited, the reviews shard when a review is
- * approved, and the static shard only on deploy. Shards whose dataset is empty
- * or unreachable fall back to the deploy stamp — never to "now".
+ * A file's list's date: the freshness of the data its list holds. A jobs file
+ * moves when a job is edited, the reviews file when a review is approved, and
+ * the static file only on deploy. A list whose dataset is empty or unreachable
+ * falls back to the deploy stamp — never to "now". Every file's `<lastmod>`
+ * until 10 Dec 2026; now only a file's whose content hasn't been noted yet
+ * (fileChangeDates), and the date a file starts at when it first is.
  */
-export async function getShardLastmods(): Promise<Record<number, string>> {
-  const [ids, lm] = await Promise.all([getShardIds(), fetchSitemapLastmods()]);
-  const at = (value: string | null) => value ?? PROCESS_START_ISO;
+function listLastmods(lm: SitemapLastmods): (id: number) => string {
+  const at = (value: string | null) => value ?? DEPLOY_STAMP_ISO;
   // The curated file lists the curated pages and the catalogue's places; the
   // combination files list the catalogue, rebuilt hourly.
   const byFamily: Record<SplitFamily, string> = {
@@ -625,21 +639,230 @@ export async function getShardLastmods(): Promise<Record<number, string>> {
   };
   const fixed: Record<number, string> = {
     // Static marketing/legal/auth pages — hardcoded in sitemap.ts, so deploy-time.
-    [STATIC_FILE_ID]: PROCESS_START_ISO,
+    [STATIC_FILE_ID]: DEPLOY_STAMP_ISO,
     // Help + news articles have no backing public endpoint yet, so their shards
     // are empty; the deploy stamp is the only honest signal available.
-    [HELP_FILE_ID]: PROCESS_START_ISO,
-    [NEWS_ARTICLES_FILE_ID]: PROCESS_START_ISO,
+    [HELP_FILE_ID]: DEPLOY_STAMP_ISO,
+    [NEWS_ARTICLES_FILE_ID]: DEPLOY_STAMP_ISO,
   };
-  const out: Record<number, string> = {};
-  for (const id of ids) {
+  return (id) => {
     const file = fileOf(id);
-    out[id] = file ? byFamily[file.family] : (fixed[id] ?? PROCESS_START_ISO);
-  }
+    return file ? byFamily[file.family] : (fixed[id] ?? DEPLOY_STAMP_ISO);
+  };
+}
+
+/**
+ * `<lastmod>` for these files (10 Dec 2026): when each one's own content last
+ * changed, as its renders noted it (lib/sitemap-file-dates.ts), else its
+ * list's date. Any files: the index's, and a part's at a level around them.
+ */
+export async function getFileLastmods(ids: readonly number[]): Promise<Record<number, string>> {
+  const [lm, noted] = await Promise.all([fetchSitemapLastmods(), fileChangeDates(ids)]);
+  const listDate = listLastmods(lm);
+  const out: Record<number, string> = {};
+  for (const id of ids) out[id] = noted.get(id) ?? listDate(id);
   return out;
+}
+
+/** `shard id → <lastmod>` for every shard in the index (getFileLastmods). */
+export async function getShardLastmods(): Promise<Record<number, string>> {
+  return getFileLastmods(await getShardIds());
 }
 
 /** Deploy stamp, for standalone sitemaps that have no dataset of their own. */
 export function getDeployStamp(): string {
-  return PROCESS_START_ISO;
+  return DEPLOY_STAMP_ISO;
+}
+
+/** The longest a file's render waits to note its content */
+const NOTE_WAIT_MS = 1_500;
+
+/**
+ * Notes a sitemap file's content as it renders (app/sitemap.ts), so the index
+ * can give the file the date its content last changed (getFileLastmods). A
+ * file noted for the first time starts at its list's date, the one the index
+ * gave it before. Never throws, and never holds a file up for more than
+ * NOTE_WAIT_MS.
+ */
+export async function noteSitemapFile(id: number, entries: unknown): Promise<void> {
+  const note = (async () => {
+    const firstSeen = listLastmods(await fetchSitemapLastmods())(id);
+    await noteFileContent(id, contentFingerprint(entries), firstSeen);
+  })().catch(() => undefined);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const waited = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, NOTE_WAIT_MS);
+    timer.unref?.();
+  });
+  await Promise.race([note, waited]);
+  clearTimeout(timer);
+}
+
+/* ------------------------------------------------------------------ */
+/* The index in parts: one index per list (10 Dec 2026)                */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The lists the index also comes in parts of, in the order robots.txt names
+ * them: `core` first (the static pages, the help and news files and the news
+ * sitemap, which no list owns), then each split list in the index's order.
+ */
+export const INDEX_PART_LISTS = [
+  'core',
+  'curated',
+  'jobs',
+  'companies',
+  'combinations',
+  'popular',
+  'reviews',
+  'vendors',
+  'community',
+] as const;
+export type IndexPartList = (typeof INDEX_PART_LISTS)[number];
+
+/** Every split list has parts: a list added to SplitFamily without them fails to compile */
+const EVERY_LIST_HAS_PARTS: [Exclude<SplitFamily, IndexPartList>] extends [never] ? true : never =
+  true;
+void EVERY_LIST_HAS_PARTS;
+
+/**
+ * The most files one part lists. 128: under the 164 files Google read from
+ * the one index, and the smallest power of two that keeps every part
+ * submittable in Search Console (500 index files a site) at the deepest
+ * level, where 8 lists of 4,096 files make 256 parts, and core one more.
+ */
+export const FILES_PER_INDEX_PART = 128;
+
+/** A part of the index: up to FILES_PER_INDEX_PART of one list's files */
+export interface IndexPart {
+  list: IndexPartList;
+  /** 1 for a list's first part */
+  part: number;
+  /** Its address at the site's root (indexPartPath) */
+  path: string;
+  /** The files it lists, by number, in their list's order */
+  ids: number[];
+  /** The standalone sitemaps it lists after them: the news sitemap, in core's */
+  standalone: string[];
+}
+
+/**
+ * A part's address: /sitemap-index-{list}.xml for a list's first part,
+ * /sitemap-index-{list}-{n}.xml from its second. At the site's root, where the
+ * files are too: a sitemap may only list what's under its own folder
+ * (next.config.ts rewrites these to app/sitemap-index/[part]).
+ */
+export function indexPartPath(list: IndexPartList, part: number): string {
+  return part === 1 ? `/sitemap-index-${list}.xml` : `/sitemap-index-${list}-${part}.xml`;
+}
+
+/** "jobs", "combinations-2.xml": a list, and a part number from 2 written as itself */
+const PART_NAME = /^([a-z]+)(?:-([2-9]|[1-9][0-9]+))?(?:\.xml)?$/;
+
+/** The list and part an address names ("combinations-2.xml"), or null for any other */
+export function parseIndexPart(name: string): { list: IndexPartList; part: number } | null {
+  const match = PART_NAME.exec(name);
+  if (!match || !(INDEX_PART_LISTS as ReadonlyArray<string>).includes(match[1])) return null;
+  return { list: match[1] as IndexPartList, part: match[2] ? Number(match[2]) : 1 };
+}
+
+const listOf = (id: number): IndexPartList => fileOf(id)?.family ?? 'core';
+
+/** A list's parts, for these of its files. Its first part is there even with none. */
+function partsOf(list: IndexPartList, ids: readonly number[]): IndexPart[] {
+  const standalone = list === 'core' ? [...STANDALONE_SITEMAP_PATHS] : [];
+  const chunks: number[][] = [];
+  for (let start = 0; start < ids.length; start += FILES_PER_INDEX_PART) {
+    chunks.push(ids.slice(start, start + FILES_PER_INDEX_PART));
+  }
+  // A list's first part always answers, empty while the list has no files
+  // (the community posts while there are none)
+  if (chunks.length === 0) chunks.push([]);
+  return chunks.map((chunk, i) => ({
+    list,
+    part: i + 1,
+    path: indexPartPath(list, i + 1),
+    ids: chunk,
+    standalone: i === 0 ? standalone : [],
+  }));
+}
+
+/**
+ * Every part of the index: the files /sitemap-index.xml lists (getShardIds),
+ * each list's in its own parts, in order. Together they list every file the
+ * index lists, each once, and the news sitemap.
+ */
+export async function getIndexParts(): Promise<IndexPart[]> {
+  const byList = new Map<IndexPartList, number[]>(INDEX_PART_LISTS.map((list) => [list, []]));
+  for (const id of await getShardIds()) byList.get(listOf(id))?.push(id);
+  return INDEX_PART_LISTS.flatMap((list) => partsOf(list, byList.get(list) ?? []));
+}
+
+/**
+ * One part, as its address answers it: the part the index's files make; or,
+ * while two pods disagree about a list's level (a count crossing 10,000,
+ * 144,000 or 2,304,000), the part the level above makes, which the other pod
+ * lists, as getServableIds serves its files. Null for a part there isn't.
+ */
+export async function resolveIndexPart(
+  list: IndexPartList,
+  part: number,
+): Promise<IndexPart | null> {
+  const listed = (await getIndexParts()).find((p) => p.list === list && p.part === part);
+  if (listed) return listed;
+  if (list === 'core') return null;
+  const byLevel = new Map<SplitLevel, number[]>();
+  for (const id of await getServableIds()) {
+    const file = fileOf(id);
+    if (file?.family !== list) continue;
+    const ids = byLevel.get(file.level);
+    if (ids) ids.push(id);
+    else byLevel.set(file.level, [id]);
+  }
+  for (const level of LEVELS) {
+    const ids = byLevel.get(level) ?? [];
+    if (part <= Math.ceil(ids.length / FILES_PER_INDEX_PART)) return partsOf(list, ids)[part - 1];
+  }
+  return null;
+}
+
+/** One entry of a sitemap index */
+export interface SitemapIndexEntry {
+  loc: string;
+  lastmod: string;
+}
+
+/**
+ * A sitemap index's entries for these files and standalone sitemaps, at the
+ * site's root: `/sitemap-{id}.xml`, never `/sitemap/{id}.xml` (see
+ * app/sitemap-index.xml/route.ts), each with its `<lastmod>` (getFileLastmods).
+ */
+export async function sitemapIndexEntries(
+  ids: readonly number[],
+  standalone: readonly string[],
+): Promise<SitemapIndexEntry[]> {
+  const base = process.env.NEXT_PUBLIC_APP_URL || 'https://hireadda.in';
+  const lastmods = await getFileLastmods(ids);
+  return [
+    ...ids.map((id) => ({
+      loc: `${base}/sitemap-${id}.xml`,
+      lastmod: lastmods[id] ?? DEPLOY_STAMP_ISO,
+    })),
+    ...standalone.map((path) => ({ loc: `${base}${path}`, lastmod: DEPLOY_STAMP_ISO })),
+  ];
+}
+
+/** A sitemap index's XML, written as /sitemap-index.xml always has been */
+export function renderSitemapIndex(entries: readonly SitemapIndexEntry[]): string {
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+    ...entries.map(
+      ({ loc, lastmod }) => `  <sitemap>
+    <loc>${loc}</loc>
+    <lastmod>${lastmod}</lastmod>
+  </sitemap>`,
+    ),
+    '</sitemapindex>',
+  ].join('\n');
 }

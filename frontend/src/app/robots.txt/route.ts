@@ -20,6 +20,13 @@
  * The public and private path lists are lib/crawl-policy.ts, shared with
  * /ai.txt; the AI training stance is AI_TRAINING_ALLOWED (lib/agent/site.ts).
  *
+ * Its `Sitemap:` lines name /sitemap-index.xml, the news sitemap and, since 10
+ * Dec 2026, every part of the index one list at a time (lib/sitemap-shards.ts
+ * getIndexParts): Google read 164 of the one index's 282 files and never the
+ * rest. How many parts a list has follows its count, so the file is built per
+ * request (it was rendered once, at build time); the rest of it is the same on
+ * every request.
+ *
  * Non-production environments return a blanket `Disallow: /` to prevent
  * staging URLs from being indexed.
  */
@@ -40,8 +47,69 @@ import {
   PUBLIC_ALLOW_PATHS,
   RENDER_ASSET_ALLOW_PATHS,
 } from '@/lib/crawl-policy';
+import { getIndexParts, INDEX_PART_LISTS, indexPartPath } from '@/lib/sitemap-shards';
 
 const BASE_URL = crawlBaseUrl();
+
+// ── The index's parts (10 Dec 2026) ────────────────────────────────────
+
+/** How long a request waits for the parts' list before naming the last one read */
+const INDEX_PARTS_WAIT_MS = 1_500;
+/** How long a list of parts is named before it is read again: the shard map's own 10 minutes */
+const INDEX_PARTS_TTL_MS = 10 * 60 * 1000;
+
+/**
+ * Each list's first part, which always answers (an empty index while a list
+ * has no files): what the file names before any list of parts could be read.
+ */
+const FIRST_INDEX_PARTS: ReadonlyArray<string> = INDEX_PART_LISTS.map((list) =>
+  indexPartPath(list, 1),
+);
+
+/** The parts this process last read, named until a newer read */
+let lastIndexParts: string[] | null = null;
+/** When they were read */
+let lastIndexPartsAt = 0;
+/** The read under way, which requests arriving meanwhile share */
+let readingIndexParts: Promise<string[] | null> | null = null;
+
+/** Reads the parts that list something (at most one read at a time); null when they can't be read */
+function readIndexParts(): Promise<string[] | null> {
+  readingIndexParts ??= getIndexParts()
+    .then((parts) => {
+      lastIndexParts = parts
+        .filter((part) => part.ids.length > 0 || part.standalone.length > 0)
+        .map((part) => part.path);
+      lastIndexPartsAt = Date.now();
+      return lastIndexParts;
+    })
+    // Can't be read: the last list stands, and the next request tries again
+    .catch(() => null)
+    .finally(() => {
+      readingIndexParts = null;
+    });
+  return readingIndexParts;
+}
+
+/**
+ * The addresses of the index's parts that list something, as the shard map
+ * has them (read again every INDEX_PARTS_TTL_MS, as the map itself is). While
+ * they can't be read in INDEX_PARTS_WAIT_MS (a backend away, a pod's first
+ * request), the last list read, else each list's first part: robots.txt never
+ * fails or waits on it. A read that finishes late still updates the list for
+ * the next request.
+ */
+async function robotsIndexParts(): Promise<ReadonlyArray<string>> {
+  if (lastIndexParts && Date.now() - lastIndexPartsAt < INDEX_PARTS_TTL_MS) return lastIndexParts;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), INDEX_PARTS_WAIT_MS);
+    timer.unref?.();
+  });
+  const read = await Promise.race([readIndexParts(), late]);
+  clearTimeout(timer);
+  return read ?? lastIndexParts ?? FIRST_INDEX_PARTS;
+}
 
 // ── Path groups ─────────────────────────────────────────────────────────
 // The public and private lists live in lib/crawl-policy.ts, which /ai.txt
@@ -275,7 +343,8 @@ function renderRule(
   return lines.join('\n');
 }
 
-function buildRobotsTxt(): string {
+/** The file; `indexParts`: the addresses of the index's parts (robotsIndexParts) */
+function buildRobotsTxt(indexParts: ReadonlyArray<string> = []): string {
   // Staging / preview / local — block everything.
   if (!isLiveSite()) {
     return [
@@ -473,6 +542,10 @@ function buildRobotsTxt(): string {
     // Clean-param/Host.
     `Sitemap: ${BASE_URL}/sitemap-index.xml`,
     `Sitemap: ${BASE_URL}/sitemap-news.xml`,
+    // Then the same files one list at a time, at most 128 to an index (10 Dec
+    // 2026, lib/sitemap-shards.ts getIndexParts): Google read 164 of the one
+    // index's 282 files and never the rest.
+    ...indexParts.map((path) => `Sitemap: ${BASE_URL}${path}`),
     '',
   ];
 
@@ -482,10 +555,13 @@ function buildRobotsTxt(): string {
 }
 
 export async function GET() {
-  return new Response(buildRobotsTxt(), {
+  // Staging names no sitemap: it asks for the list only on the live site
+  const indexParts = isLiveSite() ? await robotsIndexParts() : [];
+  return new Response(buildRobotsTxt(indexParts), {
     headers: {
       'Content-Type': 'text/plain; charset=utf-8',
-      // Robots.txt can be cached aggressively — it changes on deploys only.
+      // Robots.txt can be cached aggressively — its rules change on deploys
+      // only, and its index parts when a list grows past 128 files.
       // Browsers / crawlers should re-fetch periodically; 1 hour edge cache
       // + stale-while-revalidate gives freshness without origin load.
       'Cache-Control': 'public, max-age=3600, stale-while-revalidate=86400',
@@ -493,6 +569,9 @@ export async function GET() {
   });
 }
 
-// Explicitly mark static — evaluated at build time, identical output every
-// request. Prevents per-request function invocations.
-export const dynamic = 'force-static';
+// Built per request (10 Dec 2026): its `Sitemap:` lines name the index's parts,
+// whose number follows the lists' counts, which `next build` can't read (it
+// was `force-static`, rendered once at build time). The rest of the file is
+// the same on every request, and the parts are read again only every 10
+// minutes (INDEX_PARTS_TTL_MS), so a request costs a string join.
+export const dynamic = 'force-dynamic';

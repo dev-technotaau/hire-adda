@@ -528,7 +528,10 @@ export async function listCompanyLandings(): Promise<{
  * stamped every child with the render time, so on each 10-minute revalidation it
  * told crawlers "all eleven sitemaps just changed" — which teaches Google to
  * ignore `lastmod` altogether and wastes crawl budget re-fetching shards that
- * had not moved.
+ * had not moved. Since 10 Dec 2026 these are each list's dates: a file's own
+ * `<lastmod>` is when its content last changed (frontend
+ * lib/sitemap-file-dates.ts), and a file has its list's date until its content
+ * is first noted, and starts at it.
  *
  * One round-trip, and each value is an indexed `MAX()` rather than a scan. The
  * filters mirror what actually lands in each shard, so a private or unapproved

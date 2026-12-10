@@ -13,28 +13,30 @@
  * both this route handler AND `app/sitemap.ts`. Adding a new shard there
  * auto-propagates here without code changes.
  *
+ * The same files are listed again one index per list, at most 128 files each
+ * (app/sitemap-index/[part]/route.ts, 10 Dec 2026): Google read 164 of this
+ * index's 282 files and never the rest. This index stays as it is.
+ *
  * @see https://www.sitemaps.org/protocol.html#index
  */
 
 import {
-  getDeployStamp,
   getShardIds,
-  getShardLastmods,
+  renderSitemapIndex,
+  sitemapIndexEntries,
   STANDALONE_SITEMAP_PATHS,
 } from '@/lib/sitemap-shards';
 
-const BASE_URL = process.env.NEXT_PUBLIC_APP_URL || 'https://hireadda.in';
-
 async function buildSitemapIndex(): Promise<string> {
   /*
-   * `lastmod` is per-shard and reflects the newest `updatedAt` in the data that
-   * shard renders — not the render time. Stamping everything with "now" (which
-   * is what this did) meant every 10-minute revalidation announced that all
-   * eleven sitemaps had just changed, which trains crawlers to ignore `lastmod`
-   * and re-fetch shards that never moved.
+   * `lastmod` is per-shard: when that file's own content last changed (10 Dec
+   * 2026, lib/sitemap-file-dates.ts), else the newest `updatedAt` in the data
+   * its list renders — never the render time. Stamping everything with "now"
+   * (which is what this did) meant every 10-minute revalidation announced that
+   * all eleven sitemaps had just changed, which trains crawlers to ignore
+   * `lastmod` and re-fetch shards that never moved.
    */
-  const [ids, lastmods] = await Promise.all([getShardIds(), getShardLastmods()]);
-  const deployStamp = getDeployStamp();
+  const ids = await getShardIds();
 
   /*
    * Per-shard entries, advertised at the ROOT-LEVEL `/sitemap-{id}.xml` alias
@@ -53,32 +55,13 @@ async function buildSitemapIndex(): Promise<string> {
    * Google sees moves up to the root, where listing root URLs is in scope.
    *
    * @see https://www.sitemaps.org/protocol.html#location
+   *
+   * After them, the standalone sitemap files — live at the root rather than
+   * under the /sitemap/{id}.xml shard scheme. See STANDALONE_SITEMAP_PATHS in
+   * lib/sitemap-shards.ts (currently /sitemap-news.xml only — distinct
+   * namespace + 5-min refresh cadence), stamped with the deploy.
    */
-  const shardEntries = ids
-    .map(
-      (id) => `  <sitemap>
-    <loc>${BASE_URL}/sitemap-${id}.xml</loc>
-    <lastmod>${lastmods[id] ?? deployStamp}</lastmod>
-  </sitemap>`,
-    )
-    .join('\n');
-
-  // Standalone sitemap files — live at the root rather than under the
-  // /sitemap/{id}.xml shard scheme. See STANDALONE_SITEMAP_PATHS in
-  // lib/sitemap-shards.ts (currently /sitemap-news.xml only — distinct
-  // namespace + 5-min refresh cadence).
-  const standaloneEntries = STANDALONE_SITEMAP_PATHS.map(
-    (path) => `  <sitemap>
-    <loc>${BASE_URL}${path}</loc>
-    <lastmod>${deployStamp}</lastmod>
-  </sitemap>`,
-  ).join('\n');
-
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${shardEntries}
-${standaloneEntries}
-</sitemapindex>`;
+  return renderSitemapIndex(await sitemapIndexEntries(ids, STANDALONE_SITEMAP_PATHS));
 }
 
 export async function GET() {

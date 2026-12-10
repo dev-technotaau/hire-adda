@@ -11227,9 +11227,27 @@ The map is memoised in-process for `SHARD_CACHE_TTL_MS` = 10 minutes, shared bet
 
 #### Per-shard `lastmod`
 
-`getShardLastmods()` calls `GET /public/sitemap-lastmod` (§7.20, 10-minute cache) and maps each dataset's newest `updatedAt` onto the shards that render it: `curated` covers both the curated and cartesian shards; `jobs` covers every jobs shard; `companies` every companies shard; `searchAggregates`, `reviews` and `vendors` their own. The static, help-articles and news-articles shards use `PROCESS_START_ISO` — a **process-start** stamp, not `new Date()` at call time.
+**Each file's own date (10 Dec 2026).** A file's `<lastmod>` is when its own content last changed.
 
-That distinction is deliberate. The index revalidates every ten minutes; a `lastmod` recomputed per render told crawlers that all eleven sitemaps had just changed, every ten minutes, which teaches Google to disregard `lastmod` entirely and re-fetch shards that never moved. Process start is stable for the life of the pod and moves on deploy — exactly the right semantics for content that only changes when we ship. A backend failure returns all-nulls and every shard falls back to the deploy stamp; never to "now".
+- **Noting:** as a file renders, `app/sitemap.ts` calls `noteSitemapFile(id, entries)` (`lib/sitemap-shards.ts`).
+  - It keeps a fingerprint of everything the file lists (SHA-256 of the entries, 32 hex characters) with the moment that content first appeared.
+  - They live in one Redis hash, `sitemap:file-changed:v1:{host}` (`lib/sitemap-file-dates.ts`): the field is the file number, the value `"{fingerprint} {ISO date}"`.
+  - A render with the same fingerprint leaves the date; a different one moves it to now.
+  - A file noted for the first time starts at its list's date (below), so nothing jumped when this shipped.
+- **Reading:** `getFileLastmods(ids)` reads the dates back (`HMGET`, 1,000 fields a read) for the index and its parts; a file never noted keeps its list's date.
+- **Store:** the backend's Redis, the one `cache-handler.cjs` uses (`CACHE_REDIS_URL`).
+  - Without it (a build, a laptop, the cloud-Redis profile), or while it can't answer (1 s command timeout, no offline queue), nothing is kept and every file has its list's date, as before.
+  - Noting never fails a file, and holds it up 1.5 s at most (`NOTE_WAIT_MS`).
+- **Why:** until then the date was a list's. All 256 combination files and the curated file carried the catalogue's hourly build time, so the index announced 257 changed files every hour, and Google read the same 164 of the 282 files over and over (Search Console and the gateway logs, 10 Dec 2026).
+
+**A list's date** is what a file has until it is noted, and what it starts at.
+
+- `getShardLastmods()`'s old rule: `GET /public/sitemap-lastmod` (§7.20, 10-minute cache) gives each dataset's newest `updatedAt`, mapped onto the shards that render it. `curated` covers both the curated and cartesian shards; `jobs` covers every jobs shard; `companies` every companies shard; `searchAggregates`, `reviews` and `vendors` their own.
+- The static, help-articles and news-articles shards use the deploy stamp, `DEPLOY_STAMP_ISO`: the deployed commit's date, which `cd.yml` gives the build as `NEXT_PUBLIC_SITE_LAST_MODIFIED`, or this process's start where the build had none. It is not `new Date()` at call time.
+- Until 10 Dec 2026 the deploy stamp was each process's start, so pods started a minute apart gave the same file different dates.
+- `app/sitemap.ts` dates the static pages by the same stamp (`LAST_BUILD`), as the production image has neither git nor the page sources. Every pod of a release renders the static file alike, and its content changes only with a release.
+
+That distinction is deliberate. The index is built per request; a `lastmod` recomputed per render told crawlers that all eleven sitemaps had just changed, every time, which teaches Google to disregard `lastmod` entirely and re-fetch shards that never moved. The deploy stamp is the same in every pod and moves only with a release — exactly the right semantics for content that only changes when we ship. A backend failure returns all-nulls and every shard falls back to the deploy stamp; never to "now".
 
 #### Shard generation — `frontend/src/app/sitemap.ts` (946 lines)
 
@@ -11298,6 +11316,35 @@ It iterates `getShardIds()`, stamps each with `getShardLastmods()[id]` (falling 
 
 The `([0-9]+)` constraint keeps the second rule off `/sitemap-index.xml` and `/sitemap-news.xml`. The bytes are identical; only the path Google sees moves up to the root, where listing root URLs is in scope.
 
+Since 10 Dec 2026 the index builds its entries and XML with `sitemapIndexEntries()` and `renderSitemapIndex()` (`lib/sitemap-shards.ts`), shared with its parts (below). Its bytes are unchanged; a test checks them against the format it always had.
+
+#### The index one list at a time — `frontend/src/app/sitemap-index/[part]/route.ts`
+
+**Why (10 Dec 2026).** Search Console showed "164 sitemaps, 190,027 discovered pages" for `/sitemap-index.xml`, which listed 282 files and 307,462 pages.
+
+- The gateway logs for 48 hours agreed. Googlebot read the index three times, always all 282 entries.
+- It then read exactly 164 different files (325 reads, all 200), the same ones about once a day.
+- It never read the other 118: the static, curated and company files, and 112 of the 256 combination files.
+- Search Console's own limits are far above that: 50,000 files an index, and 500 index files a site.
+
+**What.** The same files are listed again, one index per list, at most `FILES_PER_INDEX_PART` = 128 files to an index (`getIndexParts()` in `lib/sitemap-shards.ts`). Each one is named in `robots.txt`.
+
+- **Core:** `/sitemap-index-core.xml` lists the files no list owns (0 static, 9 help, 10 news) and `/sitemap-news.xml`.
+- **Each list:** `/sitemap-index-{list}.xml` for `curated`, `jobs`, `companies`, `combinations`, `popular`, `reviews`, `vendors` and `community`.
+- **Further parts:** `-2`, `-3`… from a list's 129th file. The 256 combination files are `combinations` (3100–3227) and `combinations-2` (3228–3355). At 4,096 files a list has 32 parts.
+- **Why 128:** it is under the 164 Google read from the one index. It is also the smallest power of two that keeps every part submittable in Search Console at the deepest level: 8 lists × 32 parts + core = 257 of the 500 index files a site may submit.
+- **Lists with no files:** a list's first part always answers, as an empty index while it has no files (the community posts while there are none). robots.txt names only parts that list something.
+- **Nothing lost:** together the parts list every file the index lists, each once. `/sitemap-index.xml` and the files themselves are unchanged.
+
+**How it's served.**
+
+- `next.config.ts` rewrites `/sitemap-index-:part([a-z0-9-]+).xml` to `/sitemap-index/:part.xml` in `beforeFiles`, so each part sits at the root like the files. The hyphen after `index` keeps the rule off `/sitemap-index.xml`.
+- The route parses the name with `parseIndexPart`: a known list, and a part number from 2 written as itself, so each part has one address.
+- It answers with `resolveIndexPart()`: the part the index's files make. While two pods disagree about a list's level, it answers with the part the level above makes, as `getServableIds()` serves its files. Anything else gets 404.
+- Entries and XML come from the same helpers as the main index, with each file's own date. The route is `force-dynamic`, with the same `Cache-Control` as the main index.
+
+**Search Console.** Submit each part (10 on 10 Dec 2026) and keep `/sitemap-index.xml`. Google also finds the parts in robots.txt.
+
 #### The news sitemap — `frontend/src/app/sitemap-news.xml/route.ts`
 
 A standalone file using the `http://www.google.com/schemas/sitemap-news/0.9` namespace, which Google News accepts only for items published in the last 48 hours. It fetches `/public/news?limit=1000&since={now-48h}` and emits `<news:publication>` (name `Hire Adda`, language `en`), `<news:publication_date>`, `<news:title>`, and optional `<news:keywords>`, with all values XML-escaped.
@@ -11345,14 +11392,26 @@ Disallow: /
 
 **Duplicate-agent guard.** `assertNoDuplicateAgents(rendered)` parses the **final rendered text** (not the source arrays, which would have blind spots) and counts every `User-agent:` line. Outside production it throws so the problem surfaces in dev and CI; in production it logs to `console.error` instead, because an ambiguous robots.txt is bad but no robots.txt at all is worse.
 
-Two `Sitemap:` directives are emitted at the top level (correct — `Sitemap` is cross-crawler, unlike `Clean-param`):
+The `Sitemap:` directives are emitted at the top level (correct — `Sitemap` is cross-crawler, unlike `Clean-param`). The index and the news sitemap come first. Since 10 Dec 2026 they are followed by every part of the index that lists something (§7.25):
 
 ```
 Sitemap: https://hireadda.in/sitemap-index.xml
 Sitemap: https://hireadda.in/sitemap-news.xml
+Sitemap: https://hireadda.in/sitemap-index-core.xml
+Sitemap: https://hireadda.in/sitemap-index-curated.xml
+Sitemap: https://hireadda.in/sitemap-index-jobs.xml
+…
+Sitemap: https://hireadda.in/sitemap-index-combinations-2.xml
+…
 ```
 
-Response headers: `Content-Type: text/plain; charset=utf-8`, `Cache-Control: public, max-age=3600, stale-while-revalidate=86400`, with `export const dynamic = 'force-static'`.
+**Built per request.** How many parts a list has follows its count, so the file is `export const dynamic = 'force-dynamic'`. It was `force-static`, rendered once at build.
+
+- The parts are read again every 10 minutes per process (`INDEX_PARTS_TTL_MS`), one read at a time.
+- A request waits for them 1.5 s at most (`INDEX_PARTS_WAIT_MS`). After that it names the last list read, else each list's first part, which always answers.
+- Staging names no sitemap and asks for none.
+
+Response headers: `Content-Type: text/plain; charset=utf-8`, `Cache-Control: public, max-age=3600, stale-while-revalidate=86400`.
 
 ---
 
@@ -34928,9 +34987,16 @@ Nine `.well-known` and root files get explicit `Content-Type` headers: `/.well-k
 ```ts
 { source: '/sitemap.xml', destination: '/sitemap-index.xml' },
 { source: '/sitemap-:id([0-9]+).xml', destination: '/sitemap/:id.xml' },
+{ source: '/sitemap-index-:part([a-z0-9-]+).xml', destination: '/sitemap-index/:part.xml' },
 ```
 
-The first serves the canonical `<sitemapindex>` at the conventional path without creating `app/sitemap.xml/route.ts` (which would collide with the metadata route Next reserves). The second exposes every `generateSitemaps()` shard at a root-level path so the sitemap protocol's directory-scoping rule doesn't invalidate root URLs listed inside `/sitemap/4.xml`.
+Each rule does one job:
+
+- **The first** serves the canonical `<sitemapindex>` at the conventional path, without creating `app/sitemap.xml/route.ts` (which would collide with the metadata route Next reserves).
+- **The second** exposes every `generateSitemaps()` shard at a root-level path, so the sitemap protocol's directory-scoping rule doesn't invalidate root URLs listed inside `/sitemap/4.xml`.
+- **The third** (10 Dec 2026) serves the index one list at a time at the root too, from `app/sitemap-index/[part]/route.ts` (§23.5.4). The hyphen after `index` keeps it off `/sitemap-index.xml`.
+
+`serverExternalPackages` gained `ioredis` the same day. Each sitemap file's dates (`lib/sitemap-file-dates.ts`) load the copy `cache-handler.cjs` uses from the standalone image's `node_modules`, rather than a second bundled one.
 
 **Redirects.** `/.well-known/change-password` → `/auth/reset-password` (307, the RFC 8615 convention browsers surface in compromised-credential UI); `/security.txt` → `/.well-known/security.txt` (301); `/images/:name(og-home|og-square|og-tall).png` → `/images/:name.jpg` (301, after the OG images were re-encoded to fit WhatsApp's ~300 KB preview ceiling); the vendor-merge family `/vendor/:path*` → `/employer/vendor/:path*`, `/vendor` → `/employer/vendor`, `/auth/login/vendor` → `/auth/login/employer`, `/auth/register/vendor` → `/auth/register/employer` (all 308); and a `www.hireadda.in` → apex 308 as a fallback for when Cloudflare is bypassed.
 
@@ -36662,9 +36728,18 @@ The map is memoised in a module-level cache with `SHARD_CACHE_TTL_MS = 10 * 60 *
 
 #### 23.5.2 Per-shard `lastmod`
 
-`getShardLastmods()` stamps each shard with the freshness of the data it actually contains, by fetching `GET /public/sitemap-lastmod` (cached 10 min) which returns newest-`updatedAt` per dataset: `jobs`, `companies`, `curated`, `reviews`, `vendors`, `searchAggregates`. Shards whose dataset is empty or unreachable fall back to `PROCESS_START_ISO` — the pod's start time, captured once at module load — never to "now".
+**Since 10 Dec 2026 each file has its own date.** It is the moment its own content last changed, noted as it renders. `noteSitemapFile()` keeps a fingerprint of the file's entries in a Redis hash (`lib/sitemap-file-dates.ts`), and `getFileLastmods()` reads the dates back (§7.25). A file not noted yet has its list's date, below, which is also the date a file starts at.
 
-That distinction is load-bearing. The index revalidates every 10 minutes; a `lastmod` recomputed per render told crawlers that all eleven sitemaps had just changed, every ten minutes, which teaches Google to disregard `lastmod` entirely and re-crawl unchanged shards. Process start is stable for the life of the pod and moves on deploy — exactly the semantics a static/marketing shard needs. Curated and cartesian shards share `lm.curated` because both are generated from `CuratedListing` rows; help and news shards use the deploy stamp because they have no backing public endpoint yet.
+**The list's date.** `getShardLastmods()` stamps each shard with the freshness of the data it actually contains. It fetches `GET /public/sitemap-lastmod` (cached 10 min), which returns the newest `updatedAt` per dataset: `jobs`, `companies`, `curated`, `reviews`, `vendors`, `searchAggregates`.
+
+- Shards whose dataset is empty or unreachable fall back to the deploy stamp, `DEPLOY_STAMP_ISO`, never to "now".
+- The deploy stamp is the deployed commit's date: `NEXT_PUBLIC_SITE_LAST_MODIFIED`, given to the build by `cd.yml`. Until 10 Dec 2026 it was the pod's start time, captured once at module load.
+
+That distinction is load-bearing. The index is built per request; a `lastmod` recomputed per render told crawlers that all eleven sitemaps had just changed, every time, which teaches Google to disregard `lastmod` entirely and re-crawl unchanged shards.
+
+- **Deploy stamp:** the same in every pod of a release, and it moves only with one — exactly the semantics a static/marketing shard needs.
+- **Curated and cartesian shards** share `lm.curated` because both are generated from `CuratedListing` rows.
+- **Help and news shards** use the deploy stamp because they have no backing public endpoint yet.
 
 #### 23.5.3 `app/sitemap.ts` — the shard generator
 
@@ -36747,7 +36822,7 @@ The route handles a Next.js 16 quirk defensively: `id` may arrive as a Promise, 
 
 #### 23.5.4 `/sitemap-index.xml` — the canonical index
 
-**File:** `frontend/src/app/sitemap-index.xml/route.ts`. `revalidate = 600`; response headers `Content-Type: application/xml; charset=utf-8` and `Cache-Control: public, max-age=3600, stale-while-revalidate=86400`.
+**File:** `frontend/src/app/sitemap-index.xml/route.ts`. Built per request (`dynamic = 'force-dynamic'` since 5 Nov 2026; it was `revalidate = 600`); response headers `Content-Type: application/xml; charset=utf-8` and `Cache-Control: public, max-age=3600, stale-while-revalidate=86400`.
 
 Next.js 16 emits shard files at `/sitemap/[id].xml` and, since 16.2.x, also serves a bare shard index at `/sitemap.xml` natively. This hand-written index is the one advertised in robots.txt: it references every shard _and_ the standalone Google News sitemap, and carries its own cache headers. It lives at `/sitemap-index.xml` specifically to avoid colliding with the metadata route Next now owns at `/sitemap.xml` — recreating `app/sitemap.xml/route.ts` is a build-breaking route collision.
 
@@ -36769,6 +36844,13 @@ Output shape:
   </sitemap>
 </sitemapindex>
 ```
+
+**The same index, one list at a time (10 Dec 2026).** `frontend/src/app/sitemap-index/[part]/route.ts` serves `/sitemap-index-{list}.xml`, then `-2`, `-3`… as a list grows past 128 files.
+
+- **Lists:** `core` (static, help, news and the news sitemap), `curated`, `jobs`, `companies`, `combinations`, `popular`, `reviews`, `vendors` and `community`.
+- **Size:** at most 128 files each (`getIndexParts()`). This index stays as it is.
+- **Why:** Google read 164 of this index's 282 files, the same ones over and over, and never the other 118.
+- **Discovery:** robots.txt names every part that lists something, and each can be submitted in Search Console. At the deepest level that's 257 parts, within the 500 index files a site may submit (§7.25).
 
 #### 23.5.5 `/sitemap-news.xml` — the Google News sitemap
 
@@ -36829,7 +36911,13 @@ Disallow: /
 
 Two directives were removed and are documented as such: the Tier-1 `Crawl-delay: 1` (Bing honours it, and Microsoft's own guidance is to use Crawl Control in Bing Webmaster Tools instead; Google ignores it entirely — and Bing was managing ~6 requests/day against Googlebot's ~190 while recovering from months of empty-page crawls, so the cap was never binding but was one less ceiling), and `Host:` (Yandex dropped support in 2018 in favour of 301s + rel=canonical, both of which this site does, and Bing's tester reports it as an error).
 
-The file closes with the two top-level `Sitemap:` directives — `{BASE_URL}/sitemap-index.xml` and `{BASE_URL}/sitemap-news.xml`.
+The file closes with its top-level `Sitemap:` directives. `{BASE_URL}/sitemap-index.xml` and `{BASE_URL}/sitemap-news.xml` come first.
+
+**Since 10 Dec 2026** they are followed by every part of the index that lists something (`/sitemap-index-{list}.xml`, §23.5.4).
+
+- How many parts there are follows the lists' counts, so the file is built per request (`force-dynamic`; it was `force-static`).
+- The parts are read again every 10 minutes per process.
+- A request waits for them 1.5 s at most. After that it names the last list read, else each list's first part.
 
 ---
 
@@ -37171,7 +37259,7 @@ The sixteen sections:
 | For Employers                  | employer dashboard surfaces (badged `private`)                                                                                                                                                                                                                                                       |
 | Legal & Policies               | `/legal`, `/privacy`, `/terms`, `/cookie-policy`, `/refund-policy`, `/accessibility`, `/disclaimer`, `/security`                                                                                                                                                                                     |
 | Feeds & Subscriptions          | `/feed.xml` (RSS 2.0), `/feed.atom` (Atom 1.0), `/feed.json` (JSON Feed v1.1 — "machine-friendly for AI agents")                                                                                                                                                                                     |
-| Sitemaps & SEO                 | `/sitemap.xml`, `/sitemap-news.xml`, `/robots.txt`, `/opensearch.xml`                                                                                                                                                                                                                                |
+| Sitemaps & SEO                 | `/sitemap.xml`, `/sitemap-index-{list}.xml`, `/sitemap-news.xml`, `/robots.txt`, `/opensearch.xml`                                                                                                                                                                                                   |
 | AI & LLM Resources             | `/llms.txt`, `/llms-full.txt`, `/ai.txt`                                                                                                                                                                                                                                                             |
 | Well-Known Files               | `/.well-known/security.txt`, `change-password`, `mta-sts.txt`, `gpc.json`, `dnt-policy.txt`, `traffic-advice`, `apple-app-site-association`, `assetlinks.json`                                                                                                                                       |
 | Developer & Platform Resources | `/humans.txt`, `/ads.txt`, `/carbon.txt`, `/manifest.webmanifest`                                                                                                                                                                                                                                    |
@@ -37365,6 +37453,7 @@ The body also carries a skip link (`href="#main-content"`, `sr-only focus:not-sr
 | -------------------------- | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `/sitemap.xml`             | `/sitemap-index.xml` | `/sitemap.xml` is the path crawlers and Search Console submissions try first, but `generateSitemaps()` emits shards at `/sitemap/{id}.xml`. This serves the canonical `<sitemapindex>` there. An `app/sitemap.xml/route.ts` cannot be added — it collides with the metadata route Next 16.2.x owns. |
 | `/sitemap-:id([0-9]+).xml` | `/sitemap/:id.xml`   | Makes each shard addressable at the site root so it is in scope to list root URLs (§23.5.4). The `([0-9]+)` constraint keeps the rule off `/sitemap-index.xml` and `/sitemap-news.xml`.                                                                                                             |
+| `/sitemap-index-:part([a-z0-9-]+).xml` | `/sitemap-index/:part.xml` | Serves the sitemap index one list at a time (10 Dec 2026) at the site root, like the shards, from `app/sitemap-index/[part]/route.ts` (§23.5.4). The hyphen after `index` keeps it off `/sitemap-index.xml`.                                                                                        |
 
 **Redirects:**
 

@@ -10,6 +10,17 @@
 import { AI_TRAINING_ALLOWED, CONTENT_SIGNAL, CONTENT_USAGE } from '@/lib/agent/site';
 import { PRIVATE_DISALLOW_PATHS, PUBLIC_ALLOW_PATHS } from '@/lib/crawl-policy';
 
+// The file names the sitemap index's parts, read from the backend's counts
+// (10 Dec 2026; tested with the parts in lib/__tests__/sitemap-index-parts.test.ts).
+// Here a fixed list: these tests are about the rules, and read no backend.
+jest.mock('@/lib/sitemap-shards', () => ({
+  INDEX_PART_LISTS: ['core'],
+  indexPartPath: (list: string) => `/sitemap-index-${list}.xml`,
+  getIndexParts: async () => [
+    { list: 'core', part: 1, path: '/sitemap-index-core.xml', ids: [0], standalone: [] },
+  ],
+}));
+
 const env = process.env as Record<string, string | undefined>;
 const saved = { NODE_ENV: env.NODE_ENV, NEXT_PUBLIC_APP_URL: env.NEXT_PUBLIC_APP_URL };
 

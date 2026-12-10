@@ -836,6 +836,12 @@ function filesSection(input: SiteGuideInput, title: string): string[] {
       '/sitemap-index.xml',
       'every public page, for search engines; each sitemap file holds up to 10,000 addresses',
     ),
+    linkItem(
+      origin,
+      'Sitemap indexes by list',
+      '/sitemap-index-core.xml',
+      'the same sitemap files one list at a time, at `/sitemap-index-{list}.xml` (jobs, companies, combinations…); robots.txt names every one',
+    ),
     linkItem(origin, 'News sitemap', '/sitemap-news.xml', 'news articles, once we publish them'),
     linkItem(
       origin,

@@ -63,9 +63,11 @@ spec:
               value: 'hire-adda-frontend'
             - name: OTEL_EXPORTER_OTLP_ENDPOINT
               value: 'http://otel-collector.monitoring.svc.cluster.local:4318/v1/traces'
-            # The data cache the pods share (frontend/cache-handler.cjs): the
-            # backend's Redis, from the URL the backend uses. Optional: in the
-            # cloud-Redis profile the ConfigMap has none and each pod keeps its own.
+            # The data cache the pods share (frontend/cache-handler.cjs) and each
+            # sitemap file's dates (frontend/src/lib/sitemap-file-dates.ts, 10 Dec
+            # 2026): the backend's Redis, from the URL the backend uses. Optional:
+            # in the cloud-Redis profile the ConfigMap has none, each pod keeps its
+            # own cache and the sitemap index gives each file its list's date.
             - name: CACHE_REDIS_URL
               valueFrom:
                 configMapKeyRef:

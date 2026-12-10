@@ -35,8 +35,10 @@ const nextConfig: NextConfig = {
   // that file wasn't there ("ENOENT … open", jsdom style-rules.js) and pages
   // with rich text (guest support tickets, the job editors) failed on the
   // server (Sentry, 13 Nov 2026). Next.js keeps a top-level jsdom external by
-  // itself, but not this nested copy.
-  serverExternalPackages: ['prom-client', 'isomorphic-dompurify'],
+  // itself, but not this nested copy. ioredis keeps each sitemap file's dates
+  // (lib/sitemap-file-dates.ts, 10 Dec 2026): the copy cache-handler.cjs loads
+  // unbundled from the standalone image's node_modules, not a second bundled one.
+  serverExternalPackages: ['prom-client', 'isomorphic-dompurify', 'ioredis'],
   // And that stylesheet goes into the standalone image (Next.js's tracing
   // should find it; this makes sure). Both places npm may put jsdom.
   outputFileTracingIncludes: {
@@ -398,6 +400,17 @@ const nextConfig: NextConfig = {
          * @see https://www.sitemaps.org/protocol.html#location
          */
         { source: '/sitemap-:id([0-9]+).xml', destination: '/sitemap/:id.xml' },
+        /**
+         * The sitemap index one list at a time (10 Dec 2026): `/sitemap-index-jobs.xml`,
+         * `/sitemap-index-combinations-2.xml` … served by
+         * app/sitemap-index/[part]/route.ts, at the root like the files, for the
+         * same scope rule. The hyphen after `index` keeps this off
+         * `/sitemap-index.xml` itself; letters, digits and hyphens only.
+         */
+        {
+          source: '/sitemap-index-:part([a-z0-9-]+).xml',
+          destination: '/sitemap-index/:part.xml',
+        },
       ],
     };
   },

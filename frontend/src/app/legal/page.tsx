@@ -274,6 +274,12 @@ const FILES: { name: string; href: string; description: string }[] = [
     href: '/sitemap-index.xml',
     description: 'Every public page, for search engines',
   },
+  {
+    name: 'sitemap-index-core.xml',
+    href: '/sitemap-index-core.xml',
+    description:
+      'The same sitemaps one list at a time, as /sitemap-index-{list}.xml (jobs, companies…): robots.txt names each',
+  },
   { name: 'llms.txt', href: '/llms.txt', description: 'A guide to Hire Adda for AI assistants' },
   {
     name: 'llms-full.txt',
