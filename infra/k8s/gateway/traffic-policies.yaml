@@ -475,11 +475,14 @@ spec:
       kind: HTTPRoute
       name: edge-test
   # Gzip for answers the upstream sends uncompressed (10 Dec 2026), tried here
-  # before the website (its policy explains why): only when the client accepts
-  # gzip, never on an answer that's already encoded or says no-transform, only
-  # Envoy's text types (XML, JSON, plain text, HTML, CSS, JS, SVG).
+  # before the website's sitemaps: only when the client accepts gzip, never on
+  # an answer that's already encoded or says no-transform, only Envoy's text
+  # types. `gzip: {}` is required: Envoy Gateway 1.9 keeps a compressor only
+  # with its settings block, and drops a bare `type: Gzip` while still calling
+  # the policy Accepted (no filter reached Envoy without it).
   compressor:
     - type: Gzip
+      gzip: {}
   timeout:
     tcp:
       connectTimeout: 5s
