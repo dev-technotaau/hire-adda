@@ -23,6 +23,7 @@
  * a page the sitemap lists.
  */
 import { MCP_PATH, MCP_SERVER_CARD_PATH } from '@/lib/agent/mcp/protocol';
+import { LIMIT_MAX, QUESTIONS_PER_MINUTE } from '@/lib/agent/search/request';
 import {
   AGENT_DOCS_PATH,
   AGENT_SEARCH_PATH,
@@ -196,7 +197,7 @@ function agentSection(input: SiteGuideInput): string[] {
         `It searches ${listText(what)}. ` +
         'Also the HTTP QUERY method with the question as a text/plain body, or POST/QUERY with ' +
         '`{"q": "…"}` as JSON; `format=json` for JSON. End the question with "in <city>" to ' +
-        'search a place. Up to 20 results; 30 questions a minute from one address.',
+        `search a place. Up to ${LIMIT_MAX} results; ${QUESTIONS_PER_MINUTE} questions a minute from one address.`,
     ),
     linkItem(
       origin,

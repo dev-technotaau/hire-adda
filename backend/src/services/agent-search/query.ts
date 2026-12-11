@@ -15,7 +15,13 @@ import type { PlaceLevel } from '../places/model';
 
 export const AGENT_QUERY_MAX = 300;
 export const AGENT_LIMIT_DEFAULT = 10;
-export const AGENT_LIMIT_MAX = 20;
+/**
+ * The most results one answer may hold: the website's LIMIT_MAX (frontend
+ * lib/agent/search/request.ts, whose test reads this one), and the most jobs
+ * searchPublicJobs gives the agent search (MAX_AGENT_PAGE_SIZE). 20 until 11
+ * Dec 2026 (owner: "too low").
+ */
+export const AGENT_LIMIT_MAX = 50;
 
 /** What a question can search. All of them unless the agent names some. */
 export const AGENT_SOURCES = ['jobs', 'companies', 'community', 'landings'] as const;

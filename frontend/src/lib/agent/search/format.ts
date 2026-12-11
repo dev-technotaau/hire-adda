@@ -23,7 +23,14 @@
 import { API_CATALOG_PATH, SEARCH_OPENAPI_PATH } from '@/lib/api-catalog';
 import { escapeInline, markdownText } from '../markdown';
 import { AGENT_DOCS_PATH, AGENT_SEARCH_PATH } from '../site';
-import { LIMIT_DEFAULT, LIMIT_MAX, MAX_BODY, QUESTION_MAX, SEARCH_TYPES } from './request';
+import {
+  LIMIT_DEFAULT,
+  LIMIT_MAX,
+  MAX_BODY,
+  QUESTION_MAX,
+  QUESTIONS_PER_MINUTE,
+  SEARCH_TYPES,
+} from './request';
 import type { ResultKind, SearchResult } from './results';
 
 const KIND_NAMES: Record<ResultKind, string> = {
@@ -152,7 +159,7 @@ export function usageMarkdown(origin: string): string {
     '',
     '- 200 with the results (none is still 200).',
     `- 400 for a question that is too long or a body that can't be read, 413 for a body over ${MAX_BODY} bytes, 415 for a body that isn't text, JSON or a form.`,
-    '- 429 past 30 questions a minute from one address, with Retry-After.',
+    `- 429 past ${QUESTIONS_PER_MINUTE} questions a minute from one address, with Retry-After.`,
     '- 503 when search is down, with Retry-After.',
     '',
     `Every page on ${origin} is also available as Markdown: ask for it with Accept: text/markdown.`,

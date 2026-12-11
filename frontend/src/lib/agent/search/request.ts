@@ -12,8 +12,16 @@ export type SearchType = (typeof SEARCH_TYPES)[number];
 
 export const QUESTION_MAX = 300;
 export const LIMIT_DEFAULT = 10;
-export const LIMIT_MAX = 20;
+/** The most results an answer holds: 20 until 11 Dec 2026 (owner: "too low") */
+export const LIMIT_MAX = 50;
 export const MAX_BODY = 8 * 1024;
+/**
+ * Questions one address may ask a minute, by either door (/.well-known/search,
+ * the MCP server's search tool): the API counts them (backend
+ * middleware/rate-limit.ts agentSearchLimiter). 30 until 11 Dec 2026.
+ * __tests__/backend-limits.test.ts holds these numbers to the API's own.
+ */
+export const QUESTIONS_PER_MINUTE = 120;
 
 /** Every method the endpoint answers */
 export const SEARCH_METHODS = ['GET', 'HEAD', 'POST', 'QUERY', 'OPTIONS'] as const;

@@ -16,6 +16,8 @@
  * assert on the options the module hands them.
  */
 
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import type { Request } from 'express';
 
 interface LimiterOptions {
@@ -24,6 +26,7 @@ interface LimiterOptions {
   store?: { prefix?: string };
   keyGenerator?: (req: Request) => string;
   handler?: (req: Request, res: FakeResponse) => void;
+  message?: unknown;
 }
 
 /** Just enough of a response for the webhook limiter's handler to answer on. */
@@ -152,5 +155,29 @@ describe('the general limiters', () => {
     const auth = limiterOn('rl:auth:');
     expect(auth.windowMs).toBe(300_000);
     expect(auth.max).toBe(10);
+  });
+});
+
+describe('the agent search (11 Dec 2026: 120 a minute, 30 before)', () => {
+  it('lets one address ask AGENT_SEARCH_PER_MINUTE questions a minute, and says so past it', async () => {
+    const { AGENT_SEARCH_PER_MINUTE } = await import('../rate-limit');
+    expect(AGENT_SEARCH_PER_MINUTE).toBe(120);
+
+    const agent = limiterOn('rl:agent-search:');
+    expect(agent.windowMs).toBe(60_000);
+    expect(agent.max).toBe(AGENT_SEARCH_PER_MINUTE);
+    expect(agent.message).toEqual({
+      status: 'fail',
+      code: 'AGENT_SEARCH_RATE_LIMITED',
+      message: 'Too many searches from this address: at most 120 a minute.',
+    });
+  });
+
+  it('is counted by its own budget alone: the public one’s 60 would be the real limit', () => {
+    const routes = readFileSync(path.join(__dirname, '../../routes/public.routes.ts'), 'utf8');
+    const route = routes.split(/\r?\n/).filter((line) => line.includes("'/agent-search'"));
+    expect(route).toEqual([
+      "router.get('/agent-search', agentSearchLimiter, agentSearchCtrl.search);",
+    ]);
   });
 });

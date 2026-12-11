@@ -7,7 +7,7 @@
  *    None on a GET: the usage. A bad request: 400, 413 or 415.
  * 2. Ask the API (GET /public/agent-search, backend services/agent-search)
  *    as the agent: its address is passed on, the BFF's server mark never is,
- *    so the API's limits count the agent (30 a minute, then 429 here too).
+ *    so the API's limit counts the agent (QUESTIONS_PER_MINUTE, then 429 here too).
  *    Every question goes there, even one only for help answers, which the
  *    API doesn't search: it is sent as `sources=none`, counted and answered
  *    with nothing (8 Dec 2026: such questions were never counted).
@@ -38,7 +38,12 @@ import {
 } from './format';
 import { apiCatalogLink } from '@/lib/api-catalog';
 import { countSearchedPages } from './counts';
-import { readSearchRequest, SEARCH_METHODS, type SearchType } from './request';
+import {
+  QUESTIONS_PER_MINUTE,
+  readSearchRequest,
+  SEARCH_METHODS,
+  type SearchType,
+} from './request';
 import { rankResults, type ApiAnswer } from './results';
 
 /** How long the API may take */
@@ -250,14 +255,14 @@ export interface SearchAsk {
 
 export type SearchRun =
   | { kind: 'answer'; answer: SearchAnswer }
-  /** The API's limit for the agent's address (30 a minute) */
+  /** The API's limit for the agent's address (QUESTIONS_PER_MINUTE) */
   | { kind: 'limited'; retryAfter: string }
   /** The API couldn't read the question */
   | { kind: 'refused'; message: string }
   /** The API failed and nothing else answered */
   | { kind: 'unavailable' };
 
-export const RATE_LIMITED_TEXT = 'Too many questions from this address: at most 30 a minute.';
+export const RATE_LIMITED_TEXT = `Too many questions from this address: at most ${QUESTIONS_PER_MINUTE} a minute.`;
 export const UNAVAILABLE_TEXT = 'Search is unavailable just now. Try again in a minute.';
 
 /**

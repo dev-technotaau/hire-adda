@@ -221,7 +221,13 @@ describe('agentSearch', () => {
       serverRender: false,
       track: false,
       limit: 10,
+      agentSearch: true,
     });
+  });
+
+  it('asks for as many jobs as the agent wants, up to AGENT_LIMIT_MAX (11 Dec 2026)', async () => {
+    await agentSearch(question('python developer', { limit: '50' }));
+    expect(mockJobs.mock.calls[0][0]).toMatchObject({ limit: 50, agentSearch: true });
   });
 
   it('searches the words as typed when nothing is in the place', async () => {

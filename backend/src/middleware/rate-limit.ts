@@ -287,16 +287,26 @@ export const searchLimiter = rateLimit({
 });
 
 /**
+ * Questions one address may ask the agent search a minute. The website says
+ * the same number (frontend lib/agent/search/request.ts QUESTIONS_PER_MINUTE,
+ * whose test reads this one). 30 until 11 Dec 2026 (owner: "too low"): an AI
+ * service's users can share a few addresses. Two a second, still under the
+ * website's own 3 page renders a second per address (frontend request-guard.cjs).
+ */
+export const AGENT_SEARCH_PER_MINUTE = 120;
+
+/**
  * The agent search (GET /public/agent-search, 8 Dec 2026): what the website's
  * /.well-known/search answers from. Each question searches jobs, companies,
  * the community feed and the landing pages at once, so it has a budget of its
- * own beside the public one. The website passes on the agent's address and
- * never marks these as its own renders, so every agent counts for itself; and
- * a server render is not let off here either.
+ * own, and since 11 Dec 2026 that budget alone: counted by the public one too,
+ * its 60 a minute would be the real limit. The website passes on the agent's
+ * address and never marks these as its own renders, so every agent counts for
+ * itself; and a server render is not let off here either.
  */
 export const agentSearchLimiter = rateLimit({
   windowMs: 60 * 1000, // 1 minute
-  max: 30,
+  max: AGENT_SEARCH_PER_MINUTE,
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: accountOrIp,
@@ -304,7 +314,7 @@ export const agentSearchLimiter = rateLimit({
   message: {
     status: 'fail',
     code: 'AGENT_SEARCH_RATE_LIMITED',
-    message: 'Too many searches from this address: at most 30 a minute.',
+    message: `Too many searches from this address: at most ${AGENT_SEARCH_PER_MINUTE} a minute.`,
   },
 });
 

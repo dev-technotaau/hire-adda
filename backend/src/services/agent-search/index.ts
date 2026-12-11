@@ -276,6 +276,8 @@ async function searchJobs(
 ): Promise<{ jobs: AgentJob[]; corrected: string | null; placeSearched: boolean }> {
   const base: PublicJobSearchInput = {
     limit: query.limit,
+    // Up to AGENT_LIMIT_MAX jobs, past a guest's 30 (11 Dec 2026), still sanitised as a guest's
+    agentSearch: true,
     // External jobs only where their source allows syndication
     surface: 'rssFeeds',
     indexableOnly: true,

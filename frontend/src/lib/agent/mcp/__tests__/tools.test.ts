@@ -10,7 +10,7 @@ const mockRun = jest.fn();
 const mockPage = jest.fn();
 jest.mock('../../search/handler', () => ({
   runAgentSearch: (...args: unknown[]) => mockRun(...args),
-  RATE_LIMITED_TEXT: 'Too many questions from this address: at most 30 a minute.',
+  RATE_LIMITED_TEXT: 'Too many questions from this address: at most 120 a minute.',
   UNAVAILABLE_TEXT: 'Search is unavailable just now. Try again in a minute.',
 }));
 jest.mock('../../markdown-page', () => ({
@@ -89,7 +89,7 @@ describe('search', () => {
     );
     mockRun.mockResolvedValue({ kind: 'limited', retryAfter: '42' });
     expect((await callTool(ASKER, 'search', { q: 'a' }))?.text).toBe(
-      'Too many questions from this address: at most 30 a minute. Try again in 42 seconds.',
+      'Too many questions from this address: at most 120 a minute. Try again in 42 seconds.',
     );
     mockRun.mockResolvedValue({ kind: 'unavailable' });
     expect((await callTool(ASKER, 'search', { q: 'a' }))?.isError).toBe(true);

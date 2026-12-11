@@ -281,13 +281,20 @@ export function sanitiseCompanyForPublic(company: any): any {
  * (`query`) keeps the sign-in wall: those pages are never indexed, so what a
  * guest sees there needn't match what a crawler sees. The wall stopped every
  * guest list at 30 results before, which left page 3 on unreachable.
+ *
+ * The agent search's one page too (owner decision, 11 Dec 2026): an AI agent
+ * can't sign in, so the wall only cut its answers short, and every job it is
+ * given is one a signed-out visitor can open (public-jobs.service agentSearch).
  */
 export function guestCapExempt(input: {
   authenticated?: boolean;
   serverRender?: boolean;
+  agentSearch?: boolean;
   query?: string;
 }): boolean {
-  return Boolean(input.authenticated || input.serverRender || !input.query?.trim());
+  return Boolean(
+    input.authenticated || input.serverRender || input.agentSearch || !input.query?.trim()
+  );
 }
 
 /**

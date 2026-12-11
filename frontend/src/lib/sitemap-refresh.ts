@@ -42,6 +42,12 @@ const SETTLE_MAX_MS = 120_000;
 const ANSWER_TIMEOUT_MS = 60_000;
 /** A run older than this is taken for dead, whatever it was doing, and replaced. */
 const RUN_DEAD_MS = 3 * 60 * 60_000;
+/**
+ * How the refresh's requests name themselves. request-guard.cjs lets these
+ * through its per-address limit when they come straight from this pod (10 Dec
+ * 2026): it has the same words, and its test holds the two to each other.
+ */
+export const SITEMAP_REFRESH_USER_AGENT = 'hire-adda-sitemap-refresh';
 
 /** Asks this server for a file: its `x-nextjs-cache` state (MISS, STALE, HIT…). */
 export type AskServer = (url: string) => Promise<string | null>;
@@ -197,7 +203,7 @@ function askServer(url: string): Promise<string | null> {
   return new Promise((resolve, reject) => {
     const req = get(
       url,
-      { agent: false, headers: { 'user-agent': 'hire-adda-sitemap-refresh' } },
+      { agent: false, headers: { 'user-agent': SITEMAP_REFRESH_USER_AGENT } },
       (res) => {
         const status = res.statusCode ?? 0;
         const state = res.headers['x-nextjs-cache'];

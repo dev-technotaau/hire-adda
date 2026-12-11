@@ -229,9 +229,10 @@ router.get(
 router.post('/jobs/landing-counts', publicLimiter, publicCtrl.landingCounts);
 // Search for AI agents (8 Dec 2026): what the website's /.well-known/search
 // answers from. Jobs, companies, community posts and landing pages at once,
-// as a signed-out visitor sees them; its own budget first (every agent counts
-// for itself, server renders included), then the public one. Cached inside.
-router.get('/agent-search', agentSearchLimiter, publicLimiter, agentSearchCtrl.search);
+// as a signed-out visitor sees them; its own budget only (every agent counts
+// for itself, server renders included). Until 11 Dec 2026 the public one
+// counted it too, and its 60 a minute would now be the real limit. Cached inside.
+router.get('/agent-search', agentSearchLimiter, agentSearchCtrl.search);
 // An ended job's page: its title and city, so its 404 can show similar jobs.
 router.get(
   '/jobs/:slug/ended',

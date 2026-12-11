@@ -19,6 +19,14 @@
  *  - Never counted: build files (/_next/static/…) and public files.
  *  - Never turned away: the kubelet's probes (straight to the pod, not
  *    through the ingress).
+ *  - Never held to the per-address rate (10 Dec 2026): the pod's own hourly
+ *    sitemap refresh (src/lib/sitemap-refresh.ts), which asks this pod for
+ *    every sitemap file from 127.0.0.1. On a pod whose files weren't cached
+ *    yet those renders came faster than 3 a second, and 231 of 282 files got
+ *    429. Only that refresh: its user agent, on a loopback connection, with
+ *    neither X-Forwarded-For (the front door always adds it) nor X-Real-IP
+ *    (a render done for a visitor, like a page as Markdown, carries theirs and
+ *    is charged to them). It still counts against the pod's in-flight ceiling.
  *
  * Settings: REQUEST_GUARD=off turns it off; REQUEST_GUARD_PAGES, _API,
  * _IMAGES, _RATE and _BURST change the numbers.
@@ -54,6 +62,25 @@ function isProbe(req) {
   return (
     String(req.headers['user-agent'] || '').startsWith('kube-probe/') &&
     !req.headers['x-forwarded-for']
+  );
+}
+
+/** The sitemap refresh's user agent: SITEMAP_REFRESH_USER_AGENT in src/lib/sitemap-refresh.ts */
+const SITEMAP_REFRESH_USER_AGENT = 'hire-adda-sitemap-refresh';
+const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+
+/**
+ * The pod's own hourly sitemap refresh, straight to itself: its user agent, a
+ * loopback connection, and no forwarding headers. Anything that came through
+ * the front door has X-Forwarded-For and the front door's address; a render
+ * done on a visitor's behalf carries their X-Real-IP.
+ */
+function isOwnSitemapRefresh(req) {
+  return (
+    req.headers['user-agent'] === SITEMAP_REFRESH_USER_AGENT &&
+    !req.headers['x-forwarded-for'] &&
+    !req.headers['x-real-ip'] &&
+    LOOPBACK.has(req.socket?.remoteAddress || '')
   );
 }
 
@@ -146,8 +173,12 @@ function install() {
 
     const now = Date.now();
     report(now);
-    // One address's page renders, link prefetches aside
-    if (kind === 'page' && req.headers['next-router-prefetch'] !== '1') {
+    // One address's page renders, link prefetches and the pod's own sitemap refresh aside
+    if (
+      kind === 'page' &&
+      req.headers['next-router-prefetch'] !== '1' &&
+      !isOwnSitemapRefresh(req)
+    ) {
       const wait = takeToken(addressOf(req), now);
       if (wait > 0) {
         turned.rate += 1;
@@ -174,4 +205,4 @@ function install() {
 
 if (process.env.REQUEST_GUARD !== 'off') install();
 
-module.exports = { kindOf, isProbe };
+module.exports = { kindOf, isProbe, isOwnSitemapRefresh, SITEMAP_REFRESH_USER_AGENT };

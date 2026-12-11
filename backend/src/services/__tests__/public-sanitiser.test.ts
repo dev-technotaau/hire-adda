@@ -113,4 +113,9 @@ describe('guestCapExempt (5 Dec 2026)', () => {
     expect(guestCapExempt({ query: 'sales', authenticated: true })).toBe(true);
     expect(guestCapExempt({ query: 'sales', serverRender: true })).toBe(true);
   });
+
+  it('lets the agent search past it (11 Dec 2026): an agent can’t sign in', () => {
+    expect(guestCapExempt({ query: 'sales', agentSearch: true })).toBe(true);
+    expect(guestCapExempt({ query: 'sales', agentSearch: false })).toBe(false);
+  });
 });

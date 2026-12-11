@@ -29,6 +29,7 @@ import {
   LIMIT_MAX,
   MAX_BODY,
   QUESTION_MAX,
+  QUESTIONS_PER_MINUTE,
   SEARCH_TYPES,
 } from '@/lib/agent/search/request';
 
@@ -146,7 +147,10 @@ const ERRORS: Array<[string, string]> = [
   ['405', 'A method other than GET, HEAD, POST, QUERY or OPTIONS. Allow lists them.'],
   ['413', `A body larger than ${MAX_BODY} bytes.`],
   ['415', 'A body that is not text/plain, application/json or a form.'],
-  ['429', 'More than 30 questions a minute from one address. Wait for Retry-After.'],
+  [
+    '429',
+    `More than ${QUESTIONS_PER_MINUTE} questions a minute from one address. Wait for Retry-After.`,
+  ],
   [
     '503',
     'Search is down. Wait for Retry-After. If only part of it is down, you get 200 with what could be searched, and the answer says what couldn’t.',
@@ -434,7 +438,7 @@ export default function AgentsDocsPage() {
               rows={[
                 [
                   'Questions',
-                  '30 a minute from one address, whatever they search; past that, 429 with Retry-After.',
+                  `${QUESTIONS_PER_MINUTE} a minute from one address, whatever they search; past that, 429 with Retry-After. Asked with GET, a question also counts against the site’s usual limits for pages.`,
                 ],
                 ['Question', `${QUESTION_MAX} characters.`],
                 ['Body', `${MAX_BODY} bytes.`],
@@ -445,7 +449,7 @@ export default function AgentsDocsPage() {
                 ],
                 [
                   'MCP server',
-                  'The same limits: its search counts against the 30 questions a minute, its pages against the site’s limits for pages.',
+                  `The same limits: its search counts against the ${QUESTIONS_PER_MINUTE} questions a minute, its pages against the site’s limits for pages.`,
                 ],
               ]}
             />

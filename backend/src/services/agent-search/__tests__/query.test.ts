@@ -55,7 +55,10 @@ describe('readLimit and readSources', () => {
   it('takes 1 to the most, the default for anything else', () => {
     expect(readLimit(undefined)).toBe(AGENT_LIMIT_DEFAULT);
     expect(readLimit('5')).toBe(5);
-    expect(readLimit('50')).toBe(AGENT_LIMIT_MAX);
+    // 50 since 11 Dec 2026 (20 before)
+    expect(AGENT_LIMIT_MAX).toBe(50);
+    expect(readLimit('50')).toBe(50);
+    expect(readLimit('500')).toBe(AGENT_LIMIT_MAX);
     for (const bad of ['0', '-1', 'abc', '1e3', '2.5', '', ' ']) {
       expect(readLimit(bad)).toBe(AGENT_LIMIT_DEFAULT);
     }

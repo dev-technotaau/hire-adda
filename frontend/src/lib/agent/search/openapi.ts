@@ -7,7 +7,14 @@
  * operation says QUERY takes the same body.
  */
 import { AGENT_DOCS_PATH, AGENT_SEARCH_PATH } from '../site';
-import { LIMIT_DEFAULT, LIMIT_MAX, MAX_BODY, QUESTION_MAX, SEARCH_TYPES } from './request';
+import {
+  LIMIT_DEFAULT,
+  LIMIT_MAX,
+  MAX_BODY,
+  QUESTION_MAX,
+  QUESTIONS_PER_MINUTE,
+  SEARCH_TYPES,
+} from './request';
 import type { ResultKind } from './results';
 
 /** Every kind of result: a Record, so a kind added to ResultKind can't be left out here */
@@ -63,7 +70,7 @@ export function searchOpenApi(origin: string): Record<string, unknown> {
     '400': error(`A question longer than ${QUESTION_MAX} characters, or none in a POST or QUERY`),
     '413': error(`A body larger than ${MAX_BODY} bytes`),
     '415': error('A body that is not text/plain, application/json or a form'),
-    '429': limited('More than 30 questions a minute from one address'),
+    '429': limited(`More than ${QUESTIONS_PER_MINUTE} questions a minute from one address`),
     '503': limited('Search is down'),
   };
   const parameters = [

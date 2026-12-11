@@ -203,6 +203,14 @@ export interface PublicJobSearchInput {
    * kept out of search engines. Never read from a request.
    */
   indexableOnly?: boolean;
+  /**
+   * The agent search's question (services/agent-search, 11 Dec 2026): one
+   * page of up to MAX_AGENT_PAGE_SIZE jobs, past the 30 a guest's search by
+   * words stops at (owner decision: an agent can't sign in, and each job it
+   * gets is one a signed-out visitor can open). Sanitised like a guest's all
+   * the same. Never read from a request.
+   */
+  agentSearch?: boolean;
 }
 
 /**
@@ -241,6 +249,8 @@ const GUEST_RESULT_CAP = 30;
 const MAX_PAGE_SIZE = 30;
 /** Feeds and sitemaps fetch up to this many per call. */
 const MAX_SERVER_PAGE_SIZE = 100;
+/** The agent search's one page: its AGENT_LIMIT_MAX (services/agent-search/query.ts, a test holds them) */
+export const MAX_AGENT_PAGE_SIZE = 50;
 /** OpenSearch's `max_result_window`: `from + size` beyond it needs a cursor. */
 const RESULT_WINDOW = 10_000;
 
@@ -253,7 +263,14 @@ export async function searchPublicJobs(input: PublicJobSearchInput) {
   const capExempt = guestCapExempt(input);
   const limit = Math.max(
     1,
-    Math.min(input.limit ?? 20, input.serverRender ? MAX_SERVER_PAGE_SIZE : MAX_PAGE_SIZE)
+    Math.min(
+      input.limit ?? 20,
+      input.serverRender
+        ? MAX_SERVER_PAGE_SIZE
+        : input.agentSearch
+          ? MAX_AGENT_PAGE_SIZE
+          : MAX_PAGE_SIZE
+    )
   );
   const page = Math.max(input.page ?? 1, 1);
   // Guests can't page past the cap, so a cursor would only help them around it.

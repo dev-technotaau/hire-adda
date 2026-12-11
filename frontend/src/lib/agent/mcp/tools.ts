@@ -5,7 +5,7 @@
  *
  * - search: /.well-known/search's search (lib/agent/search, runAgentSearch),
  *   answered in its Markdown. The API's limit counts the agent's address:
- *   30 questions a minute.
+ *   QUESTIONS_PER_MINUTE questions a minute, shared with /.well-known/search.
  * - read_page: any public page as Markdown (lib/agent/markdown-page.ts), as
  *   at its .md address. The page is rendered as a signed-out visitor sees
  *   it, charged to the agent's address (request-guard.cjs), and redirects
@@ -26,6 +26,7 @@ import {
   LIMIT_DEFAULT,
   LIMIT_MAX,
   QUESTION_MAX,
+  QUESTIONS_PER_MINUTE,
   readLimit,
   readTypes,
   SEARCH_TYPES,
@@ -64,7 +65,7 @@ export const TOOLS: ToolDefinition[] = [
       'Search Hire Adda (hireadda.in), an Indian job site: jobs and walk-in interviews, companies ' +
       'and recruitment agencies, community posts, help answers and pages. End the question with ' +
       '"in <city>" to search jobs in a place. Answers in Markdown, best first, each result with ' +
-      'its link and a relevance score from 0 to 1. At most 30 questions a minute.',
+      `its link and a relevance score from 0 to 1. At most ${QUESTIONS_PER_MINUTE} questions a minute.`,
     inputSchema: {
       type: 'object',
       properties: {
