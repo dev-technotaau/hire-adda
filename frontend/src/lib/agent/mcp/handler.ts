@@ -26,7 +26,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { prefersHtml } from '../accept';
 import { readBody } from '../search/request';
-import { AGENT_DOCS_PATH, siteOrigin } from '../site';
+import { AGENT_ANSWER_CSP, AGENT_DOCS_PATH, siteOrigin } from '../site';
 import {
   MCP_INSTRUCTIONS,
   MCP_LEGACY_VERSIONS,
@@ -43,6 +43,7 @@ import {
   RPC_ERROR,
 } from './protocol';
 import { callTool, TOOLS } from './tools';
+import { recordAgentEvent, since } from '../traffic';
 
 /** The biggest message taken: a tool call is a few hundred bytes */
 const MAX_BODY = 64 * 1024;
@@ -71,6 +72,7 @@ function reply(
     'Cache-Control': 'no-store',
     'X-Robots-Tag': 'noindex, nofollow',
     'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': AGENT_ANSWER_CSP,
     Link: `<${siteOrigin()}${AGENT_DOCS_PATH}#mcp>; rel="service-doc"`,
     ...extra,
   });
@@ -291,7 +293,96 @@ function isModern(request: NextRequest, method: string, params: Json): boolean {
   return header !== null && !(MCP_LEGACY_VERSIONS as readonly string[]).includes(header);
 }
 
+/** What the AI agents dashboard learns of an MCP request as it is read */
+interface McpSeen {
+  /** The JSON-RPC method, once the message is read */
+  method?: string;
+  params?: Json;
+}
+
+/** The client's name and version as the 2026-07-28 revision may carry them (beside its server info) */
+const META_CLIENT_INFO = 'io.modelcontextprotocol/clientInfo';
+
+const short = (value: unknown, max: number): string | null =>
+  typeof value === 'string' && value.trim() !== '' ? value.trim().slice(0, max) : null;
+
+/** How an MCP request went, as the AI agents dashboard counts it */
+function mcpOutcome(
+  status: number,
+  seen: McpSeen,
+  rpcCode: number | null,
+  toolError: boolean,
+): string {
+  if (status === 307) return 'docs';
+  if (status === 403) return 'refused';
+  if (status === 202) return 'notification';
+  if (status >= 500) return 'internal_error';
+  // An error before the message was read is a bad request; after, the call's own
+  if (rpcCode !== null) return seen.method ? 'rpc_error' : 'bad_request';
+  if (toolError) return 'tool_error';
+  if (status >= 400) return 'bad_request';
+  return 'ok';
+}
+
+/** The request's event for the AI agents dashboard (lib/agent/traffic.ts); never throws */
+async function recordMcp(
+  request: NextRequest,
+  res: NextResponse,
+  seen: McpSeen,
+  started: number,
+): Promise<void> {
+  try {
+    let rpcCode: number | null = null;
+    let toolError = false;
+    if ((res.headers.get('content-type') ?? '').startsWith('application/json')) {
+      const body = (await res
+        .clone()
+        .json()
+        .catch(() => null)) as Json | null;
+      const failure = body && isObject(body.error) ? body.error : null;
+      if (failure && typeof failure.code === 'number') rpcCode = failure.code;
+      const answer = body && isObject(body.result) ? body.result : null;
+      toolError = answer?.isError === true;
+    }
+    const params = seen.params ?? {};
+    const meta = isObject(params._meta) ? params._meta : {};
+    const client = isObject(params.clientInfo)
+      ? params.clientInfo
+      : isObject(meta[META_CLIENT_INFO])
+        ? meta[META_CLIENT_INFO]
+        : null;
+    recordAgentEvent(request.headers, {
+      channel: 'mcp',
+      method: seen.method ?? request.method.toUpperCase(),
+      outcome: mcpOutcome(res.status, seen, rpcCode, toolError),
+      status: res.status,
+      rpcCode,
+      tool: seen.method === 'tools/call' ? short(params.name, 64) : null,
+      client: client ? short(client.name, 80) : null,
+      clientVersion: client ? short(client.version, 40) : null,
+      protocol:
+        short(meta[META_PROTOCOL_VERSION], 24) ??
+        short(params.protocolVersion, 24) ??
+        short(request.headers.get('mcp-protocol-version'), 24),
+      durationMs: since(started),
+    });
+  } catch {
+    // Never into a request
+  }
+}
+
 export async function mcpResponse(request: NextRequest): Promise<NextResponse> {
+  const started = Date.now();
+  const seen: McpSeen = {};
+  const res = await answerMcp(request, seen);
+  // A browser's preflight asks nothing: not counted
+  if (request.method.toUpperCase() !== 'OPTIONS') {
+    recordMcp(request, res, seen, started).catch(() => undefined);
+  }
+  return res;
+}
+
+async function answerMcp(request: NextRequest, seen: McpSeen): Promise<NextResponse> {
   const method = request.method.toUpperCase();
   if (method === 'OPTIONS') return reply(204, null, { Allow: ALLOW });
   if (method !== 'POST') {
@@ -360,10 +451,12 @@ export async function mcpResponse(request: NextRequest): Promise<NextResponse> {
     // A response, or no method at all: a client sends us neither
     return error(400, id, RPC_ERROR.INVALID_REQUEST, 'Only requests and notifications are taken.');
   }
+  seen.method = message.method.slice(0, 48);
   const params = message.params === undefined ? {} : message.params;
   if (!isObject(params)) {
     return error(400, id, RPC_ERROR.INVALID_PARAMS, 'params must be an object.');
   }
+  seen.params = params;
   try {
     return isModern(request, message.method, params)
       ? await modern(request, message, id, params)

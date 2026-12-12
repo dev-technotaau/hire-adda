@@ -21,6 +21,8 @@ export interface StoredMarkdown {
   noindex?: boolean;
   /** The canonical address the page names, for the Link header */
   canonical?: string | null;
+  /** The page's HTML, in bytes: the AI agents dashboard's token savings (lib/agent/traffic.ts) */
+  htmlBytes?: number;
 }
 
 export type AgentMarkdownEvent =

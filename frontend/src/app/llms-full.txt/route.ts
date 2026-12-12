@@ -1,7 +1,14 @@
+import { recordDiscovery } from '@/lib/agent/traffic';
 import { llmsResponse } from '@/lib/llms/serve';
 
 /** /llms-full.txt: the full guide to Hire Adda for AI assistants (lib/llms) */
-export const GET = () => llmsResponse('llms-full.txt');
+export async function GET(request?: Request) {
+  const started = Date.now();
+  const res = await llmsResponse('llms-full.txt');
+  // Counted for the AI agents dashboard (lib/agent/traffic.ts, 11 Dec 2026)
+  recordDiscovery(request?.headers ?? new Headers(), 'llms-full.txt', 'GET', res.status, started);
+  return res;
+}
 
 // Made per request from the live plans, counts and community switch, each cached on its own
 // (lib/llms/serve.ts): a build has no API to read them from

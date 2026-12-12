@@ -37508,7 +37508,7 @@ Our own version of Cloudflare's "Search for Agents" and "Markdown for Agents", a
 **2. Every page as Markdown.** A `GET`/`HEAD` for a page whose `Accept` names `text/markdown` itself (a wildcard never does) and weighs it at least as high as HTML (`lib/agent/accept.ts`) is answered by `answerAsMarkdown` (`lib/agent/markdown-page.ts`) before any sign-in redirect:
 
 - The page is rendered by the process for no one in particular — an HTTP request to `127.0.0.1:$PORT` with no cookies, `Accept: text/html` (so it can't loop) and the agent's address as `X-Real-IP`, so `request-guard.cjs` charges the agent, not the 127.0.0.1 budget the page cache's fills share. It carries `x-agent-markdown-render` (a digest of `BFF_SECRET`), which the request metrics count as `route_class="markdown_render"`.
-- The HTML is read by our own small parser (`lib/agent/html/parse.ts`: implied end tags, raw text, entities, React's streamed Suspense content moved where `$RC`/`$RR`/`$RS` would put it) and written as Markdown (`html/to-markdown.ts`): YAML front matter (`title`, `description`, `image`, `url`, `language`, and the `agent:` block), the page's `<main>` without navigation, buttons, forms, controls' labels, hidden parts or anything marked `data-agent-skip` (the job and company filter sidebars), then the body's JSON-LD in one fenced block. An FAQ's question button (`aria-expanded` + `aria-controls`) is kept as a bold line; chips laid side by side read "a · b · c".
+- The HTML is read by our own small parser (`lib/agent/html/parse.ts`: implied end tags, raw text, entities, React's streamed Suspense content moved where `$RC`/`$RR`/`$RS` would put it) and written as Markdown (`html/to-markdown.ts`): YAML front matter (`title`, `description`, `image`, `url`, `language`, and the `agent:` block), the page's `<main>` without navigation, buttons, forms, controls' labels, hidden parts or anything marked `data-agent-skip` (the job and company filter sidebars), then the body's JSON-LD in one fenced block. The home page's copy also has the head's JSON-LD first: the site's Organization, WebSite and WebApplication (`headJsonLd`, 11 Dec 2026). Cloudflare keeps them on every page; here they would nearly double each copy (about 1,260 tokens), so only the home page has them, where an agent looks for who runs the site. Every Markdown answer and note, search answer, MCP reply, the MCP server card and the `/.well-known` files made by code carry `AGENT_ANSWER_CSP` (`lib/agent/site.ts`: `default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; sandbox`, 11 Dec 2026). They load nothing, so nothing is allowed. Cloudflare keeps the page's own CSP; the HTML pages keep theirs, with a nonce. An FAQ's question button (`aria-expanded` + `aria-controls`) is kept as a bold line; chips laid side by side read "a · b · c".
 - Answers carry `Content-Type: text/markdown; charset=utf-8`, `Vary: Accept`, a weak `ETag` (`If-None-Match` answers 304), `x-markdown-tokens` and `Content-Signal`, and are `private, no-cache`.
 - **The page's own indexing rules** (`lib/agent/robots.ts`, 8 Dec 2026). Its robots meta tags (`robots`, `googlebot`, `bingbot`, found anywhere in the page) and the `X-Robots-Tag` values its response had are merged as search engines read them: the most restrictive wins, and one crawler's rule counts for every crawler. They go out as `X-Robots-Tag`, which Next writes after `next.config.ts`'s site-wide `index, follow`, so it wins. A page kept out of search engines also gets `Content-Signal: ai-train=no, search=no, ai-input=no` and a `robots:` line in its front matter. `Link: <canonical>; rel="canonical"` names the page's canonical address. Kept copies and 304s carry the same. Before this fix, the Markdown copy of a noindex page (a job whose source doesn't allow indexing, a thin landing page, a sign-in page) went out with only the site-wide `index, follow`. Our own notes (a redirect, a busy pod) say `noindex`. Copies are kept in memory (Buffers) for the page cache's time for the page's group, else 120 s, 32 MB in all, 2 MB a page; never a free-text search's page or one that set a cookie. A redirect stays a redirect, an error page keeps its status, the guard's 429/503 pass on. At most 4 renders at once per pod; past that, or on a timeout, a page over 6 MiB or anything that isn't HTML, the HTML page goes out instead.
 - Every page response says `Vary: Accept` now (`varyAccept` in `proxy.ts`; Next appends its own values after it).
@@ -37564,6 +37564,35 @@ Our own version of Cloudflare's "Search for Agents" and "Markdown for Agents", a
 - **`/carbon.txt`** (`app/carbon.txt/route.ts`, `lib/sustainability.ts`): the carbon.txt format, syntax 0.6 (TOML). It discloses the new `/sustainability` page and lists the upstream providers (Hostinger, Cloudflare, Cloudinary, Google Cloud). The same facts render the page, which says plainly what hasn't been measured.
 - **`/ads.txt`**: the IAB 1.1 placeholder record for a site with no ad sellers, with `OWNERDOMAIN` and `contact`.
 - **`/.well-known/dnt-policy.txt`**: corrected and in our own words, not the EFF's text. Access logs keep the full IP for 7 days, not a /24. The cookies set under DNT are named. Sentry's error reports and sampled replays run whatever DNT says.
+
+**6. The AI agents dashboard (11 Dec 2026; `/super-admin/ai-agents`, permission `analytics.agents`).** It shows what AI agents ask of the four features, each request with how it went. It covers the period chosen, against the period before.
+- **Recording** (`lib/agent/traffic.ts`):
+  - Each feature notes its own events: the search endpoint (`agentSearchResponse`) and the MCP search tool, `recordSearch` with door `well_known` or `mcp`; `answerAsMarkdown` and `answerMarkdownAddress`, door `accept`, `md_address` or `mcp`; `mcpResponse`, one event a request, read from the message and a copy of the reply; and the discovery files, `recordDiscovery` from `proxy.ts` (catalogs, `tdmrep.json`, MCP server card) and the `llms.txt`, `llms-full.txt` and OpenAPI routes.
+  - `ai.txt` (static) and `robots.txt` aren't counted. Browser preflights aren't either.
+  - An event names the agent from its user agent (`lib/agent/agents.ts`: every crawler robots.txt names is known by name, and a test holds the two together) and keeps the user agent. It never keeps an address or a cookie.
+  - A Markdown event keeps the page's HTML and Markdown bytes (the dashboard's token savings, Cloudflare's estimate of four bytes a token) and why a page fell back to HTML: `busy`, `too_large`, `timeout`, `not_html`, `no_location` or `render_failed`.
+- **Sending:**
+  - A request only adds to a queue on `globalThis`, at most 5,000.
+  - `instrumentation.ts` starts the one timer (`startAgentTraffic`, production only, `AGENT_TRAFFIC=off` stops it). Every 10 s it sends 100 events at a time to `POST /api/v1/internal/agent-events`, as the website's own server (BFF secret and `x-bff-caller: server`).
+  - A batch the API couldn't take is tried again; one it refused is dropped. `frontend_agent_traffic_events{state}` counts recorded, sent, dropped, failed and queued.
+- **Storing** (backend `src/agent-traffic`):
+  - `routes/agent-events.routes.ts` takes the batches only from inside the cluster (`clusterOnly`, its own 256 KB parser in `app.ts`, before the CSRF check) and only from the website's server (`isServerRender`). Anyone else finds no route.
+  - `ingest.ts` checks each event against `catalog.ts`, and one that doesn't fit is left out alone. It hides contact details in questions (`maskText`), drops a page's query and replaces a far-off time with the time it arrived.
+  - Rows go to `AgentEvent` (migration `20261211120000_agent_events`, indexes on `at`, `channel, at` and `agent, at`). `agent-events-prune` (03:40 nightly, `jobs/agent-traffic.queue.ts`) removes events older than 90 days, 10,000 at a time. That's one more scheduler job.
+- **Reports** (`report.ts`, `/api/v1/super-admin/ai-agents/{overview,search,markdown,mcp,discovery,agents,live,events,events/export}`):
+  - Read-only SQL. Hours and days are India's; a period up to two days goes by the hour.
+  - Reports are cached a minute; the live view and the events aren't.
+  - The events list and its JSON export (at most 10,000 rows, made into CSV in the page) are audited reads (`audit/reads.ts`, `pathOnly`): a question can name someone.
+- **The page** (`app/super-admin/ai-agents/page.tsx`, `components/super-admin/ai-agents/*`, the visitor analytics' validated chart kit; the four features' colours were checked with the dataviz validator):
+  - **Overview:** requests by feature, agents, token savings, our failures, rate limits, kinds of agent, the busiest agents, how each feature went and how long answers take.
+  - **Search:** outcomes over time; how questions came; methods and formats; limits asked against results given; kinds searched and kinds answered; the questions asked; the questions that found nothing (what the site may be missing); the API's cache; times; agents.
+  - **Pages as Markdown:** HTML against Markdown tokens; outcomes; doors; why pages fell back; the pages read, with tokens saved; the pages that fell back; copy sizes; statuses; times.
+  - **MCP server:** methods over time; methods and tools with errors and times; clients and versions; protocol versions; JSON-RPC errors by code.
+  - **Discovery files:** fetches by file, and which agent read what.
+  - **Agents:** kinds; day against hour; the busiest agents' own lines; every agent with its user agents.
+  - **Live:** the last hour minute by minute, refreshed every 15 s.
+  - **Events:** every field, paged and sorted on the server, filtered, opened in full, exported.
+  - The period, an agent and a kind of agent filter every tab; choosing an agent anywhere filters to it.
 
 **Settings:** `AGENT_SEARCH=off` and `AGENT_MARKDOWN=off` switch the parts off; `AGENT_MARKDOWN_TTL_SECONDS` (120), `AGENT_MARKDOWN_CACHE_MB` (32), `AGENT_MARKDOWN_CONCURRENCY` (4) and `AGENT_MARKDOWN_TIMEOUT_MS` (15000) tune the Markdown pages. **Metrics** on `/api/metrics`: `frontend_agent_markdown_events{event}`, `frontend_agent_markdown_bytes` and `frontend_agent_search_events{event}`.
 
@@ -56274,15 +56303,21 @@ A single `run` block that branches on `github.event_name`. For `workflow_dispatc
 
 #### 33.5.4 Steps 2–3 — SSH setup
 
-`shimataro/ssh-key-action@v2` installs `secrets.K8S_SSH_KEY` as `~/.ssh/id_ed25519` with `known_hosts: unnecessary` and `if_key_exists: replace`. Then a retry loop adds the host key:
+`shimataro/ssh-key-action@v2` installs `secrets.K8S_SSH_KEY` as `~/.ssh/id_ed25519` with `known_hosts: unnecessary` and `if_key_exists: replace`. Then `Add K8s node to known hosts` adds the node's ed25519 host key (three tries, 10 s apart; a warning and no failure if none comes, since every SSH step runs with `StrictHostKeyChecking=no`). It then makes every later `ssh` and `rsync` in the job share one connection:
 
 ```bash
-for i in 1 2 3; do
-  ssh-keyscan -T 10 -H ${{ secrets.K8S_HOST }} >> ~/.ssh/known_hosts 2>/dev/null && break
-  echo "ssh-keyscan attempt $i failed, retrying in 5s..."
-  sleep 5
-done
+keys=$(ssh-keyscan -T 15 -t ed25519 -H "$K8S_HOST" 2>/dev/null || true)   # K8S_HOST from secrets, via env
+# kept only when it holds an ssh-ed25519 line; ssh-keyscan's "# host:22 SSH-2.0-…" banner line is dropped
+cat >> ~/.ssh/config << 'SSH_CONFIG'
+Host *
+  ControlMaster auto
+  ControlPath ~/.ssh/cm-%C
+  ControlPersist 20m
+  ServerAliveInterval 30
+SSH_CONFIG
 ```
+
+Why (11 Dec 2026): the node's UFW lets one address open 6 SSH connections in 30 s (`22/tcp LIMIT`, Ansible `group_vars/all.yml`). The old `ssh-keyscan -T 10 -H` with no `-t` opened one connection per key type, 5 in all (two sk- types the node doesn't have). rsync's connection right after was the 6th, and was refused (`UFW LIMIT BLOCK` in the node's kernel log). It took three tries to deploy 6c62a5bc, and the same step failed once on 2 Dec. A job now opens 2 connections, the scan and the shared one, whatever its steps do.
 
 #### 33.5.5 Step 4 — `Sync infra configs to K8s node`
 

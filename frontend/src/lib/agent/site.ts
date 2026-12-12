@@ -64,6 +64,18 @@ export const CONTENT_USAGE = `train-ai=${AI_TRAINING_ALLOWED ? 'y' : 'n'}, ai-us
 /** Content-Usage for a page that keeps search engines out (as CONTENT_SIGNAL_NOINDEX) */
 export const CONTENT_USAGE_NOINDEX = 'train-ai=n, ai-use=n, search=n';
 
+/**
+ * The Content-Security-Policy of every answer for agents that isn't an HTML
+ * page (11 Dec 2026): pages as Markdown and our notes at .md addresses,
+ * search answers, MCP replies, the MCP server card and the /.well-known files
+ * made by code (mcp/server-card.ts publicDocResponse). Markdown, plain text
+ * and JSON load nothing, so nothing is allowed; a browser that shows one runs
+ * it sandboxed, and nothing may frame it. The HTML pages keep their own,
+ * with a nonce (proxy.ts). Cloudflare's conversion keeps the page's.
+ */
+export const AGENT_ANSWER_CSP =
+  "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; sandbox";
+
 /** This site's origin without a trailing slash, e.g. https://hireadda.in */
 export function siteOrigin(): string {
   const raw = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';

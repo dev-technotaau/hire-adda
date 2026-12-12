@@ -113,6 +113,9 @@ const PERSONAL: Array<[RegExp, string, ReadRule?]> = [
   [/^\/reports\/[^/]+\/(?:download|rows)/, 'Report'],
   // The quick exports of users and jobs
   [/^\/reports\/(?:users|jobs)\/export/, 'Report'],
+  // What AI agents asked, one event at a time, and its export (11 Dec 2026): a
+  // question can name someone, so the URL is kept without what was searched for
+  [/^\/super-admin\/ai-agents\/events(?:\/|$)/, 'AgentEvent', { pathOnly: true }],
 ];
 
 /** Within those, the pages that show no one's data. */

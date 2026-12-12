@@ -21,7 +21,14 @@ import { NextRequest } from 'next/server';
 import { markdownAliasTarget, hasMarkdownCopy } from '../markdown-alias';
 import { answerAsMarkdown } from '../markdown-page';
 import { answerMarkdown } from '../search/format';
-import { RATE_LIMITED_TEXT, runAgentSearch, UNAVAILABLE_TEXT } from '../search/handler';
+import {
+  RATE_LIMITED_TEXT,
+  recordSearch,
+  runAgentSearch,
+  type SearchRun,
+  UNAVAILABLE_TEXT,
+} from '../search/handler';
+import type { AgentEventInput } from '../traffic';
 import {
   LIMIT_DEFAULT,
   LIMIT_MAX,
@@ -123,25 +130,43 @@ const fail = (text: string): ToolAnswer => ({ text, isError: true });
 
 /** search: the question searched as /.well-known/search searches it */
 async function search(asker: Headers, args: Record<string, unknown>): Promise<ToolAnswer> {
-  if (!agentSearchOn()) return fail('Search for agents is switched off just now.');
+  const started = Date.now();
+  // The question's event for the AI agents dashboard, as it came through MCP
+  const note = (outcome: string, extra: Partial<AgentEventInput> = {}, run?: SearchRun) =>
+    recordSearch(asker, 'mcp', started, { method: 'tools/call', outcome, ...extra }, run);
+  if (!agentSearchOn()) {
+    note('off');
+    return fail('Search for agents is switched off just now.');
+  }
   const q = tidyQuestion(args.q);
-  if (!q) return fail('Give a question as q, e.g. "python developer in pune".');
+  if (!q) {
+    note('bad_request', { reason: 'QUERY_MISSING' });
+    return fail('Give a question as q, e.g. "python developer in pune".');
+  }
   if (q.length > QUESTION_MAX) {
+    note('bad_request', { reason: 'QUERY_TOO_LONG' });
     return fail(`The question is longer than ${QUESTION_MAX} characters.`);
   }
-  const run = await runAgentSearch(asker, {
-    q,
-    limit: readLimit(args.limit),
-    types: readTypes(args.types),
-  });
+  const asked = { q, limit: readLimit(args.limit), types: readTypes(args.types) };
+  const run = await runAgentSearch(asker, asked);
+  const event = {
+    question: q,
+    limit: asked.limit,
+    types: asked.types,
+    format: 'markdown' as const,
+  };
   switch (run.kind) {
     case 'answer':
+      note(run.outcome, event, run);
       return { text: answerMarkdown(run.answer), isError: false };
     case 'limited':
+      note('rate_limited', event);
       return fail(`${RATE_LIMITED_TEXT} Try again in ${run.retryAfter} seconds.`);
     case 'refused':
+      note('bad_request', { ...event, reason: 'BAD_QUESTION' });
       return fail(run.message);
     default:
+      note('unavailable', event);
       return fail(UNAVAILABLE_TEXT);
   }
 }
@@ -196,7 +221,7 @@ async function readPage(asker: Headers, args: Record<string, unknown>): Promise<
     const request = new NextRequest(`${origin}${page.path}`, {
       headers: renderHeaders(asker, origin),
     });
-    const res = await answerAsMarkdown(request, { path: pathname, alias: true });
+    const res = await answerAsMarkdown(request, { path: pathname, alias: true, door: 'mcp' });
     if (!res) return fail(`${page.path} couldn't be read just now. Try again in a minute.`);
     const location = res.headers.get('location');
     if (res.status >= 300 && res.status < 400 && location) {

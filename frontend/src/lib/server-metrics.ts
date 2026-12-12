@@ -10,6 +10,7 @@
 import v8 from 'node:v8';
 import client from 'prom-client';
 import { agentMarkdownStats, agentSearchEvents } from '@/lib/agent/markdown-store';
+import { agentTrafficState } from '@/lib/agent/traffic';
 import { pageCacheStats } from '@/lib/page-cache/store';
 
 const scope = globalThis as typeof globalThis & {
@@ -73,6 +74,18 @@ export function metricsRegistry(): client.Registry {
       registers: [register],
       collect() {
         this.set(agentMarkdownStats().bytes);
+      },
+    });
+    // The AI agent events on their way to the API (lib/agent/traffic.ts, 11 Dec 2026)
+    new client.Gauge({
+      name: 'frontend_agent_traffic_events',
+      help: 'AI agent events since the process started: recorded, sent to the API, dropped, failed batches, and waiting now (queued)',
+      labelNames: ['state'],
+      registers: [register],
+      collect() {
+        const { stats, queue } = agentTrafficState();
+        for (const [state, value] of Object.entries(stats)) this.set({ state }, value);
+        this.set({ state: 'queued' }, queue.length);
       },
     });
     new client.Gauge({

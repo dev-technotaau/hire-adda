@@ -14,6 +14,8 @@ jest.mock('../tools', () => {
 
 import { mcpResponse } from '../handler';
 import { TOOLS } from '../tools';
+import { AGENT_ANSWER_CSP } from '../../site';
+import { agentTrafficState } from '../../traffic';
 
 const ORIGIN = 'https://hireadda.in';
 const MODERN = '2026-07-28';
@@ -277,5 +279,79 @@ describe('what it refuses', () => {
       post(`{"jsonrpc":"2.0","id":1,"method":"ping","x":"${'a'.repeat(70 * 1024)}"}`),
     );
     expect(big.status).toBe(413);
+  });
+});
+
+describe('the AI agents dashboard’s records, and the replies’ CSP (11 Dec 2026)', () => {
+  /** The record is made after the reply, from a copy of it: let it finish */
+  const settle = async () => {
+    for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+  };
+  const events = () => agentTrafficState().queue;
+  beforeEach(() => {
+    agentTrafficState().queue.length = 0;
+  });
+
+  it('every reply loads nothing: a strict CSP', async () => {
+    const res = await mcpResponse(modern('tools/list'));
+    expect(res.headers.get('content-security-policy')).toBe(AGENT_ANSWER_CSP);
+  });
+
+  it('initialize: the client, its version and the protocol it speaks', async () => {
+    await mcpResponse(
+      post(
+        {
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'initialize',
+          params: {
+            protocolVersion: '2025-06-18',
+            capabilities: {},
+            clientInfo: { name: 'claude-ai', version: '0.1.0' },
+          },
+        },
+        { 'user-agent': 'Claude-User/1.0' },
+      ),
+    );
+    await settle();
+    expect(events()[0]).toMatchObject({
+      channel: 'mcp',
+      method: 'initialize',
+      outcome: 'ok',
+      status: 200,
+      client: 'claude-ai',
+      clientVersion: '0.1.0',
+      protocol: '2025-06-18',
+      agent: 'Claude-User',
+      agentKind: 'ai_assistant',
+    });
+  });
+
+  it('tool calls and their errors, a JSON-RPC error with its code, and a bad request', async () => {
+    const call = () =>
+      modern('tools/call', { name: 'search', arguments: { q: 'x' } }, { 'mcp-name': 'search' });
+    await mcpResponse(call());
+    mockCall.mockResolvedValueOnce({ text: 'Too many questions', isError: true });
+    await mcpResponse(call());
+    await mcpResponse(modern('no/such/method'));
+    await mcpResponse(post('not json'));
+    await settle();
+    expect(events().map((e) => [e.method, e.tool, e.outcome, e.rpcCode, e.protocol])).toEqual([
+      ['tools/call', 'search', 'ok', null, MODERN],
+      ['tools/call', 'search', 'tool_error', null, MODERN],
+      ['no/such/method', null, 'rpc_error', -32601, MODERN],
+      ['POST', null, 'bad_request', -32700, null],
+    ]);
+  });
+
+  it('a notification, and nothing for a browser’s preflight', async () => {
+    await mcpResponse(post({ jsonrpc: '2.0', method: 'notifications/initialized' }));
+    await mcpResponse(
+      new NextRequest(`${ORIGIN}/mcp`, { method: 'OPTIONS', headers: { host: 'hireadda.in' } }),
+    );
+    await settle();
+    expect(events().map((e) => [e.method, e.outcome, e.status])).toEqual([
+      ['notifications/initialized', 'notification', 202],
+    ]);
   });
 });

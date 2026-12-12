@@ -2946,6 +2946,69 @@ model PageClick {
   @@index([createdAt])
 }
 
+/// What an AI agent asked of the website's agent features (11 Dec 2026): a
+/// search question (/.well-known/search or the MCP search tool), a page as
+/// Markdown (Accept: text/markdown, a .md address or the MCP read_page tool),
+/// an MCP call, or a discovery file (llms.txt, the catalogs, the MCP server
+/// card). The website records them (frontend lib/agent/traffic.ts) and sends
+/// them in batches to POST /internal/agent-events (src/agent-traffic/ingest.ts);
+/// the super-admin AI agents dashboard reads them (src/agent-traffic/report.ts).
+/// Kept 90 days (agent-events-prune). Never an address or a cookie: the
+/// agent's user agent and what it asked, contact details masked.
+model AgentEvent {
+  id            BigInt   @id @default(autoincrement())
+  /// When the website answered
+  at            DateTime
+  /// search | markdown | mcp | discovery
+  channel       String   @db.VarChar(16)
+  /// How it came. search: well_known | mcp; markdown: accept | md_address | mcp; discovery: the file
+  door          String?  @db.VarChar(32)
+  /// The HTTP method, or the MCP method (initialize, tools/list, tools/call…)
+  method        String?  @db.VarChar(48)
+  /// How it went: answered, nothing_found, rendered, cached, fallback, ok, rpc_error… (agent-traffic/catalog.ts)
+  outcome       String   @db.VarChar(32)
+  /// Why, when it didn't go as asked: a fallback's reason, a refusal's code
+  reason        String?  @db.VarChar(48)
+  status        Int?     @db.SmallInt
+  /// The agent, named from its user agent (frontend lib/agent/agents.ts): ChatGPT-User, ClaudeBot, curl…
+  agent         String   @db.VarChar(48)
+  /// ai_assistant | ai_search | ai_training | search_engine | social | archive | seo | tool | monitor | browser | other_bot | unknown
+  agentKind     String   @db.VarChar(24)
+  userAgent     String?  @db.VarChar(300)
+  /// The page (never its query), or the file
+  path          String?  @db.VarChar(300)
+  /// Search: the question, contact details masked
+  question      String?  @db.VarChar(300)
+  /// Search: markdown | json
+  format        String?  @db.VarChar(12)
+  /// Search: the kinds asked for (jobs, companies, community, pages, help)
+  types         String[] @default([])
+  limit         Int?     @db.SmallInt
+  results       Int?     @db.SmallInt
+  /// Search: the results by kind, e.g. {"job": 20, "landing": 4}
+  resultKinds   Json?
+  /// MCP: the tool called, the client (initialize's clientInfo) and the protocol version
+  tool          String?  @db.VarChar(64)
+  client        String?  @db.VarChar(80)
+  clientVersion String?  @db.VarChar(40)
+  protocol      String?  @db.VarChar(24)
+  /// MCP: the JSON-RPC error's code
+  rpcCode       Int?
+  /// Markdown: the page's HTML and its Markdown, in bytes (Cloudflare's estimate: tokens = bytes / 4)
+  htmlBytes     Int?
+  markdownBytes Int?
+  /// Markdown: the copy's token estimate (x-markdown-tokens)
+  tokens        Int?
+  /// HIT | MISS: the kept Markdown copy, or the API's answer cache
+  cache         String?  @db.VarChar(16)
+  durationMs    Int?
+  createdAt     DateTime @default(now())
+
+  @@index([at])
+  @@index([channel, at])
+  @@index([agent, at])
+}
+
 /// A campaign link staff made (visitor analytics, 16 Nov 2026): a page of the
 /// site with UTM tags, for a promotion, a post or an email. What it brought is
 /// read from the page views that landed with the same tags.

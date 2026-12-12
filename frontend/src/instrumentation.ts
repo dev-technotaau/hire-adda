@@ -36,6 +36,12 @@ export async function register() {
     // gets a copy more than an hour old (lib/sitemap-refresh.ts, 5 Nov 2026).
     const { startSitemapRefresh } = await import('@/lib/sitemap-refresh');
     startSitemapRefresh();
+
+    // What AI agents ask of the agent features goes to the API every 10
+    // seconds, for the AI agents dashboard (lib/agent/traffic.ts, 11 Dec 2026).
+    // The one timer starts here, never in a request.
+    const { startAgentTraffic } = await import('@/lib/agent/traffic');
+    startAgentTraffic();
   }
 
   if (process.env.NEXT_RUNTIME === 'edge') {

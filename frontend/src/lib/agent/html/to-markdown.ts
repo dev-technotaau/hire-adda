@@ -10,8 +10,8 @@
  *   # The page's heading    The page's own content (its <main>), without
  *   …                        navigation, buttons, forms, scripts or anything
  *                            hidden
- *   ```json                  Its JSON-LD, one block a line
- *   {"@context":…}
+ *   ```json                  Its JSON-LD, one block a line (the home page's
+ *   {"@context":…}           copy has the site's own, from the head, first)
  *   ```
  *
  * Links and images are absolute. Text is escaped so it reads as the words it
@@ -53,6 +53,14 @@ export interface ConvertOptions {
   agent?: AgentInfo;
   /** The X-Robots-Tag values the page's response had */
   robotsHeaders?: readonly string[];
+  /**
+   * The head's JSON-LD too, before the page's own (11 Dec 2026): the site's
+   * Organization, WebSite and WebApplication, which every page carries in its
+   * head. Only for the home page's copy, where an agent looks for who runs
+   * the site; on every page they would nearly double a copy (about 1,260
+   * tokens). Cloudflare's conversion keeps them everywhere.
+   */
+  headJsonLd?: boolean;
 }
 
 /** Meta tags that carry indexing rules: for every crawler, and for the two biggest */
@@ -663,10 +671,10 @@ function headFacts(head: HtmlElement | null, root: HtmlElement) {
   };
 }
 
-/** The page's JSON-LD, each one compact on its own line; what doesn't parse is left out */
-function jsonLd(body: HtmlElement): string[] {
+/** JSON-LD under an element, each one compact on its own line; what doesn't parse is left out */
+function jsonLd(within: HtmlElement): string[] {
   const out: string[] = [];
-  for (const script of findAll(body, 'script')) {
+  for (const script of findAll(within, 'script')) {
     if ((script.attrs.get('type') ?? '').trim().toLowerCase() !== 'application/ld+json') continue;
     try {
       out.push(JSON.stringify(JSON.parse(textOf(script))));
@@ -711,7 +719,14 @@ export function htmlToMarkdown(html: string, opts: ConvertOptions): PageMarkdown
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 
-  const ld = jsonLd(body);
+  // The page's own JSON-LD; the home page's copy has the head's (the site's) first.
+  // Each block once: a body without its own <body> element is the whole document.
+  const ld = [
+    ...new Set([
+      ...(opts.headJsonLd && head && head !== body ? jsonLd(head) : []),
+      ...jsonLd(body),
+    ]),
+  ];
   const longestRun = Math.max(0, ...ld.flatMap((l) => (l.match(/`+/g) ?? []).map((r) => r.length)));
   const ldFence = '`'.repeat(Math.max(3, longestRun + 1));
   const matter = frontMatter({

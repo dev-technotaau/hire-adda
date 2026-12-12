@@ -86,6 +86,7 @@ import {
   Route,
   Rss,
   ScanSearch,
+  Bot,
   Search,
   Send,
   Settings,
@@ -677,6 +678,13 @@ function adminConsoleStructure(role: string | undefined): NavStructure {
             href: ROUTES.SUPER_ADMIN.SEARCH_INSIGHTS,
             icon: ScanSearch,
             requiresPermission: PERM.ANALYTICS_SEARCH,
+          },
+          {
+            // What AI agents ask of search, Markdown, MCP and discovery files (11 Dec 2026)
+            label: 'AI Agents',
+            href: ROUTES.SUPER_ADMIN.AI_AGENTS,
+            icon: Bot,
+            requiresPermission: PERM.ANALYTICS_AGENTS,
           },
           {
             // Every shared job link: who shared, who opened it, what followed (10 Nov 2026)

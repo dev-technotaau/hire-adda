@@ -32,6 +32,10 @@ export const ROUTE_EXEMPTIONS: Record<string, Record<string, string>> = {
     'POST /':
       "Alertmanager's in-cluster webhook: counted in the hourly webhook summary (WEBHOOKS_SUMMARY); the alerts are kept by the monitoring stack",
   },
+  'agent-events.routes.ts': {
+    'POST /':
+      "The website's own server sending its batches of AI agent events (in the cluster, with its server mark): they are the AI agents dashboard's data, kept 90 days, not actions anyone took",
+  },
   'auth.routes.ts': {
     'PUT /me/ui-preferences':
       "Display preferences (theme, layout) kept for the person's own screens",

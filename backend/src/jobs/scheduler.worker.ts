@@ -272,6 +272,11 @@ export function createSchedulerWorker(): Worker {
               const { runAttentionCheck } = await import('../tracking/visits/attention');
               return runAttentionCheck();
             }
+            // AI agent events older than 90 days (agent-traffic/retention.ts)
+            case 'agent-events-prune': {
+              const { pruneAgentEvents } = await import('../agent-traffic/retention');
+              return pruneAgentEvents();
+            }
             // The community feed (jobs/community.queue.ts)
             case 'community-publish-due': {
               const { publishDuePosts } = await import('../community/schedule');

@@ -192,6 +192,8 @@ export const ROUTES = {
     JOB_SHARE: (id: string) => `/super-admin/job-shares/${id}`,
     // Conversions, funnels, forms, sources and tag settings (12 Nov 2026)
     CONVERSIONS: '/super-admin/conversions',
+    // What AI agents ask of search, Markdown, MCP and discovery files (11 Dec 2026)
+    AI_AGENTS: '/super-admin/ai-agents',
     // The suggestion lists behind every typed field (11 Nov 2026)
     SUGGESTIONS: '/super-admin/suggestions',
     SUGGESTION: (id: string) => `/super-admin/suggestions/${id}`,

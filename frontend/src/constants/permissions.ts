@@ -304,6 +304,8 @@ export const PERM = {
   ANALYTICS_JOURNEYS: 'analytics.journeys',
   /** The visitor analytics' alerts and campaign links (16 Nov 2026) */
   ANALYTICS_MANAGE: 'analytics.manage',
+  /** What AI agents ask of search, pages as Markdown, MCP and the discovery files (11 Dec 2026) */
+  ANALYTICS_AGENTS: 'analytics.agents',
 
   // ── Suggestion lists (the values typed fields suggest; 11 Nov 2026) ──
   SUGGESTIONS_VIEW: 'suggestions.view',

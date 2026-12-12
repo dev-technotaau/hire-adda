@@ -26,7 +26,14 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { prefersHtml } from '../accept';
 import { markdownTokens } from '../markdown';
 import { agentSearchEvents } from '../markdown-store';
-import { AGENT_DOCS_PATH, agentSearchOn, CONTENT_SIGNAL, CONTENT_USAGE, siteOrigin } from '../site';
+import {
+  AGENT_ANSWER_CSP,
+  AGENT_DOCS_PATH,
+  agentSearchOn,
+  CONTENT_SIGNAL,
+  CONTENT_USAGE,
+  siteOrigin,
+} from '../site';
 import { visitorOf } from '../visitor';
 import {
   answerJson,
@@ -45,6 +52,7 @@ import {
   type SearchType,
 } from './request';
 import { rankResults, type ApiAnswer } from './results';
+import { recordAgentEvent, since, type AgentEventInput } from '../traffic';
 
 /** How long the API may take */
 const API_TIMEOUT_MS = 8000;
@@ -79,6 +87,7 @@ function respond(
     Vary: 'Accept',
     'X-Robots-Tag': 'noindex, nofollow',
     'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': AGENT_ANSWER_CSP,
     'Content-Signal': CONTENT_SIGNAL,
     'Content-Usage': CONTENT_USAGE,
     // Its docs, and the catalog of our APIs it's listed in (RFC 9727)
@@ -106,7 +115,7 @@ async function askApi(
   limit: number,
   sources: string[],
 ): Promise<
-  | { kind: 'answer'; answer: ApiAnswer }
+  | { kind: 'answer'; answer: ApiAnswer; cache: string | null }
   | { kind: 'limited'; retryAfter: string }
   | { kind: 'refused'; message: string }
   | { kind: 'failed' }
@@ -147,45 +156,110 @@ async function askApi(
     }
     if (!res.ok) return { kind: 'failed' };
     const json = (await res.json()) as { data?: ApiAnswer };
+    // The API's answer cache (X-Cache: HIT or MISS), for the AI agents dashboard
+    const cache = res.headers.get('x-cache');
     return json?.data && Array.isArray(json.data.jobs)
-      ? { kind: 'answer', answer: json.data }
+      ? {
+          kind: 'answer',
+          answer: json.data,
+          cache: cache === 'HIT' || cache === 'MISS' ? cache : null,
+        }
       : { kind: 'failed' };
   } catch {
     return { kind: 'failed' };
   }
 }
 
+/** The results of an answer by kind, for the AI agents dashboard: {"job": 8, "landing": 2} */
+export function kindsOf(results: ReadonlyArray<{ kind: string }>): Record<string, number> {
+  const kinds: Record<string, number> = {};
+  for (const r of results) kinds[r.kind] = (kinds[r.kind] ?? 0) + 1;
+  return kinds;
+}
+
+/** A search's event for the AI agents dashboard (lib/agent/traffic.ts), from either door */
+export function recordSearch(
+  asker: Headers,
+  door: 'well_known' | 'mcp',
+  started: number,
+  event: Omit<AgentEventInput, 'channel' | 'door' | 'durationMs'>,
+  run?: SearchRun,
+): void {
+  recordAgentEvent(asker, {
+    channel: 'search',
+    door,
+    durationMs: since(started),
+    ...event,
+    ...(run?.kind === 'answer'
+      ? {
+          results: run.answer.results.length,
+          resultKinds: kindsOf(run.answer.results),
+          cache: run.apiCache ?? null,
+        }
+      : {}),
+  });
+}
+
 export async function agentSearchResponse(request: NextRequest): Promise<NextResponse> {
+  const started = Date.now();
   const origin = siteOrigin();
   const events = agentSearchEvents();
-  if (!agentSearchOn()) {
-    return respond(
-      request,
-      404,
-      'markdown',
-      errorBody('markdown', 'NOT_FOUND', 'Search for agents is switched off.', origin),
-    );
-  }
   const method = request.method.toUpperCase();
-  if (!(SEARCH_METHODS as readonly string[]).includes(method)) {
-    return respond(
-      request,
-      405,
-      'markdown',
-      errorBody('markdown', 'METHOD_NOT_ALLOWED', `Use ${ALLOW}.`, origin),
-      { Allow: ALLOW },
+  /** The answer as sent, noted for the AI agents dashboard */
+  const answer = (
+    res: NextResponse,
+    outcome: string,
+    event: Omit<AgentEventInput, 'channel' | 'outcome' | 'door'> = {},
+    run?: SearchRun,
+  ): NextResponse => {
+    recordSearch(
+      request.headers,
+      'well_known',
+      started,
+      { method, outcome, status: res.status, ...event },
+      run,
+    );
+    return res;
+  };
+  if (!agentSearchOn()) {
+    return answer(
+      respond(
+        request,
+        404,
+        'markdown',
+        errorBody('markdown', 'NOT_FOUND', 'Search for agents is switched off.', origin),
+      ),
+      'off',
     );
   }
+  if (!(SEARCH_METHODS as readonly string[]).includes(method)) {
+    return answer(
+      respond(
+        request,
+        405,
+        'markdown',
+        errorBody('markdown', 'METHOD_NOT_ALLOWED', `Use ${ALLOW}.`, origin),
+        { Allow: ALLOW },
+      ),
+      'bad_request',
+      { reason: 'METHOD_NOT_ALLOWED' },
+    );
+  }
+  // A browser's preflight: nothing asked, not counted
   if (method === 'OPTIONS') return respond(request, 204, 'markdown', null, { Allow: ALLOW });
 
   const read = await readSearchRequest(request);
   if (!read.ok) {
     events.bad_request += 1;
-    return respond(
-      request,
-      read.status,
-      read.format,
-      errorBody(read.format, read.code, read.message, origin),
+    return answer(
+      respond(
+        request,
+        read.status,
+        read.format,
+        errorBody(read.format, read.code, read.message, origin),
+      ),
+      'bad_request',
+      { reason: read.code, format: read.format },
     );
   }
   const { q, limit, types, format } = read.request;
@@ -194,55 +268,82 @@ export async function agentSearchResponse(request: NextRequest): Promise<NextRes
       // Next's own fetch for a link to here on our pages (the site map's): a
       // prefetch, or the data request behind a click. No visit, so not counted
       const nextFetch = request.headers.has('rsc') || request.headers.has('next-router-prefetch');
-      if (!nextFetch) events.docs += 1;
       // A person in a browser (the Legal & Docs page and the site map link here),
       // and Next's fetch for them: the docs page
       if (format === 'markdown' && (nextFetch || prefersHtml(request.headers.get('accept')))) {
-        return respond(request, 307, format, null, { Location: `${origin}${AGENT_DOCS_PATH}` });
+        const toDocs = respond(request, 307, format, null, {
+          Location: `${origin}${AGENT_DOCS_PATH}`,
+        });
+        if (nextFetch) return toDocs;
+        events.docs += 1;
+        return answer(toDocs, 'docs', { format });
       }
-      return respond(
+      const usage = respond(
         request,
         200,
         format,
         format === 'json' ? usageJson(origin) : usageMarkdown(origin),
       );
+      if (nextFetch) return usage;
+      events.docs += 1;
+      return answer(usage, 'docs', { format });
     }
     events.bad_request += 1;
-    return respond(
-      request,
-      400,
-      format,
-      errorBody(format, 'QUERY_MISSING', 'Send the question as q, or as the body.', origin),
+    return answer(
+      respond(
+        request,
+        400,
+        format,
+        errorBody(format, 'QUERY_MISSING', 'Send the question as q, or as the body.', origin),
+      ),
+      'bad_request',
+      { reason: 'QUERY_MISSING', format },
     );
   }
 
+  const asked = { question: q, limit, types, format };
   const run = await runAgentSearch(request.headers, { q, limit, types });
   if (run.kind === 'limited') {
-    return respond(
-      request,
-      429,
-      format,
-      errorBody(format, 'RATE_LIMITED', RATE_LIMITED_TEXT, origin),
-      { 'Retry-After': run.retryAfter },
+    return answer(
+      respond(request, 429, format, errorBody(format, 'RATE_LIMITED', RATE_LIMITED_TEXT, origin), {
+        'Retry-After': run.retryAfter,
+      }),
+      'rate_limited',
+      asked,
     );
   }
   if (run.kind === 'refused') {
-    return respond(request, 400, format, errorBody(format, 'BAD_QUESTION', run.message, origin));
-  }
-  if (run.kind === 'unavailable') {
-    return respond(
-      request,
-      503,
-      format,
-      errorBody(format, 'SEARCH_UNAVAILABLE', UNAVAILABLE_TEXT, origin),
-      { 'Retry-After': '30' },
+    return answer(
+      respond(request, 400, format, errorBody(format, 'BAD_QUESTION', run.message, origin)),
+      'bad_request',
+      { ...asked, reason: 'BAD_QUESTION' },
     );
   }
-  return respond(
-    request,
-    200,
-    format,
-    format === 'json' ? answerJson(run.answer, origin) : answerMarkdown(run.answer),
+  if (run.kind === 'unavailable') {
+    return answer(
+      respond(
+        request,
+        503,
+        format,
+        errorBody(format, 'SEARCH_UNAVAILABLE', UNAVAILABLE_TEXT, origin),
+        {
+          'Retry-After': '30',
+        },
+      ),
+      'unavailable',
+      asked,
+    );
+  }
+  return answer(
+    respond(
+      request,
+      200,
+      format,
+      format === 'json' ? answerJson(run.answer, origin) : answerMarkdown(run.answer),
+    ),
+    run.outcome,
+    asked,
+    run,
   );
 }
 
@@ -254,7 +355,14 @@ export interface SearchAsk {
 }
 
 export type SearchRun =
-  | { kind: 'answer'; answer: SearchAnswer }
+  | {
+      kind: 'answer';
+      answer: SearchAnswer;
+      /** How it went, as the AI agents dashboard counts it */
+      outcome: 'answered' | 'nothing_found' | 'partial';
+      /** The API's answer cache: HIT, MISS, or null (help answers only, or not said) */
+      apiCache?: string | null;
+    }
   /** The API's limit for the agent's address (QUESTIONS_PER_MINUTE) */
   | { kind: 'limited'; retryAfter: string }
   /** The API couldn't read the question */
@@ -310,10 +418,13 @@ export async function runAgentSearch(asker: Headers, ask: SearchAsk): Promise<Se
     events.unavailable += 1;
     return { kind: 'unavailable' };
   }
-  events[unavailable.length > 0 ? 'partial' : results.length > 0 ? 'answered' : 'nothing_found'] +=
-    1;
+  const outcome =
+    unavailable.length > 0 ? 'partial' : results.length > 0 ? 'answered' : 'nothing_found';
+  events[outcome] += 1;
   return {
     kind: 'answer',
+    outcome,
+    apiCache: asked.kind === 'answer' ? asked.cache : null,
     answer: {
       question: q,
       results,

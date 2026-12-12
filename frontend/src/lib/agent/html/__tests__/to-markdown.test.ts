@@ -258,6 +258,25 @@ describe('content', () => {
     expect(md).not.toContain('Organization');
   });
 
+  it('puts the head’s JSON-LD first on the home page’s copy, each block once (11 Dec 2026)', () => {
+    const head =
+      '<script type="application/ld+json">{"@type":"Organization"}</script>' +
+      '<script type="application/ld+json">{"@type":"WebSite"}</script>';
+    const md = htmlToMarkdown(
+      page(
+        '<script type="application/ld+json">{"@type":"WebSite"}</script>' +
+          '<script type="application/ld+json">{"@type":"WebPage"}</script><p>Home</p>',
+        head,
+      ),
+      { url: 'https://hireadda.in/', headJsonLd: true },
+    ).markdown;
+    expect(
+      md.endsWith(
+        'Home\n\n```json\n{"@type":"Organization"}\n{"@type":"WebSite"}\n{"@type":"WebPage"}\n```\n',
+      ),
+    ).toBe(true);
+  });
+
   it('reads streamed content where the page shows it', () => {
     const html =
       '<html><body><main><!--$?--><template id="B:0"></template><p>Loading…</p><!--/$--></main>' +

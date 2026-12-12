@@ -54,6 +54,7 @@ import './admin-pbac-cron.queue';
 import './search-upkeep.queue';
 import './visitor-analytics.queue';
 import './community.queue';
+import './agent-traffic.queue';
 
 // Registers the recurring jobs the queue files above declared
 import { syncRecurringJobs } from './scheduler.queue';

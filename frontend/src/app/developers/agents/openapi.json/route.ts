@@ -6,6 +6,7 @@
 import { OPENAPI_TYPE } from '@/lib/api-catalog';
 import { siteOrigin } from '@/lib/agent/site';
 import { searchOpenApi } from '@/lib/agent/search/openapi';
+import { recordDiscovery } from '@/lib/agent/traffic';
 
 const HEADERS = {
   'Content-Type': OPENAPI_TYPE,
@@ -16,12 +17,16 @@ const HEADERS = {
   'X-Robots-Tag': 'noindex',
 };
 
-export function GET() {
+export function GET(request?: Request) {
+  const started = Date.now();
+  // Counted for the AI agents dashboard (lib/agent/traffic.ts, 11 Dec 2026)
+  recordDiscovery(request?.headers ?? new Headers(), 'openapi', 'GET', 200, started);
   return new Response(`${JSON.stringify(searchOpenApi(siteOrigin()), null, 2)}\n`, {
     headers: HEADERS,
   });
 }
 
-export function HEAD() {
+export function HEAD(request?: Request) {
+  recordDiscovery(request?.headers ?? new Headers(), 'openapi', 'HEAD', 200, Date.now());
   return new Response(null, { headers: HEADERS });
 }

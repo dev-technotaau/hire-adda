@@ -12,6 +12,7 @@ import { MCP_PATH, MCP_SERVER_CARD_PATH } from '@/lib/agent/mcp/protocol';
 import { mcpServerCardResponse } from '@/lib/agent/mcp/server-card';
 import { agentSearchResponse } from '@/lib/agent/search/handler';
 import { AGENT_SEARCH_PATH } from '@/lib/agent/site';
+import { discoveryFileAt, recordDiscovery } from '@/lib/agent/traffic';
 import { API_CATALOG_PATH } from '@/lib/api-catalog';
 import { apiCatalogResponse } from '@/lib/api-catalog-response';
 import { wellKnownResponse } from '@/lib/well-known-response';
@@ -483,17 +484,27 @@ export async function proxy(request: NextRequest) {
   if (request.nextUrl.pathname === AGENT_SEARCH_PATH) {
     return agentSearchResponse(request);
   }
+  // The discovery files agents read (the catalogs, tdmrep.json, the MCP server
+  // card) are counted for the AI agents dashboard (lib/agent/traffic.ts, 11 Dec 2026)
+  const started = Date.now();
+  const discovery = (res: NextResponse): NextResponse => {
+    const file = discoveryFileAt(request.nextUrl.pathname);
+    if (file) recordDiscovery(request.headers, file, request.method, res.status, started);
+    return res;
+  };
   // Our API catalog (RFC 9727, lib/api-catalog.ts): the APIs we offer, for machines
   if (request.nextUrl.pathname === API_CATALOG_PATH) {
-    return apiCatalogResponse(request);
+    return discovery(apiCatalogResponse(request));
   }
   // The /.well-known files made by code (lib/well-known.ts): security.txt,
   // tdmrep.json, passkey-endpoints and ai-catalog.json
   const wellKnown = wellKnownResponse(request);
-  if (wellKnown) return wellKnown;
+  if (wellKnown) return discovery(wellKnown);
   // Our MCP server and its card (lib/agent/mcp): for agents, never a page
   if (request.nextUrl.pathname === MCP_PATH) return mcpResponse(request);
-  if (request.nextUrl.pathname === MCP_SERVER_CARD_PATH) return mcpServerCardResponse(request);
+  if (request.nextUrl.pathname === MCP_SERVER_CARD_PATH) {
+    return discovery(mcpServerCardResponse(request));
+  }
 
   // The page cache asking this process for a page to store: render it with
   // the placeholder nonce, which every visitor's copy replaces with their own.

@@ -8,8 +8,10 @@ import { NextResponse, type NextRequest } from 'next/server';
 
 const mockRun = jest.fn();
 const mockPage = jest.fn();
+const mockRecordSearch = jest.fn();
 jest.mock('../../search/handler', () => ({
   runAgentSearch: (...args: unknown[]) => mockRun(...args),
+  recordSearch: (...args: unknown[]) => mockRecordSearch(...args),
   RATE_LIMITED_TEXT: 'Too many questions from this address: at most 120 a minute.',
   UNAVAILABLE_TEXT: 'Search is unavailable just now. Try again in a minute.',
 }));
@@ -42,6 +44,7 @@ beforeAll(() => {
 beforeEach(() => {
   mockRun.mockReset();
   mockPage.mockReset();
+  mockRecordSearch.mockReset();
   delete process.env.AGENT_SEARCH;
   delete process.env.AGENT_MARKDOWN;
 });
@@ -59,8 +62,9 @@ describe('the tool definitions', () => {
 
 describe('search', () => {
   it('runs the question as /.well-known/search does, as the agent, and answers its Markdown', async () => {
-    mockRun.mockResolvedValue({
+    const run = {
       kind: 'answer',
+      outcome: 'nothing_found',
       answer: {
         question: 'python developer in pune',
         results: [],
@@ -69,7 +73,8 @@ describe('search', () => {
         corrected: null,
         unavailable: [],
       },
-    });
+    };
+    mockRun.mockResolvedValue(run);
     const answer = await callTool(ASKER, 'search', {
       q: '  python   developer in pune ',
       types: ['jobs'],
@@ -80,6 +85,18 @@ describe('search', () => {
     const [headers, ask] = mockRun.mock.calls[0];
     expect(headers).toBe(ASKER);
     expect(ask).toEqual({ q: 'python developer in pune', limit: 5, types: ['jobs'] });
+    // Counted for the AI agents dashboard as a question that came by MCP (11 Dec 2026)
+    const [asker, door, , event, counted] = mockRecordSearch.mock.calls[0];
+    expect(asker).toBe(ASKER);
+    expect(door).toBe('mcp');
+    expect(event).toMatchObject({
+      method: 'tools/call',
+      outcome: 'nothing_found',
+      question: 'python developer in pune',
+      limit: 5,
+      types: ['jobs'],
+    });
+    expect(counted).toBe(run);
   });
 
   it('says what went wrong as an error result', async () => {
@@ -95,6 +112,14 @@ describe('search', () => {
     expect((await callTool(ASKER, 'search', { q: 'a' }))?.isError).toBe(true);
     process.env.AGENT_SEARCH = 'off';
     expect((await callTool(ASKER, 'search', { q: 'a' }))?.text).toContain('switched off');
+    // Each counted with how it went
+    expect(mockRecordSearch.mock.calls.map((c) => [c[1], c[3].outcome, c[3].reason])).toEqual([
+      ['mcp', 'bad_request', 'QUERY_MISSING'],
+      ['mcp', 'bad_request', 'QUERY_TOO_LONG'],
+      ['mcp', 'rate_limited', undefined],
+      ['mcp', 'unavailable', undefined],
+      ['mcp', 'off', undefined],
+    ]);
   });
 });
 
@@ -126,7 +151,8 @@ describe('read_page', () => {
     const answer = await callTool(ASKER, 'read_page', { url: '/about?utm_source=x' });
     expect(answer).toEqual({ text: '# About Hire Adda', isError: false });
     const [request, ask] = mockPage.mock.calls[0] as [NextRequest, unknown];
-    expect(ask).toEqual({ path: '/about', alias: true });
+    // Counted on the AI agents dashboard as a page read by MCP
+    expect(ask).toEqual({ path: '/about', alias: true, door: 'mcp' });
     expect(request.nextUrl.href).toBe('https://hireadda.in/about?utm_source=x');
     expect(request.headers.get('x-real-ip')).toBe('203.0.113.9');
     expect(request.headers.get('cookie')).toBeNull();

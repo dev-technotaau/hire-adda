@@ -404,6 +404,14 @@ app.post('/api/v1/internal/alertmanager', (req, res, next) => {
   if (fromCluster(req.ip)) alertmanagerJson(req, res, next);
   else next();
 });
+// The website's batches of AI agent events (routes/agent-events.routes.ts, 11 Dec
+// 2026): up to 200 events of a few hundred bytes (the website sends 100 at most).
+// Only callers inside the cluster get the bigger parser, as for Alertmanager.
+const agentEventsJson = express.json({ limit: '256kb' });
+app.post('/api/v1/internal/agent-events', (req, res, next) => {
+  if (fromCluster(req.ip)) agentEventsJson(req, res, next);
+  else next();
+});
 
 // Rich text outgrows the 10 KB limit below: a job's four editor fields, its
 // drafts and templates, an email template or reply. These paths get a bigger
@@ -661,6 +669,10 @@ app.get('/api/config/security', (_req: Request, res: Response) => {
 // answers the public /api/v1/internal/* with a 404.
 import alertmanagerRoutesEarly from './routes/alertmanager.routes';
 apiV1Router.use('/internal/alertmanager', alertmanagerRoutesEarly);
+// The website's AI agent events (11 Dec 2026): its own server only (clusterOnly
+// and the BFF server mark), so no CSRF token either
+import agentEventsRoutesEarly from './routes/agent-events.routes';
+apiV1Router.use('/internal/agent-events', agentEventsRoutesEarly);
 
 // Protect all state-changing API routes
 // Note: This applies to POST, PUT, DELETE, PATCH requests
@@ -737,6 +749,7 @@ import superAdminResumeInsightsRoutes from './routes/super-admin-resume-insights
 import superAdminSearchInsightsRoutes from './routes/super-admin-search-insights.routes';
 import superAdminJobSharesRoutes from './routes/super-admin-job-shares.routes';
 import superAdminConversionsRoutes from './routes/super-admin-conversions.routes';
+import superAdminAgentTrafficRoutes from './routes/super-admin-agent-traffic.routes';
 import superAdminSuggestionsRoutes from './routes/super-admin-suggestions.routes';
 import superAdminWebhooksRoutes from './routes/super-admin-webhooks.routes';
 import apiKeyRoutes from './routes/api-key.routes';
@@ -851,6 +864,8 @@ apiV1Router.use('/super-admin/resume-insights', superAdminResumeInsightsRoutes);
 apiV1Router.use('/super-admin/search-insights', superAdminSearchInsightsRoutes);
 apiV1Router.use('/super-admin/job-shares', superAdminJobSharesRoutes);
 apiV1Router.use('/super-admin/conversions', superAdminConversionsRoutes);
+// What AI agents ask of the website's agent features (11 Dec 2026; src/agent-traffic)
+apiV1Router.use('/super-admin/ai-agents', superAdminAgentTrafficRoutes);
 // The suggestion lists behind every typed field: review, merge, edit (11 Nov 2026)
 apiV1Router.use('/super-admin/suggestions', superAdminSuggestionsRoutes);
 apiV1Router.use('/super-admin/webhooks', superAdminWebhooksRoutes);

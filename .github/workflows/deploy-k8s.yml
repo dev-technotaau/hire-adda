@@ -181,13 +181,38 @@ jobs:
           known_hosts: unnecessary
           if_key_exists: replace
 
+      # The node's firewall lets one address open 6 SSH connections in 30 s
+      # (UFW `22/tcp LIMIT`). ssh-keyscan without -t asks for every key type,
+      # one connection each: 5, two of them sk- types the node doesn't have.
+      # rsync's connection right after was the 6th and was refused, and 2 of 3
+      # CD attempts failed on 11 Dec 2026. So: the ed25519 key alone (one
+      # connection), and every ssh and rsync in this job shares one connection
+      # (ControlMaster): 2 in all, whatever the steps do.
       - name: Add K8s node to known hosts
+        env:
+          K8S_HOST: ${{ secrets.K8S_HOST }}
         run: |
           for i in 1 2 3; do
-            ssh-keyscan -T 10 -H ${{ secrets.K8S_HOST }} >> ~/.ssh/known_hosts 2>/dev/null && break
-            echo "ssh-keyscan attempt $i failed, retrying in 5s..."
-            sleep 5
+            keys=$(ssh-keyscan -T 15 -t ed25519 -H "$K8S_HOST" 2>/dev/null || true)
+            if printf '%s\n' "$keys" | grep -q ' ssh-ed25519 '; then
+              printf '%s\n' "$keys" | grep -v '^#' >> ~/.ssh/known_hosts
+              break
+            fi
+            if [ "$i" -lt 3 ]; then
+              echo "ssh-keyscan attempt $i failed, retrying in 10s..."
+              sleep 10
+            else
+              echo "::warning::ssh-keyscan got no ed25519 key in 3 attempts; the SSH steps go on (StrictHostKeyChecking=no)"
+            fi
           done
+          cat >> ~/.ssh/config << 'SSH_CONFIG'
+          Host *
+            ControlMaster auto
+            ControlPath ~/.ssh/cm-%C
+            ControlPersist 20m
+            ServerAliveInterval 30
+          SSH_CONFIG
+          chmod 600 ~/.ssh/config
 
       - name: Install rsync
         run: |

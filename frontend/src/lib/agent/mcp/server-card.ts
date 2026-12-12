@@ -12,7 +12,7 @@
  */
 import { createHash } from 'node:crypto';
 import { NextResponse, type NextRequest } from 'next/server';
-import { AGENT_DOCS_PATH, siteOrigin } from '../site';
+import { AGENT_ANSWER_CSP, AGENT_DOCS_PATH, siteOrigin } from '../site';
 import {
   MCP_PATH,
   MCP_SERVER_CARD_NAME,
@@ -69,6 +69,8 @@ export function publicDocResponse(request: NextRequest, type: string, body: stri
     ...CARD_CORS,
     'Cache-Control': 'public, max-age=3600',
     'X-Content-Type-Options': 'nosniff',
+    // JSON or text that loads nothing (11 Dec 2026)
+    'Content-Security-Policy': AGENT_ANSWER_CSP,
     ETag: etag,
   });
   const method = request.method.toUpperCase();

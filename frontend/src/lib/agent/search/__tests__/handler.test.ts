@@ -7,6 +7,8 @@
  */
 import { NextRequest } from 'next/server';
 import { agentSearchEvents } from '../../markdown-store';
+import { AGENT_ANSWER_CSP } from '../../site';
+import { agentTrafficState } from '../../traffic';
 import { agentSearchResponse } from '../handler';
 
 const mockFetch = jest.fn();
@@ -305,5 +307,58 @@ describe('when the API can’t answer', () => {
     const res = await ask('/.well-known/search?q=zzqxv');
     expect(res.status).toBe(503);
     expect(res.headers.get('retry-after')).toBe('30');
+  });
+});
+
+describe('the AI agents dashboard’s records, and the answers’ CSP (11 Dec 2026)', () => {
+  const events = () => agentTrafficState().queue;
+  beforeEach(() => {
+    agentTrafficState().queue.length = 0;
+  });
+
+  it('every answer loads nothing: a strict CSP, errors and usage included', async () => {
+    for (const res of [
+      await ask('/.well-known/search?q=python+developer+in+pune'),
+      await ask('/.well-known/search?q=x', { method: 'DELETE' }),
+      await ask('/.well-known/search', { headers: { accept: 'text/markdown' } }),
+    ]) {
+      expect(res.headers.get('content-security-policy')).toBe(AGENT_ANSWER_CSP);
+    }
+  });
+
+  it('a question: how it came, what it asked, how it went, its results by kind and the API’s cache', async () => {
+    mockFetch.mockImplementationOnce(async () => {
+      const res = ok(API_ANSWER);
+      res.headers.set('x-cache', 'HIT');
+      return res;
+    });
+    await ask('/.well-known/search?q=python+developer+in+pune&limit=5&type=jobs&format=json');
+    const [e] = events();
+    expect(e).toMatchObject({
+      channel: 'search',
+      door: 'well_known',
+      method: 'GET',
+      outcome: 'answered',
+      status: 200,
+      question: 'python developer in pune',
+      limit: 5,
+      types: ['jobs'],
+      format: 'json',
+      results: 1,
+      resultKinds: { job: 1 },
+      cache: 'HIT',
+      agent: 'TestAgent',
+    });
+    expect(e.durationMs).toBeGreaterThanOrEqual(0);
+  });
+
+  it('a bad request with why, the usage, and nothing for a preflight', async () => {
+    await ask('/.well-known/search', { method: 'POST' });
+    await ask('/.well-known/search', { headers: { accept: 'text/markdown' } });
+    await ask('/.well-known/search', { method: 'OPTIONS' });
+    expect(events().map((e) => [e.outcome, e.reason, e.status])).toEqual([
+      ['bad_request', 'QUERY_MISSING', 400],
+      ['docs', null, 200],
+    ]);
   });
 });

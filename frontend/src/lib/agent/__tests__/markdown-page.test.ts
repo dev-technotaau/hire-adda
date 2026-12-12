@@ -16,6 +16,8 @@ import {
   wantsMarkdownPage,
 } from '../markdown-page';
 import { agentMarkdownStats, markdownStore } from '../markdown-store';
+import { AGENT_ANSWER_CSP } from '../site';
+import { agentTrafficState } from '../traffic';
 
 const html = (main: string) =>
   `<!DOCTYPE html><html lang="en"><head><title>T | Hire Adda</title></head><body><main>${main}</main></body></html>`;
@@ -373,5 +375,88 @@ describe('pages at their .md addresses (9 Dec 2026)', () => {
       expect(res.status).toBe(204);
     }
     expect(seen).toHaveLength(0);
+  });
+});
+
+describe('what the AI agents dashboard records, and the answers’ CSP (11 Dec 2026)', () => {
+  const AGENT = { ...MD, 'user-agent': 'Mozilla/5.0 (compatible; ClaudeBot/1.0)' };
+  const events = () => agentTrafficState().queue;
+  beforeEach(() => {
+    agentTrafficState().queue.length = 0;
+  });
+
+  it('a page converted, then from its kept copy, with its sizes for the token savings', async () => {
+    await answerAsMarkdown(req('/about', AGENT));
+    await answerAsMarkdown(req('/about', AGENT));
+    const [first, second] = events();
+    expect(first).toMatchObject({
+      channel: 'markdown',
+      door: 'accept',
+      method: 'GET',
+      outcome: 'rendered',
+      status: 200,
+      cache: 'MISS',
+      path: '/about',
+      agent: 'ClaudeBot',
+      agentKind: 'ai_training',
+    });
+    expect(first.htmlBytes).toBeGreaterThan(0);
+    expect(first.markdownBytes).toBeGreaterThan(0);
+    expect(first.tokens).toBeGreaterThan(0);
+    expect(second).toMatchObject({
+      outcome: 'cached',
+      cache: 'HIT',
+      htmlBytes: first.htmlBytes,
+      markdownBytes: first.markdownBytes,
+    });
+  });
+
+  it('why a page fell back to its HTML', async () => {
+    expect(await answerAsMarkdown(req('/feed', AGENT))).toBeNull();
+    expect(await answerAsMarkdown(req('/big', AGENT))).toBeNull();
+    expect(await answerAsMarkdown(req('/slow', AGENT))).toBeNull();
+    expect(events().map((e) => [e.outcome, e.reason, e.htmlBytes])).toEqual([
+      ['fallback', 'not_html', null],
+      ['fallback', 'too_large', null],
+      ['fallback', 'timeout', null],
+    ]);
+  });
+
+  it('a page not modified, and a redirect', async () => {
+    const first = await answerAsMarkdown(req('/about', AGENT));
+    await answerAsMarkdown(
+      req('/about', { ...AGENT, 'if-none-match': first?.headers.get('etag') ?? '' }),
+    );
+    await answerAsMarkdown(req('/moved', AGENT));
+    expect(events().map((e) => [e.outcome, e.status])).toEqual([
+      ['rendered', 200],
+      ['not_modified', 304],
+      ['redirect', 308],
+    ]);
+  });
+
+  it('a .md address: the page, a refusal, and a page with no copy', async () => {
+    const at = (path: string, method = 'GET') =>
+      new NextRequest(`https://hireadda.in${path}`, { headers: AGENT, method });
+    await answerMarkdownAddress(at('/about.md'), '/about');
+    await answerMarkdownAddress(at('/about.md', 'POST'), '/about');
+    await answerMarkdownAddress(at('/candidate/profile.md'), '/candidate/profile');
+    expect(events().map((e) => [e.door, e.outcome, e.reason, e.status])).toEqual([
+      ['md_address', 'rendered', null, 200],
+      ['md_address', 'bad_request', 'METHOD_NOT_ALLOWED', 405],
+      ['md_address', 'not_found', 'no_markdown_copy', 404],
+    ]);
+  });
+
+  it('every Markdown answer and note loads nothing: a strict CSP', async () => {
+    const page = await answerAsMarkdown(req('/about', AGENT));
+    expect(page?.headers.get('content-security-policy')).toBe(AGENT_ANSWER_CSP);
+    const refused = await answerMarkdownAddress(
+      new NextRequest('https://hireadda.in/about.md', { headers: AGENT, method: 'POST' }),
+      '/about',
+    );
+    expect(refused.headers.get('content-security-policy')).toBe(AGENT_ANSWER_CSP);
+    expect(AGENT_ANSWER_CSP).toMatch(/default-src 'none'/);
+    expect(AGENT_ANSWER_CSP).toMatch(/sandbox/);
   });
 });

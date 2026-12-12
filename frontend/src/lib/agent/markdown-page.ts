@@ -51,6 +51,7 @@ import { markdownTokens } from './markdown';
 import { agentMarkdownStats, markdownStore } from './markdown-store';
 import { hasMarkdownCopy, markdownAliasOf } from './markdown-alias';
 import {
+  AGENT_ANSWER_CSP,
   agentInfo,
   agentMarkdownOn,
   CONTENT_SIGNAL,
@@ -60,6 +61,7 @@ import {
   siteOrigin,
 } from './site';
 import { visitorOf } from './visitor';
+import { recordAgentEvent, since, type AgentEventInput } from './traffic';
 
 /** Marks this process's own renders for Markdown (request metrics count them apart) */
 export const MARKDOWN_RENDER_HEADER = 'x-agent-markdown-render';
@@ -239,6 +241,44 @@ interface Answer {
   noindex: boolean;
   /** The canonical address the page names */
   canonical: string | null;
+  /** The page's HTML, in bytes, when it was converted (the dashboard's token savings) */
+  htmlBytes?: number;
+}
+
+/** Why a page couldn't be answered as Markdown (the AI agents dashboard's fallback reasons) */
+export type FallbackReason =
+  | 'busy'
+  | 'too_large'
+  | 'timeout'
+  | 'not_html'
+  | 'no_location'
+  | 'render_failed';
+
+/** A render that came to nothing, and why */
+interface Fallback {
+  fallback: FallbackReason;
+}
+
+const isFallback = (value: Answer | Fallback): value is Fallback => 'fallback' in value;
+
+/** Why a render threw: too big, too slow, or anything else */
+function reasonOf(error: unknown): FallbackReason {
+  const message = error instanceof Error ? error.message : '';
+  if (message === 'page too large') return 'too_large';
+  if (message === 'render timed out') return 'timeout';
+  return 'render_failed';
+}
+
+/** How an answer went, as the AI agents dashboard counts it */
+function outcomeOf(answer: Answer, request: NextRequest, state: 'HIT' | 'MISS'): string {
+  if (answer.status === 200 && answer.etag && notModified(request, answer.etag)) {
+    return 'not_modified';
+  }
+  if (answer.status >= 300 && answer.status < 400) return 'redirect';
+  if (answer.status === 429) return 'rate_limited';
+  if (answer.status === 503) return 'busy';
+  if (answer.status !== 200) return 'error_page';
+  return state === 'HIT' ? 'cached' : 'rendered';
 }
 
 /** For a note of our own (a redirect, a busy pod): never a page to index */
@@ -268,6 +308,7 @@ function respond(request: NextRequest, answer: Answer, state: 'HIT' | 'MISS'): N
         : 'private, no-store, max-age=0',
     'Content-Signal': answer.noindex ? CONTENT_SIGNAL_NOINDEX : CONTENT_SIGNAL,
     'Content-Usage': answer.noindex ? CONTENT_USAGE_NOINDEX : CONTENT_USAGE,
+    'Content-Security-Policy': AGENT_ANSWER_CSP,
     'X-Content-Type-Options': 'nosniff',
     'x-markdown-tokens': String(answer.tokens),
     'x-agent-markdown': state,
@@ -328,6 +369,8 @@ export interface MarkdownAsk {
   path?: string;
   /** Asked at a .md address: never null (no HTML page to fall back to) */
   alias?: boolean;
+  /** How it came, for the AI agents dashboard: Accept (the default), a .md address, or MCP's read_page */
+  door?: 'accept' | 'md_address' | 'mcp';
 }
 
 /**
@@ -338,6 +381,18 @@ export async function answerAsMarkdown(
   request: NextRequest,
   ask: MarkdownAsk = {},
 ): Promise<NextResponse | null> {
+  const started = Date.now();
+  const door = ask.door ?? (ask.alias ? 'md_address' : 'accept');
+  /** The answer's event for the AI agents dashboard (lib/agent/traffic.ts) */
+  const record = (event: Omit<AgentEventInput, 'channel' | 'door' | 'path' | 'method'>) =>
+    recordAgentEvent(request.headers, {
+      channel: 'markdown',
+      door,
+      method: request.method,
+      path: ask.path ?? request.nextUrl.pathname,
+      durationMs: since(started),
+      ...event,
+    });
   const cfg = settings();
   const stats = agentMarkdownStats();
   const store = markdownStore(cfg.maxBytes, Math.min(MAX_ENTRY_BYTES, cfg.maxBytes));
@@ -351,11 +406,29 @@ export async function answerAsMarkdown(
   const key = `${host}${path}`;
   const keep = query.keep && cfg.ttlSeconds > 0 && cfg.maxBytes > 0;
 
+  /** An answer as sent, with its event */
+  const answered = (answer: Answer, state: 'HIT' | 'MISS'): NextResponse => {
+    const outcome = outcomeOf(answer, request, state);
+    const served = outcome === 'rendered' || outcome === 'cached';
+    record({
+      outcome,
+      status: outcome === 'not_modified' ? 304 : answer.status,
+      cache: state,
+      ...(served
+        ? {
+            htmlBytes: answer.htmlBytes ?? null,
+            markdownBytes: answer.body?.length ?? null,
+            tokens: answer.tokens,
+          }
+        : {}),
+    });
+    return respond(request, answer, state);
+  };
+
   const kept = keep ? store.get(key) : undefined;
   if (kept) {
     stats.events.hit += 1;
-    return respond(
-      request,
+    return answered(
       {
         status: 200,
         body: kept.body,
@@ -364,21 +437,22 @@ export async function answerAsMarkdown(
         robots: kept.robots ?? null,
         noindex: kept.noindex ?? false,
         canonical: kept.canonical ?? null,
+        htmlBytes: kept.htmlBytes,
       },
       'HIT',
     );
   }
 
   // One render for everyone asking for this page at once, kept or not
-  const answer = await store.once<Answer | 'busy' | 'fallback'>(key, async () => {
-    if (store.running >= cfg.concurrency) return 'busy';
+  const answer = await store.once<Answer | Fallback>(key, async () => {
+    if (store.running >= cfg.concurrency) return { fallback: 'busy' };
     store.running += 1;
     try {
       const rendered = await renderPage(host, path, visitorOf(request.headers), cfg);
       const type = header(rendered.rawHeaders, 'content-type') ?? '';
       if (rendered.status >= 300 && rendered.status < 400) {
         const location = header(rendered.rawHeaders, 'location');
-        if (!location) return 'fallback';
+        if (!location) return { fallback: 'no_location' };
         const to = locationFor(location, host);
         return {
           status: rendered.status,
@@ -402,12 +476,14 @@ export async function answerAsMarkdown(
           ...NOTE_RULES,
         };
       }
-      if (!type.toLowerCase().startsWith('text/html')) return 'fallback';
+      if (!type.toLowerCase().startsWith('text/html')) return { fallback: 'not_html' };
       const page = htmlToMarkdown(rendered.body.toString('utf8'), {
         url: `https://${host}${path}`,
         agent: agentInfo(siteOrigin()),
         // next.config.ts's and the page's own: merged with its robots meta tags
         robotsHeaders: headerValues(rendered.rawHeaders, 'x-robots-tag'),
+        // Who runs the site (Organization, WebSite, WebApplication): the home page's copy only
+        headJsonLd: pathname === '/',
       });
       const body = Buffer.from(page.markdown, 'utf8');
       const result: Answer = {
@@ -418,6 +494,7 @@ export async function answerAsMarkdown(
         robots: page.robots.header,
         noindex: page.robots.noindex,
         canonical: page.canonical,
+        htmlBytes: rendered.body.length,
       };
       const storable =
         keep &&
@@ -434,6 +511,7 @@ export async function answerAsMarkdown(
           robots: result.robots,
           noindex: result.noindex,
           canonical: result.canonical,
+          htmlBytes: result.htmlBytes,
         })
       ) {
         stats.events.store += 1;
@@ -441,20 +519,31 @@ export async function answerAsMarkdown(
         stats.events.not_stored += 1;
       }
       return result;
-    } catch {
-      return 'fallback';
+    } catch (error) {
+      return { fallback: reasonOf(error) };
     } finally {
       store.running -= 1;
     }
   });
 
-  if (answer === 'busy' || answer === 'fallback') {
-    stats.events[answer] += 1;
-    if (!alias) return null;
+  if (isFallback(answer)) {
+    const busy = answer.fallback === 'busy';
+    stats.events[busy ? 'busy' : 'fallback'] += 1;
+    if (!alias) {
+      // The HTML page goes out instead (proxy.ts)
+      record({ outcome: busy ? 'busy' : 'fallback', reason: answer.fallback, cache: 'MISS' });
+      return null;
+    }
     // A .md address has no HTML page to fall back to
+    record({
+      outcome: busy ? 'busy' : 'fallback',
+      reason: answer.fallback,
+      status: busy ? 503 : 404,
+      cache: 'MISS',
+    });
     return respond(
       request,
-      answer === 'busy'
+      busy
         ? {
             status: 503,
             body: note('Hire Adda is busy right now. Try again in a few seconds.'),
@@ -474,7 +563,7 @@ export async function answerAsMarkdown(
     );
   }
   stats.events.miss += 1;
-  return respond(request, alias ? asMarkdownRedirect(answer, host) : answer, 'MISS');
+  return answered(alias ? asMarkdownRedirect(answer, host) : answer, 'MISS');
 }
 
 /** A short answer of our own at a .md address: never kept, never indexed */
@@ -490,6 +579,7 @@ function markdownNote(
     'Content-Signal': CONTENT_SIGNAL_NOINDEX,
     'Content-Usage': CONTENT_USAGE_NOINDEX,
     'X-Robots-Tag': 'noindex',
+    'Content-Security-Policy': AGENT_ANSWER_CSP,
     'X-Content-Type-Options': 'nosniff',
     ...extra,
   });
@@ -508,13 +598,37 @@ export async function answerMarkdownAddress(
   request: NextRequest,
   target: string,
 ): Promise<NextResponse> {
-  if (request.method !== 'GET' && request.method !== 'HEAD') {
-    return markdownNote(request, 405, 'A Markdown address answers GET and HEAD only.', {
-      Allow: 'GET, HEAD',
+  /** A note of ours, with its event for the AI agents dashboard */
+  const refused = (res: NextResponse, outcome: string, reason?: string) => {
+    recordAgentEvent(request.headers, {
+      channel: 'markdown',
+      door: 'md_address',
+      method: request.method,
+      outcome,
+      reason: reason ?? null,
+      status: res.status,
+      path: target,
     });
+    return res;
+  };
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return refused(
+      markdownNote(request, 405, 'A Markdown address answers GET and HEAD only.', {
+        Allow: 'GET, HEAD',
+      }),
+      'bad_request',
+      'METHOD_NOT_ALLOWED',
+    );
   }
-  if (!agentMarkdownOn() || !hasMarkdownCopy(target)) {
-    return markdownNote(request, 404, `There is no Markdown copy of ${target}.`);
+  if (!agentMarkdownOn()) {
+    return refused(markdownNote(request, 404, `There is no Markdown copy of ${target}.`), 'off');
+  }
+  if (!hasMarkdownCopy(target)) {
+    return refused(
+      markdownNote(request, 404, `There is no Markdown copy of ${target}.`),
+      'not_found',
+      'no_markdown_copy',
+    );
   }
   // Next's own fetch for a link to here on our pages (the site map's): a
   // prefetch needs nothing, and a click, finding no page data, loads the
