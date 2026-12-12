@@ -2023,6 +2023,12 @@ export const PERMISSION_TREE: PermissionNode[] = [
         description:
           'Acknowledge, snooze and resolve the visitor analytics’ alerts (Needs attention) and make, change, archive and delete campaign links (/super-admin/conversions). Every change is audited.',
       },
+      {
+        segment: 'agents',
+        label: 'AI agents',
+        description:
+          'What AI agents ask of the website’s agent features (/super-admin/ai-agents): searches, pages read as Markdown, MCP calls and the discovery files; which agents ask, what they got, fallbacks and their reasons, tokens saved, speed, a live view and the events themselves, with CSV export. Reading or exporting the events list is in the audit trail.',
+      },
       // Analytics exports are gated by `reports.exports.*` (the endpoints
       // live on the reports router), so a second `analytics.export` node
       // would be an inert duplicate. Deliberately absent.

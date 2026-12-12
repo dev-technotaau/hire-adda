@@ -14,6 +14,8 @@
  *
  * Keys must match `backend/src/config/permissions.ts`. When you add a
  * navigable surface, add its key in both places.
+ * A backend test (config/__tests__/permission-keys.test.ts) fails when a key
+ * here, or one a backend route requires, is missing from that registry.
  */
 
 export const PERM = {
