@@ -17,7 +17,11 @@ resources:
     # below + filesystem buffer page cache. Under burst (e.g. backend
     # stack-trace storm) the previous 10MB / 64Mi limit silently dropped
     # logs.
-    memory: '256Mi'
+    # 384Mi since 18 Dec 2026: it sat at 250Mi of 256Mi for a week (252Mi
+    # peak), with OpenSearch refusing a day's lines and the retries held in
+    # memory. CD's apply_fluent_bit (deploy-k8s.sh) upgrades the release
+    # when this file changes.
+    memory: '384Mi'
     cpu: '200m'
 
 # Scrape fluent-bit's own /api/v2/metrics with the kube-prometheus-stack

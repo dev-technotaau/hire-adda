@@ -24,7 +24,6 @@ import { handleProfileReminder } from './profile-reminder.worker';
 import { handleScheduledPublish } from './scheduled-publish.worker';
 import { handleWeeklyDigest } from './weekly-digest.worker';
 import { handleDataExport, handleExportCleanup } from './data-export.worker';
-import { handleDbBackup, handleBackupCleanup } from './backup.worker';
 import { handleExpirationWarning } from './expiration-warning.worker';
 import { handleReviewReminder } from './review-reminder.worker';
 import { handleStaleProfileCheck } from './stale-profile.worker';
@@ -164,10 +163,6 @@ export function createSchedulerWorker(): Worker {
               return handleWeeklyDigest(job);
             case 'export-data':
               return handleDataExport(job);
-            case 'db-backup':
-              return handleDbBackup(job);
-            case 'backup-cleanup':
-              return handleBackupCleanup(job);
             case 'export-cleanup':
               return handleExportCleanup(job);
             case 'send-expiration-warnings':

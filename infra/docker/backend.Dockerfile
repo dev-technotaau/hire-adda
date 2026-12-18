@@ -68,29 +68,10 @@ RUN apt-get update \
          ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-# pg_dump for the in-app nightly database backup (jobs/backup.worker.ts),
-# version-matched to the server (PostgreSQL 16) from the PostgreSQL apt repo.
-# Debian's own client is another major version, and pg_dump refuses to dump a
-# server newer than itself. The codename comes from the base image (bookworm,
-# pinned in its tag). The PATH entry puts the v16 binaries ahead of Debian's
-# version-picking wrapper.
-# Downloads are retried: on 16 Nov 2026 www.postgresql.org cut the key's HTTP/2
-# stream short from the CI runners twice in a row (curl exit 18) and failed the
-# build. curl retries the key on any error; apt retries its downloads too.
-RUN apt-get -o Acquire::Retries=5 update \
-    && apt-get -o Acquire::Retries=5 install -y --no-install-recommends curl \
-    && install -d /usr/share/postgresql-common/pgdg \
-    && curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 \
-         -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
-         https://www.postgresql.org/media/keys/ACCC4CF8.asc \
-    && . /etc/os-release \
-    && echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" \
-         > /etc/apt/sources.list.d/pgdg.list \
-    && apt-get -o Acquire::Retries=5 update \
-    && apt-get -o Acquire::Retries=5 install -y --no-install-recommends postgresql-client-16 \
-    && apt-get purge -y --auto-remove curl \
-    && rm -rf /var/lib/apt/lists/*
-ENV PATH="/usr/lib/postgresql/16/bin:${PATH}"
+# No PostgreSQL client in this image (18 Dec 2026). It was here only for the
+# in-app database backup, which wrote full dumps to the app's public R2 bucket
+# and was retired. The database's nightly copy is the db-backup CronJob
+# (infra/k8s/apps/cronjobs/db-backup.yaml), into the private backup bucket.
 
 # Tell Puppeteer to use the system Chromium instead of its bundled
 # binary (which we explicitly skipped downloading in the builder).

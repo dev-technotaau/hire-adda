@@ -14,6 +14,16 @@
 #   1. PUTs the ISM policy
 #   2. Adds the policy to all existing logs-hire-adda-* indices
 #   3. Creates a template so future indices auto-attach the policy
+#   4. PUTs the index template `logs-hire-adda` (index-template.json):
+#      `level` is always text (with .keyword), and a value of the wrong
+#      type for a field leaves that field unindexed instead of dropping
+#      the whole line (index.mapping.ignore_malformed).
+#
+# Why 4 (18 Dec 2026): each day's index took `level`'s type from its
+# first line. On a day the `echo` container's pino line came first
+# (`"level": 30`), `level` became a number and every "info"/"error"
+# line after it was refused: 611k lines lost on 17 Dec, and 12 Dec
+# the same. The template applies to indices created after it exists.
 # ============================================================
 apiVersion: v1
 kind: ConfigMap
@@ -62,6 +72,28 @@ data:
             "priority": 100
           }
         ]
+      }
+    }
+  index-template.json: |
+    {
+      "index_patterns": ["logs-hire-adda-*"],
+      "priority": 100,
+      "template": {
+        "settings": {
+          "index.mapping.ignore_malformed": true
+        },
+        "mappings": {
+          "properties": {
+            "level": {
+              "type": "text",
+              "fields": { "keyword": { "type": "keyword", "ignore_above": 256 } }
+            }
+          }
+        }
+      },
+      "_meta": {
+        "description": "hire-adda log indices: level is always text (a pino 30 or \"info\"); a value of the wrong type leaves that field unindexed instead of dropping the line",
+        "managed_by": "infra/k8s/logging/opensearch-ism-policy.yaml"
       }
     }
 ---
@@ -181,6 +213,12 @@ spec:
               curl -sf -X POST "$OS/_plugins/_ism/add/logs-hire-adda-*" \
                 -H 'Content-Type: application/json' \
                 -d "{\"policy_id\":\"$POLICY\"}" >/dev/null || true
+
+              echo "→ Upsert index template 'logs-hire-adda' (idempotent)"
+              curl -sf -X PUT "$OS/_index_template/logs-hire-adda" \
+                -H 'Content-Type: application/json' \
+                -d @/policy/index-template.json >/dev/null
+              echo "  ✓ index template upserted (applies from the next daily index)"
 
               echo "✓ ISM bootstrap complete"
       volumes:

@@ -3034,19 +3034,6 @@ export const TEMPLATE_REGISTRY: Record<
   },
 
   // ── Operations ──
-  'system.backupFailed': {
-    module: '../templates/email/system',
-    export: 'backupFailedEmail',
-    sampleArgs: () => [
-      {
-        type: 'database',
-        error:
-          'pg_dump exited with code 1: pg_dump: error: connection to server at "postgres" failed: timeout expired',
-        time: '23 Oct 2026, 2:00 am IST',
-      },
-    ],
-    description: 'Internal: an automated backup failed after its last retry',
-  },
   'notice.platformNotice': {
     module: '../templates/email/notice',
     export: 'platformNoticeEmail',

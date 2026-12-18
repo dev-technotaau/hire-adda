@@ -282,6 +282,20 @@
         dest: /etc/apt/apt.conf.d/20auto-upgrades
         mode: '0644'
 
+    # needrestart runs after every unattended upgrade and restarted k3s on its own
+    # (16 and 18 Dec 2026). k3s is restarted only by hand, in a planned window.
+    - name: Ensure the needrestart snippet directory exists
+      ansible.builtin.file:
+        path: /etc/needrestart/conf.d
+        state: directory
+        mode: '0755'
+
+    - name: Never let needrestart restart k3s after upgrades
+      ansible.builtin.copy:
+        src: ../roles/common/files/needrestart-no-k3s.conf
+        dest: /etc/needrestart/conf.d/50-hireadda-no-k3s.conf
+        mode: '0644'
+
     # ── File Limits ──
     - name: Set system file limits
       ansible.builtin.copy:

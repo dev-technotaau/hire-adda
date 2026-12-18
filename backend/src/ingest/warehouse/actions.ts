@@ -32,6 +32,7 @@ import {
 import { CapTracker } from '../persist/caps';
 import { detectJobBoard } from '../discovery/ats-fingerprints';
 import { secondCheckBlocks } from '../government/second-check';
+import { normalisedOf } from './normalised';
 
 /**
  * What can be done to a warehouse record, by the engine or a super-admin
@@ -56,10 +57,8 @@ const BLOCKED_BOARDS: JobBoardStatus[] = [
   JobBoardStatus.DEAD,
 ];
 
-export function normalisedOf(link: Pick<ExternalJobLink, 'normalised'>): NormalisedJob | null {
-  const n = link.normalised as unknown as NormalisedJob | null;
-  return n && typeof n === 'object' && typeof n.title === 'string' ? n : null;
-}
+/** A record's stored job, in the full shape every reader expects (./normalised.ts). */
+export { normalisedOf };
 
 const HIDDEN_COMPANY =
   "The company's profile is hidden (the employer opted out, or a super-admin hid it)";

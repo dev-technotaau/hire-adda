@@ -15,7 +15,6 @@ import './recurring-digests.queue';
 import './profile-reminder.queue';
 import './scheduled-publish.queue';
 import './weekly-digest.queue';
-import './backup.queue';
 import './data-export.queue';
 import './expiration-warning.queue';
 import './review-reminder.queue';

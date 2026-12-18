@@ -1359,14 +1359,14 @@ All periodic work is registered as a **repeatable job on the single `scheduler-q
 | `refresh-industry-averages`        | `0 */6 * * *`     | Recompute mean review rating per industry                              |
 | `sweep-review-aggregates`          | `0 */12 * * *`    | Re-enqueue `CompanyReviewAggregate` rows older than 24 h               |
 | `auto-renew-one-time-plans`        | `30 0 * * *`      | Auto-renew one-time plan purchases                                     |
-| `db-backup`                        | `0 2 * * *`       | `pg_dump` → Cloudflare R2                                              |
+| `db-backup`                        | retired           | retired 18 Dec 2026: it wrote full dumps to the public app bucket; the `db-backup` CronJob is the nightly dump |
 | `cleanup-tokens`                   | `0 3 * * *`       | Delete expired refresh/verification tokens                             |
 | `send-billing-reminders`           | `30 3 * * *`      | Upcoming-charge and dunning notices                                    |
 | `wa-prune-retention`               | `30 3 * * *`      | Prune WhatsApp events past retention                                   |
 | `company-integrity-sweep`          | `40 3 * * *`      | Company integrity: duplicates the checks missed; lapse join requests   |
 | `email-prune-retention`            | `45 3 * * *`      | Prune email events, logs and inbound past retention                    |
 | `email-deliverability-verify`      | `15 4 * * *`      | Verify default sender SPF/DKIM/DMARC                                   |
-| `backup-cleanup`                   | `0 4 * * 0`       | Weekly (Sunday) deletion of old R2 backups                             |
+| `backup-cleanup`                   | retired           | retired 18 Dec 2026 with `db-backup`                                   |
 | `export-cleanup`                   | `0 5 * * *`       | Delete expired CSV/XLSX/ZIP exports from R2                            |
 | `send-job-recommendations`         | `30 8 * * *`      | Daily candidate job-recommendation digest                              |
 | `digest-saved-jobs-closing`        | `45 8 * * *`      | Saved jobs about to close                                              |
@@ -1906,7 +1906,7 @@ Database scripts all go through `dotenv --` so the `.env` is loaded before Prism
 | `backup-cleanup`    | `infra/scripts/backup-cleanup.sh` — prune local backups past retention                                                           |
 | `backup-status`     | Reads `backup:last-success:db`, `backup:last-failure:db` and `backup:last-success:cleanup` straight out of Redis and prints them |
 
-Automated backups do not go through these targets: the `db-backup` cron job on `scheduler-queue` runs `pg_dump` into Cloudflare R2 daily at 02:00 UTC, with `backup-cleanup` weekly on Sunday at 04:00 UTC.
+Automated backups do not go through these targets: the `db-backup` and `redis-backup` CronJobs (`infra/k8s/apps/cronjobs`) upload to the private R2 backup bucket every night. The in-app `db-backup` and `backup-cleanup` jobs on `scheduler-queue` were retired on 18 Dec 2026: they wrote full database dumps to the public app bucket (§37.4).
 
 #### SSL / Let's Encrypt
 
@@ -2335,7 +2335,7 @@ Legend: **Req** = required (boot fails if absent). Where a default exists the va
 | Variable                        | Type / default                 | Req | What depends on it                                                                                                     |
 | ------------------------------- | ------------------------------ | --- | ---------------------------------------------------------------------------------------------------------------------- |
 | `BACKUP_DIR`                    | string, default `./backups`    | –   | Where the backup queue writes dumps                                                                                    |
-| `BACKUP_RETENTION_DAYS`         | number (coerced), default `30` | –   | Backup pruning horizon                                                                                                 |
+| `BACKUP_RETENTION_DAYS`         | number (coerced), default `30` | –   | Unused since 18 Dec 2026 (the in-app backup was retired)                                                               |
 | `ADMIN_ACTIVITY_RETENTION_DAYS` | number (coerced), default `90` | –   | Retention of the admin activity feed (behavioural telemetry); the long-lived `AuditLog` compliance trail is unaffected |
 
 ##### Razorpay and billing operations
@@ -23872,7 +23872,7 @@ The lock primitives live in `backend/src/utils/distributed-lock.ts`:
 
 `backend/src/server.ts` calls `initializeWorkers()` after `initializeServices()` and before `app.listen()`. `backend/src/jobs/index.ts` then:
 
-1. **Imports all 33 periodic queue modules** — `job-expiration.queue`, `job-engagement-nudge.queue`, `token-cleanup.queue`, `sla-check.queue`, `job-alert.queue`, `job-recommendation-digest.queue`, `recurring-digests.queue`, `profile-reminder.queue`, `scheduled-publish.queue`, `weekly-digest.queue`, `backup.queue`, `data-export.queue`, `expiration-warning.queue`, `review-reminder.queue`, `stale-profile.queue`, `view-counter-flush.queue`, `billing-reminder.queue`, `invoice-generation.queue`, `entitlement-expiry.queue`, `settlement-sync.queue`, `dispute-sync.queue`, `subscription-renewal.queue`, `payment-status-poll.queue`, `payment-retry.queue`, `webhook-retry-sweep.queue`, `vendor-lead-expiry.queue`, `search-history.queue`, `follower-notify.queue`, `review-cron.queue`, `whatsapp-cron.queue`, `email-cron.queue`, `admin-pbac-cron.queue`. Each import side-effect registers its repeatable job. Registration is idempotent, so it is safe on every replica.
+1. **Imports all 32 periodic queue modules** — `job-expiration.queue`, `job-engagement-nudge.queue`, `token-cleanup.queue`, `sla-check.queue`, `job-alert.queue`, `job-recommendation-digest.queue`, `recurring-digests.queue`, `profile-reminder.queue`, `scheduled-publish.queue`, `weekly-digest.queue`, `data-export.queue`, `expiration-warning.queue`, `review-reminder.queue`, `stale-profile.queue`, `view-counter-flush.queue`, `billing-reminder.queue`, `invoice-generation.queue`, `entitlement-expiry.queue`, `settlement-sync.queue`, `dispute-sync.queue`, `subscription-renewal.queue`, `payment-status-poll.queue`, `payment-retry.queue`, `webhook-retry-sweep.queue`, `vendor-lead-expiry.queue`, `search-history.queue`, `follower-notify.queue`, `review-cron.queue`, `whatsapp-cron.queue`, `email-cron.queue`, `admin-pbac-cron.queue`. Each import side-effect registers its repeatable job. Registration is idempotent, so it is safe on every replica.
 2. **Registers the recurring jobs** — `syncRecurringJobs()` upserts a BullMQ job scheduler per declared job (its id is the job name, so a changed pattern updates it in place) and deletes the jobs listed in `RETIRED_RECURRING_JOBS`. It leaves alone any scheduler it doesn't declare: during a rolling deploy that is usually a job a newer version just added, and older pods used to delete those until a newer pod restarted. (Until Oct 2026 this step deleted every repeatable job after the modules had registered theirs, which left no cron job scheduled from 25 Feb.)
 3. **Runs the election** — `workerLeader.tryBecomeLeader()`, then logs either `This instance is the BullMQ worker leader` or `This instance is in standby mode (another instance is the worker leader)`.
 
@@ -24523,8 +24523,8 @@ Note on time zones: cron patterns are evaluated in the container's clock (UTC in
 | 14  | `check-scheduled-jobs`             | `*/5 * * * *`     | `handleScheduledPublish`                                      | Publish `DRAFT` jobs whose `scheduledPublishAt` arrived                                             |
 | 15  | `send-weekly-digest`               | `0 9 * * 1`       | `handleWeeklyDigest`                                          | Employer weekly hiring summary                                                                      |
 | 16  | `export-data`                      | on demand         | `handleDataExport`                                            | GDPR export, candidate XLSX/CSV export, resume ZIP export                                           |
-| 17  | `db-backup`                        | `0 2 * * *`       | `handleDbBackup`                                              | `pg_dump` → gzip → Cloudflare R2                                                                    |
-| 18  | `backup-cleanup`                   | `0 4 * * 0`       | `handleBackupCleanup`                                         | Delete R2 backups past retention                                                                    |
+| 17  | `db-backup`                        | retired           | —                                                             | retired 18 Dec 2026 (§16.8.17)                                                                      |
+| 18  | `backup-cleanup`                   | retired           | —                                                             | retired 18 Dec 2026 (§16.8.18)                                                                      |
 | 19  | `export-cleanup`                   | `0 5 * * *`       | `handleExportCleanup`                                         | Delete expired export files from R2                                                                 |
 | 20  | `send-expiration-warnings`         | `0 9 * * *`       | `handleExpirationWarning`                                     | Warn employers 3 days before a job expires                                                          |
 | 21  | `send-review-reminders`            | `0 10 * * *`      | `handleReviewReminder`                                        | Remind employers about 48h-unreviewed applications                                                  |
@@ -24576,7 +24576,7 @@ Note on time zones: cron patterns are evaluated in the container's clock (UTC in
 | 67  | `community-hourly`                 | `11 * * * *`      | `hourlyUpkeep` (`community/upkeep.ts`)                        | Close and archive ended posts, update Trending, restart stopped Bulk Post batches                   |
 | 68  | `community-nightly`                | `50 20 * * *`     | `nightlyUpkeep`                                               | 02:20 IST: empty Trash, clean up uploads, clear personal details (§13.6.12)                         |
 
-Registration options vary by job: most carry `attempts: 3` with exponential backoff at 5 s; the digests and the recommendation digest use a 60 s backoff; `db-backup` uses `attempts: 2` with 10 s backoff; `backup-cleanup` and `export-cleanup` use `attempts: 2` with 5 s backoff; `weekly-digest` uses 10 s; `flush-view-counters` overrides retention to `removeOnComplete: 50, removeOnFail: 100`; the remainder inherit the queue defaults.
+Registration options vary by job: most carry `attempts: 3` with exponential backoff at 5 s; the digests and the recommendation digest use a 60 s backoff; `export-cleanup` uses `attempts: 2` with 5 s backoff; `weekly-digest` uses 10 s; `flush-view-counters` overrides retention to `removeOnComplete: 50, removeOnFail: 100`; the remainder inherit the queue defaults.
 
 #### 16.8.1 `check-expired-jobs`
 
@@ -24693,21 +24693,13 @@ Enqueued on demand by `addDataExportJob({ userId, exportType, email?, format?, c
 
 **`RESUME_EXPORT`** — streams every candidate's stored resume out of R2 (`extractR2KeyFromUrl` → `downloadFileFromR2`) into an in-memory `archiver` ZIP at compression level 6, naming each entry `FirstName_LastName<ext>` with non-alphanumerics replaced by `_` and a numeric suffix on collision. Candidates with no resume, an unparseable key, or a failed download are counted as `skipped`. Zero successful resumes throws `No resumes available to export`. The ZIP is uploaded under `resume-exports/` and delivered as a 7-day signed URL via `resumeExportReady`, which reports both the included and skipped counts.
 
-#### 16.8.17 `db-backup`
+#### 16.8.17 `db-backup` (retired 18 Dec 2026)
 
-**Serves:** the business. Disaster recovery.
+Retired. It streamed a full `pg_dump` to `backups/db/` in the app's own R2 bucket (`R2_BUCKET_NAME`), which `assets.hireadda.in` serves publicly, under keys anyone could predict from the date (`hire_adda_<YYYYMMDD>0200000.sql.gz`). The 35 copies there were deleted the same day. `RETIRED_RECURRING_JOBS` in `scheduler.queue.ts` removes the schedule wherever it is still registered; the database's nightly dump is the `db-backup` CronJob, into the private backup bucket (§37.3.2).
 
-Requires `r2Client`; without it the job throws `R2 storage is not configured — cannot upload backup`. It shells out to:
+#### 16.8.18 `backup-cleanup` (retired 18 Dec 2026)
 
-```
-pg_dump "$DATABASE_URL" --no-owner --no-privileges --clean --if-exists
-```
-
-with `maxBuffer: 100MB` and a 300-second timeout, gzips the stdout, and uploads via `@aws-sdk/lib-storage`'s multipart `Upload` to `backups/db/hire_adda_<YYYYMMDDHHMMSS>.sql.gz` with `ContentType: application/gzip`. Success stamps Redis key `backup:last-success:db` with an ISO timestamp and logs the compressed size in MB. Failure stamps `backup:last-failure:db` and calls `notifyBackupFailure('database', message)`, which emails the `SUPER_ADMIN_EMAIL` address with an `ERROR` notification titled _Backup Failed: database_. Both the Redis tracking and the notification are best-effort.
-
-#### 16.8.18 `backup-cleanup`
-
-Paginates `ListObjectsV2Command` over the `backups/db/` prefix (following `NextContinuationToken`) and issues a `DeleteObjectCommand` for every object whose `LastModified` predates `BACKUP_RETENTION_DAYS` (default **30**). Stamps `backup:last-success:cleanup`. If R2 is unconfigured it logs a warning and returns `{ success: true, deleted: 0 }` rather than failing.
+Retired with `db-backup`: it pruned that job's copies from the app bucket.
 
 #### 16.8.19 `export-cleanup`
 
@@ -24988,7 +24980,7 @@ Retention and TTL constants worth knowing when tuning storage:
 
 | Constant                        | Value                                         | Where                        |
 | ------------------------------- | --------------------------------------------- | ---------------------------- |
-| `BACKUP_RETENTION_DAYS`         | 30 (env, `z.coerce.number()`)                 | `backup.worker.ts`           |
+| `BACKUP_RETENTION_DAYS`         | 30 (env, `z.coerce.number()`)                 | unused since 18 Dec 2026     |
 | `EXPORT_RETENTION_DAYS`         | 8                                             | `data-export.worker.ts`      |
 | `ADMIN_ACTIVITY_RETENTION_DAYS` | 90 (env)                                      | `admin-pbac-cron.worker.ts`  |
 | `WA_WEBHOOK_EVENT_TTL_DAYS`     | 14                                            | `whatsapp-cron.worker.ts`    |
@@ -32993,8 +32985,8 @@ and dispatched from `jobs/scheduler.worker.ts`:
 | `pbac-sweep-locks`          | `*/10 * * * *` | `ResourceLock`                                                                   |
 | `pbac-sweep-grants`         | `25 * * * *`   | `AdminPermissionGrant`, `AdminRoleAssignment`                                    |
 | `webhook-retry-sweep`       | `*/5 * * * *`  | `RazorpayWebhookEvent` re-enqueue (cap `WEBHOOK_RETRY_MAX_ATTEMPTS`, default 10) |
-| `db-backup`                 | `0 2 * * *`    | full database backup to R2                                                       |
-| `backup-cleanup`            | `0 4 * * 0`    | prune old R2 backups                                                             |
+| `db-backup`                 | retired        | retired 18 Dec 2026 (it wrote to the public bucket)                              |
+| `backup-cleanup`            | retired        | retired 18 Dec 2026 with `db-backup`                                             |
 | `export-cleanup`            | `0 5 * * *`    | delete expired CSV/XLSX/ZIP exports from R2                                      |
 
 ---
@@ -34816,11 +34808,11 @@ counterpart to the in-database retention of §21.7.
 
 #### Scheduled backups and their status
 
-Backups also run from the queue: `backend/src/jobs/backup.queue.ts` registers
-`repeat: { pattern: '0 2 * * *' }` for the daily dump and `repeat: { pattern: '0 4 * * 0' }`
-for the weekly one. Success timestamps are written to Redis, and the Makefile exposes
-`make backup-status` to read `backup:last-success:db` back out — so "did last night's
-backup run?" is a one-command question rather than a directory listing.
+Scheduled backups run as Kubernetes CronJobs: `db-backup` at 02:00 IST and `redis-backup` at
+02:30 IST, both into the private R2 backup bucket with uploads capped at 512 KB/s, and `make
+backup-status` lists their last run and last success. An in-app backup on the queue
+(`backup.queue.ts`) wrote its dumps to the public app bucket and was retired on 18 Dec 2026
+(§37.4).
 
 The Makefile wraps every database and backup operation in a named target:
 
@@ -59130,7 +59122,7 @@ Every distinct key family in the backend, with its owner and lifetime:
 | `agg:<companyId>:<window>`                                                                                                                 | review aggregate                                  | —                                           | Company review rollups                                                                                                                                                                                                 |
 | `ha:email-rate:<campaignId>:<sec>`, `ha:email-drate:<domain>:<sec>`, `ha:email-cap:h:<senderId>:<hour>`, `ha:email-cap:d:<senderId>:<day>` | email dispatch                                    | second/hour/day buckets                     | Email send throttles per campaign, per recipient domain, per sender                                                                                                                                                    |
 | `wa:camp-rate:<campaignId>:<sec>`, `wa:conv:<id>`, `wa:seen:<msgId>`, `wa:meta-analytics:<days>`                                           | WhatsApp services                                 | —                                           | WhatsApp campaign throttle, conversation cache, inbound dedup, analytics cache                                                                                                                                         |
-| `backup:last-success:db`, `backup:last-failure:db`, `backup:last-success:cleanup`                                                          | backup worker                                     | —                                           | Backup health markers                                                                                                                                                                                                  |
+| `backup:last-success:db`, `backup:last-failure:db`, `backup:last-success:cleanup`                                                          | retired backup worker                             | —                                           | No longer written (the in-app backup was retired on 18 Dec 2026)                                                                                                                                                       |
 | `email:bulk:progress`                                                                                                                      | email bulk service                                | —                                           | Live progress for offloaded bulk jobs                                                                                                                                                                                  |
 | `pending_plan_change:<entitlementId>`                                                                                                      | downgrade service                                 | —                                           | Scheduled plan change marker                                                                                                                                                                                           |
 | `ff:all`                                                                                                                                   | `config/feature-flags.ts`                         | —                                           | Cached feature-flag document                                                                                                                                                                                           |
@@ -62792,10 +62784,10 @@ Backups are deliberately layered. Velero protects the _shape_ of the cluster (ma
 | Redis RDB                                  | CronJob `redis-backup`                       | `30 2 * * *`  | `backups-pvc` + `s3://…/backups/redis/`                      | 30 d in R2 (self-pruning)                |
 | OpenSearch indices                         | CronJob `opensearch-snapshot`                | `0 3 * * *`   | S3 repo `hireadda_snapshots`, base path `backups/opensearch` | 30 d (self-pruning)                      |
 | Local backup-PVC hygiene                   | CronJob `backup-cleanup`                     | `0 4 * * 0`   | deletes from `backups-pvc`                                   | 30 d                                     |
-| PostgreSQL logical dump (app-side)         | BullMQ `db-backup` on `scheduler-queue`      | `0 2 * * *`   | `r2://<R2_BUCKET_NAME>/backups/db/`                          | via `BACKUP_RETENTION_DAYS` (default 30) |
-| App-side R2 pruning                        | BullMQ `backup-cleanup` on `scheduler-queue` | `0 4 * * 0`   | R2 prefix `backups/db/`                                      | `BACKUP_RETENTION_DAYS`                  |
+| PostgreSQL logical dump (app-side)         | BullMQ `db-backup` (retired 18 Dec 2026)     | —             | was `backups/db/` in the public app bucket                   | —                                        |
+| App-side R2 pruning                        | BullMQ `backup-cleanup` (retired)            | —             | —                                                            | —                                        |
 
-Two mechanisms deliberately write to the same R2 prefix (`backups/db/`) with the same filename convention `hire_adda_YYYYMMDD_HHMMSS.sql.gz`: the Kubernetes CronJob and the backend BullMQ worker. They are redundant on purpose — if the cluster's CronJob controller is wedged, the running backend still produces a dump; if the backend is down, the CronJob still runs.
+Until 18 Dec 2026 a second, app-side dump ran beside the CronJob, meant as a redundant copy. It did not write to the private bucket: it wrote to `backups/db/` of the app's own bucket (`R2_BUCKET_NAME`), which `assets.hireadda.in` serves publicly, so every night's full dump had a public, predictable address. It was retired and its copies deleted (§37.4). The CronJob is now the database's only nightly dump, beside Velero's daily backup of the volumes.
 
 ---
 
@@ -62964,7 +62956,7 @@ Four CronJobs in `infra/k8s/apps/cronjobs/` carry the datastore-native backups. 
 
 #### 37.3.2 `db-backup` — PostgreSQL logical dump → PVC → R2
 
-Schedule `0 2 * * *`; `successfulJobsHistoryLimit: 3`, `failedJobsHistoryLimit: 3`, `backoffLimit: 2`, `activeDeadlineSeconds: 600`.
+Schedule `0 2 * * *` (on the server's clock, IST); `successfulJobsHistoryLimit: 3`, `failedJobsHistoryLimit: 3`, `backoffLimit: 2`, `activeDeadlineSeconds: 10800`.
 
 The job is a two-stage pipeline. The **init container** `pg-dump` (`postgres:16-alpine`) waits for connectivity, then dumps:
 
@@ -63001,9 +62993,11 @@ aws s3 ls "s3://${BUCKET}/backups/db/" --endpoint-url "$ENDPOINT" | awk '{print 
 
 Retention is filename-derived rather than mtime-derived, which is immune to R2 re-writes changing `LastModified`. Credentials come from Secret `backup-r2-credentials` keys `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`, with `AWS_DEFAULT_REGION=auto`. Resources `64Mi`/`50m` request, `128Mi`/`200m` limit.
 
+Since 18 Dec 2026 the upload is capped at 512 KB/s: the script writes an AWS CLI config with `s3.max_bandwidth = 512KB/s` to `/tmp/aws-config` and points `AWS_CONFIG_FILE` at it. At full speed the dump left in about a minute, the kind of outbound burst Hostinger had complained about; a 264 MB dump now takes about 9 minutes, about 150 MB in any 5. This is also the database's only nightly dump (§37.4).
+
 #### 37.3.3 `redis-backup` — BGSAVE → RDB export → R2
 
-Schedule `30 2 * * *`; history limits 3/3, `backoffLimit: 2`, `activeDeadlineSeconds: 600`.
+Schedule `30 2 * * *` (IST); history limits 3/3, `backoffLimit: 2`, `activeDeadlineSeconds: 3600` (600 until 18 Dec 2026; the capped upload of a full 1 GB Redis would take about 35 minutes).
 
 Init container `redis-dump` (`redis:7-alpine`) performs a genuine point-in-time save rather than copying a live file. It waits for `PING`→`PONG` over six attempts, records `LASTSAVE`, issues `BGSAVE`, then polls `LASTSAVE` once a second for up to 120 seconds until the value changes — which is the only reliable signal that the background save finished — and only then exports:
 
@@ -63021,6 +63015,8 @@ redis-cli -h redis -a "$REDIS_PASSWORD" --no-auth-warning --rdb /backups/redis/d
 `REDIS_PASSWORD` is read from `configMapKeyRef` → ConfigMap `backend-config`, key `REDIS_PASSWORD`. Resources `32Mi`/`25m` request, `64Mi`/`100m` limit.
 
 The `r2-upload` container (same `amazon/aws-cli:2.22.35`, same credential wiring) uploads to `s3://hire-adda-velero-backups/backups/redis/redis_${TIMESTAMP}.rdb` and prunes objects matching `^redis_[0-9]{8}_` older than 30 days by the same filename-date comparison. Resources `64Mi`/`50m` request, `128Mi`/`200m` limit.
+
+Its upload is capped at 512 KB/s the same way as `db-backup`'s: a 108 MB dump takes about 3.5 minutes.
 
 #### 37.3.4 `opensearch-snapshot` — native S3 repository snapshots
 
@@ -63082,104 +63078,13 @@ Note the asymmetry: `opensearch-snapshot` needs **no** `443` egress because the 
 
 ---
 
-### 37.4 The application-side database backup job
+### 37.4 The application-side database backup job (retired 18 Dec 2026)
 
-Independently of Kubernetes, the backend schedules its own dump-and-upload through BullMQ. This is the path that survives a move off K3s entirely, and the path exercised by `make backup-status`.
+`backend/src/jobs/backup.queue.ts` and `backup.worker.ts` scheduled `db-backup` (daily 02:00 UTC) and `backup-cleanup` (Sundays 04:00 UTC) on `scheduler-queue`. The worker streamed `pg_dump | gzip` to `backups/db/hire_adda_<15 digits>.sql.gz` in `R2_BUCKET_NAME`, the app's own bucket, which `assets.hireadda.in` serves publicly. Started at 02:00:00, every key ended in `0200000`, so each night's full dump had a predictable public address.
 
-#### 37.4.1 Scheduling — `backend/src/jobs/backup.queue.ts`
+Found on 18 Dec 2026 (35 copies, 8.3 GB, from 14 Nov), the copies were deleted, the schedule removed and the code retired: `RETIRED_RECURRING_JOBS` in `scheduler.queue.ts` deletes both schedules wherever they are still registered, the backup failure email went with it, and the backend image no longer installs `postgresql-client-16`. Never write a backup to `R2_BUCKET_NAME`.
 
-Both jobs ride the consolidated `scheduler-queue` rather than owning queues of their own (`export const backupQueue = schedulerQueue` is kept only for backward compatibility). `scheduler.queue.ts` documents why: funnelling every periodic task through one queue cuts Redis blocking connections from eight to one, which matters on Redis Cloud's connection-capped tiers. Queue defaults are `attempts: 3`, exponential backoff at `5000 ms`, `removeOnComplete: true`, `removeOnFail: false`.
-
-```ts
-export const DB_BACKUP_JOB_NAME = 'db-backup';
-export const BACKUP_CLEANUP_JOB_NAME = 'backup-cleanup';
-
-scheduleRecurring(DB_BACKUP_JOB_NAME, '0 2 * * *', {
-  attempts: 2,
-  backoff: { type: 'exponential', delay: 10000 },
-});
-
-scheduleRecurring(BACKUP_CLEANUP_JOB_NAME, '0 4 * * 0', {
-  attempts: 2,
-  backoff: { type: 'exponential', delay: 5000 },
-});
-```
-
-Both override the queue default to `attempts: 2` — a backup that fails twice should page a human, not retry a third time against a database that is evidently unwell. `scheduler.worker.ts` dispatches by job name in a `switch`, routing `case 'db-backup': return handleDbBackup(job)` and `case 'backup-cleanup': return handleBackupCleanup(job)`.
-
-#### 37.4.2 `handleDbBackup` — `backend/src/jobs/backup.worker.ts`
-
-The handler shells out to `pg_dump`, gzips in-process, and streams to R2 with the SDK's multipart `Upload`:
-
-```ts
-const TIMEOUT_MS = 300_000; // 5 min for backup operations
-const BACKUP_FOLDER = 'backups/db';
-
-const { stdout: sqlDump } = await Promise.race([
-  execAsync(`pg_dump "${env.DATABASE_URL}" --no-owner --no-privileges --clean --if-exists`, {
-    maxBuffer: 100 * 1024 * 1024,
-    timeout: TIMEOUT_MS,
-  }),
-  new Promise<never>((_r, reject) =>
-    setTimeout(() => reject(new Error('pg_dump timeout after 5min')), TIMEOUT_MS),
-  ),
-]);
-
-const compressed = await gzipAsync(Buffer.from(sqlDump, 'utf-8'));
-const timestamp = new Date()
-  .toISOString()
-  .replace(/[-:T.Z]/g, '')
-  .slice(0, 15);
-const key = `${BACKUP_FOLDER}/hire_adda_${timestamp}.sql.gz`;
-await new Upload({
-  client: r2Client,
-  params: {
-    Bucket: R2_BUCKET_NAME,
-    Key: key,
-    Body: compressed,
-    ContentType: 'application/gzip',
-  },
-}).done();
-```
-
-The `Promise.race` is belt-and-braces around `execAsync`'s own `timeout` option; `maxBuffer` is 100 MB, the ceiling on an in-memory dump. If `r2Client` is `null` — `backend/src/config/r2.ts` returns `null` unless `CLOUDFLARE_ACCOUNT_ID`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` are all present — the handler throws `R2 storage is not configured — cannot upload backup` rather than silently succeeding.
-
-**Observability.** Three Redis keys record outcomes, written best-effort (a failure to record must never fail a successful backup):
-
-| Key                           | Written when                      |
-| ----------------------------- | --------------------------------- |
-| `backup:last-success:db`      | dump uploaded to R2               |
-| `backup:last-failure:db`      | any exception in `handleDbBackup` |
-| `backup:last-success:cleanup` | cleanup pass completed            |
-
-On failure the handler calls `notifyBackupFailure('database', message)`, which dynamically imports `notification.service` and, when `env.SUPER_ADMIN_EMAIL` is set, sends `{ userId: 'system', title: 'Backup Failed: database', type: 'ERROR', category: 'system', channels: ['email'] }` — itself wrapped in `.catch(() => {})` so a notification outage cannot mask the original error, which is then re-thrown to mark the BullMQ job failed.
-
-#### 37.4.3 `handleBackupCleanup`
-
-Retention is `env.BACKUP_RETENTION_DAYS`, validated in `config/env.ts` as `z.coerce.number().default(30)` (`BACKUP_DIR` defaults to `./backups`). The handler paginates the whole prefix with `ListObjectsV2Command` + `ContinuationToken`, deleting any object whose `LastModified` predates `now − retentionDays`:
-
-```ts
-do {
-  const listResponse = await r2Client.send(
-    new ListObjectsV2Command({
-      Bucket: R2_BUCKET_NAME,
-      Prefix: `${BACKUP_FOLDER}/`,
-      ContinuationToken: continuationToken,
-    }),
-  );
-  for (const obj of listResponse.Contents ?? []) {
-    if (obj.LastModified && obj.LastModified < cutoffDate && obj.Key) {
-      await r2Client.send(new DeleteObjectCommand({ Bucket: R2_BUCKET_NAME, Key: obj.Key }));
-      deleted++;
-    }
-  }
-  continuationToken = listResponse.IsTruncated ? listResponse.NextContinuationToken : undefined;
-} while (continuationToken);
-```
-
-Unlike the backup handler, an unconfigured `r2Client` here logs a warning and returns `{ success: true, deleted: 0 }` — nothing to prune is not an error.
-
-#### 37.4.4 Operator surface — Makefile targets
+#### 37.4.1 Operator surface — Makefile targets
 
 ```make
 backup-db:              ## Create DB backup locally (pg_dump → ./backups/)
@@ -63191,10 +63096,10 @@ backup-db-restore:      ## Restore database from local backup (FILE=path/to/back
 backup-cleanup:         ## Remove old local backups beyond retention period
 	bash infra/scripts/backup-cleanup.sh
 
-backup-status:          ## Show last automated backup timestamps from Redis
+backup-status:          ## Show the backup CronJobs' last runs (on the server, or with its kubeconfig)
 ```
 
-`backup-status` runs an inline Node script against `REDIS_URL` (default `redis://localhost:6379`) that reads the three tracking keys and prints `DB last success`, `DB last failure` and `Cleanup last run`, substituting `never` / `none` when a key is absent. That is the fastest available answer to "did last night's backup actually run?".
+`backup-status` lists the `db-backup`, `redis-backup` and `opensearch-snapshot` CronJobs with their last run and last success (`kubectl get cronjob … -o custom-columns`).
 
 ---
 
@@ -63363,7 +63268,7 @@ The Helm release name is `sealed-secrets`, which fixes the flags every future `k
 | Bootstrap admin                       | `SUPER_ADMIN_EMAIL`, `SUPER_ADMIN_PASSWORD`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | Frontend build-time (`NEXT_PUBLIC_*`) | `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_SOCKET_URL`, `NEXT_PUBLIC_SUPPORT_EMAIL`, `NEXT_PUBLIC_MAINTENANCE_MODE`, `NEXT_PUBLIC_ENABLE_MOCK_DATA`, `NEXT_PUBLIC_R2_PUBLIC_URL`, `NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME`, `NEXT_PUBLIC_RAZORPAY_KEY_ID`, `NEXT_PUBLIC_GOOGLE_CLIENT_ID`, `NEXT_PUBLIC_LINKEDIN_CLIENT_ID`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `NEXT_PUBLIC_WEBAUTHN_RP_ID`, `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `NEXT_PUBLIC_NOMINATIM_BASE_URL`, `NEXT_PUBLIC_SENTRY_DSN`, `NEXT_PUBLIC_GA_ID`, `NEXT_PUBLIC_GTM_ID`, `NEXT_PUBLIC_POSTHOG_KEY`, `NEXT_PUBLIC_POSTHOG_HOST`, `NEXT_PUBLIC_CLARITY_ID`, `NEXT_PUBLIC_CONTENTSQUARE_ID`, `NEXT_PUBLIC_CF_BEACON_TOKEN`, `NEXT_PUBLIC_FB_PIXEL_ID`, `NEXT_PUBLIC_TWITTER_PIXEL_ID`, `NEXT_PUBLIC_REDDIT_PIXEL_ID`, `NEXT_PUBLIC_QUORA_PIXEL_ID`, and the Firebase set `NEXT_PUBLIC_FIREBASE_API_KEY`, `NEXT_PUBLIC_FIREBASE_APP_ID`, `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`, `NEXT_PUBLIC_FIREBASE_DATABASE_URL`, `NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID`, `NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID`, `NEXT_PUBLIC_FIREBASE_PROJECT_ID`, `NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET`, `NEXT_PUBLIC_FIREBASE_VAPID_KEY` |
 
-Two observations for an operator. First, `POSTGRES_PASSWORD` appears both here and in the standalone `postgres-secrets` SealedSecret; rotating the database password means re-sealing **both**, or the StatefulSet and the backend will disagree. Second, `BACKUP_DIR` and `BACKUP_RETENTION_DAYS` are sealed here, which is what feeds `handleBackupCleanup`'s retention window (§37.4.3) — changing backup retention on the running platform is a re-seal, not a `kubectl edit`.
+Two observations for an operator. First, `POSTGRES_PASSWORD` appears both here and in the standalone `postgres-secrets` SealedSecret; rotating the database password means re-sealing **both**, or the StatefulSet and the backend will disagree. Second, `BACKUP_DIR` and `BACKUP_RETENTION_DAYS` are sealed here; they fed the in-app backup cleanup, retired on 18 Dec 2026 (§37.4), and nothing reads them now. The backup CronJobs keep their own 30-day retention in their scripts.
 
 Most files carry a `spec.template` block that reproduces the target Secret's `metadata` (name, namespace, labels) and `type: Opaque`, so the generated Secret arrives correctly labelled — `app.kubernetes.io/name`, `app.kubernetes.io/component` (`backup`, `alerting`, `telemetry`, `dns-01-solver`) and `app.kubernetes.io/part-of: hire-adda`.
 

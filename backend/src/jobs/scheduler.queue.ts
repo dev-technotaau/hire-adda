@@ -51,7 +51,16 @@ const recurringJobs = new Map<string, { pattern: string; opts?: RecurringJobOpti
  * rolling deploy it is usually a job a newer version has just added, and an
  * older pod deleting it would leave it unscheduled until the next restart.
  */
-const RETIRED_RECURRING_JOBS: ReadonlySet<string> = new Set<string>([]);
+export const RETIRED_RECURRING_JOBS: ReadonlySet<string> = new Set<string>([
+  // The in-app database backup (18 Dec 2026). It wrote full pg_dumps to
+  // backups/db/ in the app's R2 bucket, which assets.hireadda.in serves
+  // publicly, under keys anyone could predict from the date. The database's
+  // nightly copy is the Kubernetes CronJob db-backup, into the private backup
+  // bucket (infra/k8s/apps/cronjobs/db-backup.yaml). backup-cleanup pruned
+  // those public copies.
+  'db-backup',
+  'backup-cleanup',
+]);
 
 /**
  * Declare a recurring job on the scheduler queue. The `*.queue.ts` files call

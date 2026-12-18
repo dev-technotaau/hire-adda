@@ -30,6 +30,13 @@ import { REQUIREMENTS_RULES_VERSION } from './requirements';
  * edited stay theirs; a job whose newer content waits on a held run waits
  * too (that run brings its reading with it when it's applied). Only what
  * changed is written, so the search index follows only those jobs.
+ *
+ * A record whose description retention has removed (`rawDroppedAt`, an ended
+ * job past its source's retention) has nothing left to read, so the walk
+ * passes it by. A record it can't read is logged and skipped, so one record
+ * never stops the walk (from about 4 Dec to 18 Dec 2026 every run failed on
+ * the same record and the walk stood still). A database error still fails
+ * the run, and the next run reads the batch again.
  */
 
 /** Records read per run: 12 runs an hour for 7 hours read 33,600 a night. */
@@ -73,7 +80,14 @@ const POST_SELECT = {
 
 type WalkRow = Pick<
   ExternalJobLink,
-  'id' | 'sourceId' | 'boardId' | 'lockedFields' | 'overrides' | 'pendingRunId' | 'normalised'
+  | 'id'
+  | 'sourceId'
+  | 'boardId'
+  | 'lockedFields'
+  | 'overrides'
+  | 'pendingRunId'
+  | 'rawDroppedAt'
+  | 'normalised'
 > & { jobPost: Prisma.JobPostGetPayload<{ select: typeof POST_SELECT }> | null };
 
 /** Field policies by source and board, loaded once per batch. */
@@ -98,23 +112,34 @@ function fieldPolicyCache() {
 }
 
 /**
+ * The reading failed on a record's stored content (not on the database): the
+ * walk skips that record and goes on.
+ */
+class UnreadableRecord extends Error {}
+
+/**
  * The reading's columns a record's job should have now, and what differs
- * from what it has. Null: nothing to read (no job, held content, no text).
+ * from what it has. Null: nothing to read (no job, held content, no text, or
+ * a description retention has removed).
  */
 async function changesFor(
   row: WalkRow,
   fieldsFor: (sourceId: string, boardId: string | null) => Promise<FieldPolicy | null>
 ): Promise<Record<string, unknown> | null> {
   const post = row.jobPost;
-  if (!post || row.pendingRunId) return null;
+  if (!post || row.pendingRunId || row.rawDroppedAt) return null;
   const job = normalisedOf(row);
   if (!job) return null;
   const sourceFields = await fieldsFor(row.sourceId, row.boardId);
   if (!sourceFields) return null;
-  const overrides = parseOverrides(row.overrides);
-  const fields = { ...sourceFields, ...(overrides.fields ?? {}) } as FieldPolicy;
-  const content = applyEdits(contentFor(job, fields), overrides);
-  return readingChanges(post as unknown as Record<string, unknown>, content, row.lockedFields);
+  try {
+    const overrides = parseOverrides(row.overrides);
+    const fields = { ...sourceFields, ...(overrides.fields ?? {}) } as FieldPolicy;
+    const content = applyEdits(contentFor(job, fields), overrides);
+    return readingChanges(post as unknown as Record<string, unknown>, content, row.lockedFields);
+  } catch (err) {
+    throw new UnreadableRecord(err instanceof Error ? err.message : String(err));
+  }
 }
 
 const ROW_SELECT = {
@@ -124,6 +149,7 @@ const ROW_SELECT = {
   lockedFields: true,
   overrides: true,
   pendingRunId: true,
+  rawDroppedAt: true,
   normalised: true,
   jobPost: { select: POST_SELECT },
 } satisfies Prisma.ExternalJobLinkSelect;
@@ -142,17 +168,20 @@ export async function readWalkState(): Promise<RequirementsWalkState | null> {
 export async function readStoredRequirements(): Promise<{
   read: number;
   filled: number;
+  skipped: number;
   done: boolean;
 }> {
   const state = await readWalkState();
   const same = state?.version === REQUIREMENTS_RULES_VERSION;
-  if (same && state?.done) return { read: 0, filled: 0, done: true };
+  if (same && state?.done) return { read: 0, filled: 0, skipped: 0, done: true };
   const cursor = same ? (state?.cursor ?? null) : null;
 
   const rows = await prisma.externalJobLink.findMany({
     where: {
       ...(cursor ? { id: { gt: cursor } } : {}),
       jobPostId: { not: null },
+      // Retention removed the description: nothing left to read.
+      rawDroppedAt: null,
     },
     orderBy: { id: 'asc' },
     take: BATCH,
@@ -161,8 +190,21 @@ export async function readStoredRequirements(): Promise<{
 
   const fieldsFor = fieldPolicyCache();
   let filled = 0;
+  let skipped = 0;
   for (const row of rows) {
-    const data = await changesFor(row, fieldsFor);
+    let data: Record<string, unknown> | null;
+    try {
+      data = await changesFor(row, fieldsFor);
+    } catch (err) {
+      // A database or policy error fails the run; the next run reads the batch again.
+      if (!(err instanceof UnreadableRecord)) throw err;
+      skipped += 1;
+      logger.warn('Description walk: skipped a record it could not read', {
+        linkId: row.id,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      continue;
+    }
     if (!data || Object.keys(data).length === 0 || !row.jobPost) continue;
     await prisma.jobPost.update({
       where: { id: row.jobPost.id },
@@ -183,10 +225,15 @@ export async function readStoredRequirements(): Promise<{
     finishedAt: done ? now : null,
   };
   await redis.set(STATE_KEY, JSON.stringify(next));
-  if (filled > 0 || done) {
-    logger.info('Read stored external jobs’ descriptions', { read: rows.length, filled, done });
+  if (filled > 0 || skipped > 0 || done) {
+    logger.info('Read stored external jobs’ descriptions', {
+      read: rows.length,
+      filled,
+      skipped,
+      done,
+    });
   }
-  return { read: rows.length, filled, done };
+  return { read: rows.length, filled, skipped, done };
 }
 
 /**

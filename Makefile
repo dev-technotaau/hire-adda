@@ -173,7 +173,9 @@ deploy-status:          ## Show deployment state (active color, tags, weights)
 	bash infra/scripts/deploy.sh --status
 
 # ─── Backup & Recovery ──────────────────────────────────
-# Automated: BullMQ runs pg_dump → R2 daily at 2AM UTC
+# Automated: the db-backup and redis-backup CronJobs upload to the private R2
+# backup bucket nightly (infra/k8s/apps/cronjobs); the in-app BullMQ backup
+# wrote to the public app bucket and was retired on 18 Dec 2026
 # Manual: Use these commands from your local machine
 backup-db:              ## Create DB backup locally (pg_dump → ./backups/)
 	bash infra/scripts/db-backup.sh
@@ -184,22 +186,9 @@ backup-db-restore:      ## Restore database from local backup (FILE=path/to/back
 backup-cleanup:         ## Remove old local backups beyond retention period
 	bash infra/scripts/backup-cleanup.sh
 
-backup-status:          ## Show last automated backup timestamps from Redis
-	@echo "=== Backup Status (Redis) ===" && \
-	cd backend && node -e " \
-		const Redis = require('ioredis'); \
-		const r = new Redis(process.env.REDIS_URL || 'redis://localhost:6379'); \
-		Promise.all([ \
-			r.get('backup:last-success:db'), \
-			r.get('backup:last-failure:db'), \
-			r.get('backup:last-success:cleanup'), \
-		]).then(([ds,df,cl]) => { \
-			console.log('DB last success:       ', ds || 'never'); \
-			console.log('DB last failure:       ', df || 'none'); \
-			console.log('Cleanup last run:      ', cl || 'never'); \
-			r.quit(); \
-		}).catch(e => { console.error(e.message); r.quit(); }); \
-	"
+backup-status:          ## Show the backup CronJobs' last runs (on the server, or with its kubeconfig)
+	kubectl get cronjob db-backup redis-backup opensearch-snapshot -n hire-adda \
+		-o custom-columns=NAME:.metadata.name,LAST-RUN:.status.lastScheduleTime,LAST-SUCCESS:.status.lastSuccessfulTime
 
 # ─── SSL / Let's Encrypt ───────────────────────────────
 ssl-init:               ## Request initial Let's Encrypt certs for hireadda.in

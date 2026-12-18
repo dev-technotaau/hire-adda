@@ -6,14 +6,14 @@ Hire Adda runs on **Render** (backend) + **Managed PostgreSQL** (Neon/Supabase/e
 
 ### Infrastructure
 
-| Component                 | Provider                | Backup Strategy                                                   |
-| ------------------------- | ----------------------- | ----------------------------------------------------------------- |
-| PostgreSQL                | Managed (Neon/Supabase) | **Automated**: BullMQ → `pg_dump` → Cloudflare R2 (daily 2AM UTC) |
-| OpenSearch                | Managed service         | Provider handles snapshots (check provider dashboard)             |
-| Redis                     | Upstash/Cloud           | Ephemeral cache — no backup needed                                |
-| Resumes & Files           | Cloudflare R2           | Provider-managed durability (11 nines)                            |
-| Avatars                   | Cloudinary              | Provider-managed redundancy                                       |
-| Firebase (RTDB/Firestore) | Google                  | Google-managed backups                                            |
+| Component                 | Provider                  | Backup Strategy                                                                      |
+| ------------------------- | ------------------------- | ------------------------------------------------------------------------------------ |
+| PostgreSQL                | In-cluster (`postgres-0`) | **Automated**: CronJob `db-backup` → `pg_dump` → private R2 bucket (daily 02:00 IST) |
+| OpenSearch                | Managed service           | Provider handles snapshots (check provider dashboard)                                |
+| Redis                     | Upstash/Cloud             | Ephemeral cache — no backup needed                                                   |
+| Resumes & Files           | Cloudflare R2             | Provider-managed durability (11 nines)                                               |
+| Avatars                   | Cloudinary                | Provider-managed redundancy                                                          |
+| Firebase (RTDB/Firestore) | Google                    | Google-managed backups                                                               |
 
 ---
 
@@ -21,30 +21,20 @@ Hire Adda runs on **Render** (backend) + **Managed PostgreSQL** (Neon/Supabase/e
 
 ### How It Works
 
-1. **BullMQ scheduler** triggers `db-backup` job daily at 2:00 AM UTC
-2. The backup worker runs `pg_dump` against `DATABASE_URL`
-3. Output is **gzipped** in memory (no local filesystem needed — works on Render)
-4. Compressed backup is **uploaded to Cloudflare R2** at `backups/db/hire_adda_YYYYMMDD_HHMMSS.sql.gz`
-5. Weekly cleanup job deletes R2 backups older than `BACKUP_RETENTION_DAYS` (default 30)
+1. The Kubernetes CronJob `db-backup` (`infra/k8s/apps/cronjobs/db-backup.yaml`) runs daily at 02:00 on the server's clock (IST).
+2. Its `pg-dump` step dumps the database and gzips it onto the `backups-pvc` volume.
+3. Its `r2-upload` step uploads the file, at most 512 KB/s, to the **private** R2 bucket `hire-adda-velero-backups` at `backups/db/hire_adda_YYYYMMDD_HHMMSS.sql.gz`, then deletes copies there older than 30 days.
+4. `redis-backup` (02:30 IST) does the same for Redis under `backups/redis/`, `opensearch-snapshot` (03:00 IST) snapshots OpenSearch to R2, and Velero backs up the cluster daily.
+
+**Never put a backup in the app's own R2 bucket (`R2_BUCKET_NAME`):** `assets.hireadda.in` serves all of it publicly. Until 18 Dec 2026 an in-app BullMQ job (`db-backup`) wrote a full dump there every night, under names anyone could predict from the date. It was retired that day and its 35 copies deleted; `RETIRED_RECURRING_JOBS` (`backend/src/jobs/scheduler.queue.ts`) removes its schedule wherever it is still registered.
 
 ### Backup Status
 
-Status is tracked in Redis:
-
-- `backup:last-success:db` — last successful backup timestamp
-- `backup:last-failure:db` — last failure timestamp
-- `backup:last-success:cleanup` — last cleanup run
-
-Check via: `make backup-status`
+`make backup-status` (on the server, or with its kubeconfig) shows each backup CronJob's last run and last success.
 
 ### Failure Alerts
 
-When a backup fails, the worker:
-
-1. Logs the error via Winston (visible in Render logs)
-2. Records the failure in Redis
-3. Sends email notification if `SUPER_ADMIN_EMAIL` + SMTP are configured
-4. Sentry captures the error if `SENTRY_DSN` is configured
+A failed backup Job raises the Kubernetes job alerts of kube-prometheus-stack's default rules (such as `KubeJobFailed`) through Alertmanager.
 
 ---
 
@@ -115,7 +105,7 @@ Redis is ephemeral — just restart the service:
 
 ### Scenario 1: PostgreSQL Database Loss
 
-1. **Identify** the most recent R2 backup in `backups/db/` folder (via Cloudflare dashboard)
+1. **Identify** the most recent backup in `backups/db/` of the private R2 bucket `hire-adda-velero-backups` (via Cloudflare dashboard), or the newest file on `backups-pvc`
 2. **Download** the backup file from R2
 3. **Restore**: `bash scripts/db-restore.sh <backup.sql.gz> --confirm`
 4. **Reindex**: `npx ts-node scripts/reindex-all.ts`
