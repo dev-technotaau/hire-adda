@@ -183,6 +183,12 @@ config:
         tls             Off
         Replace_Dots    On
         Trace_Error     On
+        # With Trace_Error On the whole bulk reply is read, and the default
+        # 512KB is too small for a batch of a few thousand lines: "cannot
+        # increase buffer", 5 retries, then the batch is dropped. A crash-
+        # looping pod's error flood lost 20,728 records from OpenSearch this
+        # way on 21 Dec (Loki kept them). 8MB is far below the pod's 384Mi.
+        Buffer_Size     8MB
         # A batch with one refused line is retried whole, and with random
         # ids every retry stored its good lines again (17 Dec's index was
         # ~1.8x the usual size). Ids from each record's content, written
