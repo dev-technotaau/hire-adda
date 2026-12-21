@@ -1,6 +1,6 @@
 # R2 storage: private by default
 
-**Status: decided 21 Dec 2026; Phase 1 built 21 Dec, not yet committed or deployed.** The owner took every recommendation in §8 (R-D7: yes, encrypt identity documents; R-D9: inventory run). On 21 Dec the owner turned off the public bucket's `r2.dev` address (it now answers 401) and created `hire-adda-private`. The existing R2 credentials reach every bucket, the new one included (checked: list, write, read, delete), so no new token is made (§2.2). What was built, and where it differs from the first draft below, is in §9.
+**Status: decided 21 Dec 2026; Phase 1 live since 21 Dec (56199da6); Phase 3's switches on 21 Dec, the copy next (§9.7).** The owner took every recommendation in §8 (R-D7: yes, encrypt identity documents; R-D9: inventory run). On 21 Dec the owner turned off the public bucket's `r2.dev` address (it now answers 401) and created `hire-adda-private`. The existing R2 credentials reach every bucket, the new one included (checked: list, write, read, delete), so no new token is made (§2.2). What was built, and where it differs from the first draft below, is in §9.
 
 **Why now.** On 18 Dec 2026 we found that the app's own nightly database backup had written full database dumps to the app's file bucket since 12 Oct 2026, and that bucket is public. The copies were deleted and the job retired (commit 4abdd6b7). The same bucket still holds résumés, identity documents, invoices, support email attachments and WhatsApp media, all reachable by anyone who has a file's name, at two public addresses. Every file name was inside those dumps, so this plan treats every existing name as known to outsiders.
 
@@ -408,6 +408,14 @@ The owner's steps:
 3. **The edge rule on `assets.hireadda.in`: the allowlist, as soon as Phase 1 is live.** From that deploy on, nothing uses a private file's public address any more: not the website, not the server's own code (the résumé parser was the last), not an email. So Phase 4's allowlist can replace Phase 0's list straight away, before any file is copied, and leaked file names stop working weeks earlier. It is a WAF custom rule on the zone, action Block: `(http.host eq "assets.hireadda.in" and not starts_with(http.request.uri.path, "/community/") and not starts_with(http.request.uri.path, "/email-assets/"))`. Then purge the cache for the host.
    - **Check:** a community image answers 200; a former résumé or invoice address answers 403.
    - **Undo:** turn the rule off.
+
+### 9.7 Progress
+
+- **21 Dec 2026, Phase 1 deployed** (56199da6, CD green, both canaries promoted). Checked from outside: the new file routes answer 401 signed out, with `default-src 'none'; frame-ancestors 'none'`; `/employer/exports/<id>` sends a signed-out visitor to the employer sign-in; the site's `connect-src` allows the account's bucket hosts.
+- **The read path, checked in production** (a backend pod, through `storage.service`, files opened and closed unread): one file from each private folder (résumés, generated and off-platform résumés, invoice PDF and JSON, the verification document, inbound email, WhatsApp media) is listed across both buckets and found in the public one by the fallback, with its size and type; `community/` reads from the public bucket alone.
+- **The copy, as a dry run in production:** 36 files to copy (11 résumés, 4 generated, 3 off-platform, 6 invoice PDFs, 6 invoice JSON, 1 verification document, 2 inbound email, 3 WhatsApp media), exit 0.
+- **Real traffic** had read no private file in the first 4.5 hours (one community upload), so the signed-in smoke checks (§9.6) are still the owner's.
+- **Phase 3's switches** (`R2_PRIVATE_WRITES` and `R2_SEAL_IDENTITY_DOCS` on) go out with a `hireadda.in/rolled-at` bump on the backend and the ingest worker, which restarts both on the same image. They don't wait for the smoke checks or the edge rule: those gate only the edge rule. The copy runs once both have rolled out, so nothing new can land in the public bucket after it has listed it; with sealing on, it seals the identity document as it copies.
 
 ## 10. Sources
 

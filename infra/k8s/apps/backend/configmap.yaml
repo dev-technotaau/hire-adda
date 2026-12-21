@@ -198,16 +198,18 @@ data:
   # and email-assets/ belongs in this bucket, which has no public address
   # (backend/src/storage/kinds.ts). The same R2 token reaches it.
   R2_PRIVATE_BUCKET_NAME: 'hire-adda-private'
-  # 'on' at the start of Phase 3, BEFORE the copy (PLAN.md §9.6). These R2_*
-  # settings are read when a pod starts: after changing one, restart the
-  # backend and the ingest worker.
-  R2_PRIVATE_WRITES: 'off'
+  # These R2_* settings are read when a pod starts: after changing one, bump
+  # hireadda.in/rolled-at in both apps/backend/deployment.yaml and
+  # apps/ingest-worker/deployment.yaml, so both restart and read it.
+  # 'on' since Phase 3 (21 Dec 2026), set BEFORE the copy (PLAN.md §9.6):
+  # new private files go to the private bucket only.
+  R2_PRIVATE_WRITES: 'on'
   # 'off' once the public copies are gone (PLAN.md Phase 5)
   R2_LEGACY_FALLBACK: 'on'
-  # 'on' once this release is fully rolled out (PLAN.md §9.6): identity
-  # documents are then sealed with a key derived from FIELD_ENCRYPTION_KEY,
-  # which older code can't open
-  R2_SEAL_IDENTITY_DOCS: 'off'
+  # 'on' since 21 Dec 2026 (the release that reads sealed files is everywhere):
+  # identity documents are sealed with a key derived from FIELD_ENCRYPTION_KEY.
+  # Never turn it back on under code older than 56199da6, which can't open them.
+  R2_SEAL_IDENTITY_DOCS: 'on'
   # The audit trail's private bucket (backend/src/audit/storage.ts): monthly
   # archives, exports and the daily chain anchors. Never public; the R2
   # token in SealedSecret needs read and write on it.

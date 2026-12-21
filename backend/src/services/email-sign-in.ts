@@ -1,5 +1,6 @@
 import net from 'net';
 import { currentRequest } from '../audit/context';
+import { env } from '../config/env';
 import { AppError } from '../middleware/error';
 
 /**
@@ -12,16 +13,53 @@ import { AppError } from '../middleware/error';
  * would ban the whole cluster for a week: app email, the support inbox,
  * webmail and the alerts all stop (2 Dec, and 18 to 21 Dec 2026).
  *
- * Two rules for the staff mailbox (the one-on-one webmail):
+ * Three rules for the staff mailbox (the one-on-one webmail):
  *  - Say who is signing in. Dovecot trusts 172.16.1.1
  *    (login_trusted_networks, infra/mail/config/dovecot.cf) to name the real
  *    client in an IMAP ID sent before signing in, so a staff member's typing
  *    mistakes count against their own address, never the cluster's. Only a
  *    request has someone behind it: a background connection names no one.
- *  - Never repeat a refused password. Signing in again with it can only
- *    fail again. The refusal stands until the account is saved again
- *    (evictImap) or the backend restarts.
+ *  - On our own mail server, only IMAP checks a password. An SMTP sign-in
+ *    can't name anyone, so its failures always count against the cluster.
+ *    There IMAP and SMTP are one mailbox with one password: sending signs in
+ *    exactly as IMAP does, and only after IMAP has accepted the password.
+ *  - Never repeat a refused password, IMAP or SMTP. Signing in again with it
+ *    can only fail again. The refusal stands until the account is saved
+ *    again (evictImap) or the backend restarts.
  */
+
+/** The names an account can give our own mail server (infra/mail/DNS-RECORDS.md). */
+const PUBLIC_MAIL_HOST = 'mail.hireadda.in';
+/** The cluster service the app's own mail goes through (also IMAP_HOST in production). */
+const CLUSTER_MAIL_SERVICE = 'mailserver-external';
+
+export function isOwnMailServer(host: string | null | undefined): boolean {
+  const h = (host ?? '').trim().toLowerCase().replace(/\.$/, '');
+  if (!h) return false;
+  if (h === PUBLIC_MAIL_HOST) return true;
+  if (h === CLUSTER_MAIL_SERVICE || h.startsWith(`${CLUSTER_MAIL_SERVICE}.`)) return true;
+  const systemHost = (env.IMAP_HOST ?? '').trim().toLowerCase();
+  return systemHost !== '' && h === systemHost;
+}
+
+/** Both of the account's servers are ours: its SMTP sign-in is its IMAP sign-in. */
+export function onOwnMailServer(a: { imapHost: string; smtpHost: string }): boolean {
+  return isOwnMailServer(a.imapHost) && isOwnMailServer(a.smtpHost);
+}
+
+/**
+ * Our server for one of IMAP and SMTP and another for the other: then the SMTP
+ * password would be a separate one, checked only by an SMTP sign-in on our server.
+ */
+export function assertOneServerKind(a: { imapHost: string; smtpHost: string }): void {
+  if (isOwnMailServer(a.imapHost) !== isOwnMailServer(a.smtpHost)) {
+    throw new AppError(
+      `Use ${PUBLIC_MAIL_HOST} for both IMAP and SMTP, or for neither.`,
+      400,
+      'EMAIL_ACCOUNT_SERVERS_SPLIT'
+    );
+  }
+}
 
 /**
  * Never a visitor's address: private networks (the cluster and the Docker bridge
@@ -77,8 +115,21 @@ export function isSignInRefused(err: unknown): boolean {
   return e.authenticationFailed === true && e.serverResponseCode !== 'UNAVAILABLE';
 }
 
-/** Accounts whose password the mail server refused, in this process. */
+/**
+ * nodemailer's error for a refused SMTP sign-in (535 and the like, or no
+ * credentials at all). A 4xx answer means "try again later", not a wrong password.
+ */
+export function isSmtpSignInRefused(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as { code?: unknown; responseCode?: unknown };
+  if (e.code !== 'EAUTH') return false;
+  return !(typeof e.responseCode === 'number' && e.responseCode < 500);
+}
+
+/** Accounts whose IMAP password the mail server refused, in this process. */
 const REFUSED = new Set<string>();
+/** Accounts whose SMTP password the mail server refused, in this process. */
+const SMTP_REFUSED = new Set<string>();
 
 export function markSignInRefused(accountId: string): void {
   REFUSED.add(accountId);
@@ -88,9 +139,18 @@ export function signInRefused(accountId: string): boolean {
   return REFUSED.has(accountId);
 }
 
+export function markSmtpRefused(accountId: string): void {
+  SMTP_REFUSED.add(accountId);
+}
+
+export function smtpRefused(accountId: string): boolean {
+  return SMTP_REFUSED.has(accountId);
+}
+
 /** The account was saved again (new details, perhaps a new password) or deleted. */
 export function clearSignInRefusal(accountId: string): void {
   REFUSED.delete(accountId);
+  SMTP_REFUSED.delete(accountId);
 }
 
 export function signInRefusedError(): AppError {
@@ -98,5 +158,13 @@ export function signInRefusedError(): AppError {
     "The mail server refused this mailbox's password. Update it in the account settings, then try again.",
     409,
     'EMAIL_ACCOUNT_SIGN_IN_REFUSED'
+  );
+}
+
+export function smtpSignInRefusedError(): AppError {
+  return new AppError(
+    "The mail server refused this mailbox's SMTP password. Update it in the account settings, then try again.",
+    409,
+    'EMAIL_ACCOUNT_SMTP_SIGN_IN_REFUSED'
   );
 }

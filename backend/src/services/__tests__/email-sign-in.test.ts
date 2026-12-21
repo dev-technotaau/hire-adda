@@ -8,9 +8,12 @@
  *    mistakes count against their own address.
  *  - The connection test stops after the IMAP sign-in is refused: no SMTP try.
  *  - A refused password is never tried again until the account is saved,
- *    neither by the pool nor by the live-update connection.
+ *    neither by the pool nor by the live-update connection, nor for sending.
+ *  - On our own mail server an SMTP sign-in (which names no one) only ever uses
+ *    the IMAP sign-in, and only after IMAP accepted it.
  */
 import type { Request, Response } from 'express';
+import type { EmailAccount } from '@prisma/client';
 
 jest.mock('imapflow', () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -45,10 +48,24 @@ jest.mock('imapflow', () => {
 });
 
 const verify = jest.fn();
-const createTransport = jest.fn(() => ({ verify, close: jest.fn() }));
+const smtpSend = jest.fn();
+/** buildMime compiles with a stream transport; anything else is an SMTP sign-in. */
+const createTransport = jest.fn((opts: Record<string, unknown>) =>
+  opts.streamTransport
+    ? {
+        sendMail: async () => ({
+          message: Buffer.from('raw message'),
+          envelope: { from: 'team@hireadda.in', to: ['someone@example.test'] },
+          messageId: '<m1@hireadda.in>',
+        }),
+      }
+    : { verify, sendMail: smtpSend, close: jest.fn() }
+);
 jest.mock('nodemailer', () => ({
   __esModule: true,
-  default: { createTransport: (...a: unknown[]) => createTransport(...(a as [])) },
+  default: {
+    createTransport: (...a: unknown[]) => createTransport(...(a as [Record<string, unknown>])),
+  },
 }));
 jest.mock('../../config/prisma', () => ({
   prisma: { emailAccount: { updateMany: jest.fn(() => Promise.resolve()) } },
@@ -57,14 +74,27 @@ jest.mock('../../config/logger', () => ({
   __esModule: true,
   default: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
+jest.mock('../storage.service', () => ({
+  downloadFileFromR2: jest.fn(),
+  putBufferToR2: jest.fn(),
+}));
+jest.mock('../../utils/encryption', () => ({
+  encryptField: (v: string) => `enc:${v}`,
+  decryptField: (v: string) => String(v).replace(/^enc:/, ''),
+  isEncryptionEnabled: () => true,
+}));
 
 import { auditContext } from '../../audit/context';
 import { testConnectivity } from '../email-account.service';
 import { closeAllImap, evictImap, withImap } from '../email-imap-pool';
 import { closeAllWatchers, watchMailbox } from '../email-idle.service';
+import { sendMessage } from '../email-mailbox.service';
 import {
+  assertOneServerKind,
   clearSignInRefusal,
+  isOwnMailServer,
   isSignInRefused,
+  isSmtpSignInRefused,
   originatingClientInfo,
   signInRefused,
 } from '../email-sign-in';
@@ -127,12 +157,58 @@ const creds = (id: string) => ({
   pass: 'secret',
 });
 
+/** Our own server: the separately typed SMTP user and password must never be used. */
+const OWN_FORM = {
+  ...FORM,
+  email: 'team@hireadda.in',
+  imapHost: 'mail.hireadda.in',
+  imapUser: 'team@hireadda.in',
+  imapPass: 'right',
+  smtpHost: 'mail.hireadda.in',
+  smtpUser: 'typo@hireadda.in',
+  smtpPass: 'typed-differently',
+};
+
+const account = (id: string, host = 'mail.hireadda.in') =>
+  ({
+    id,
+    userId: 'u1',
+    name: 'Team',
+    email: 'team@hireadda.in',
+    imapHost: host,
+    imapPort: 993,
+    imapSecure: true,
+    imapUser: 'team@hireadda.in',
+    imapPassEnc: 'enc:right',
+    smtpHost: host,
+    smtpPort: 465,
+    smtpSecure: true,
+    smtpUser: 'typo@hireadda.in',
+    smtpPassEnc: 'enc:typed-differently',
+  }) as unknown as EmailAccount;
+
+const MESSAGE = { to: ['someone@example.test'], subject: 'Hello', text: 'Hi' } as never;
+
+/** SMTP sign-ins made (buildMime's stream transport doesn't count). */
+const smtpSignIns = () =>
+  createTransport.mock.calls.filter(([opts]) => !(opts as Record<string, unknown>).streamTransport)
+    .length;
+
+/** nodemailer's error for "535 5.7.8 Error: authentication failed". */
+const smtpRefusal = (responseCode = 535) =>
+  Object.assign(new Error(`Invalid login: ${responseCode} authentication failed`), {
+    code: 'EAUTH',
+    responseCode,
+  });
+
 beforeEach(() => {
   imap.made.length = 0;
   imap.script.length = 0;
   createTransport.mockClear();
   verify.mockReset();
   verify.mockResolvedValue(true);
+  smtpSend.mockReset();
+  smtpSend.mockResolvedValue({});
 });
 
 afterEach(async () => {
@@ -291,5 +367,131 @@ describe('the live-update connection', () => {
     const unwatch = await watchMailbox(creds('acc-4'), 'INBOX', jest.fn());
     expect(imap.made).toHaveLength(1);
     unwatch();
+  });
+});
+
+describe('our own mail server', () => {
+  it('is known by the names an account can give it', () => {
+    for (const host of [
+      'mail.hireadda.in',
+      ' MAIL.HIREADDA.IN. ',
+      'mailserver-external',
+      'mailserver-external.hire-adda.svc.cluster.local',
+    ]) {
+      expect(isOwnMailServer(host)).toBe(true);
+    }
+    for (const host of [
+      'imap.example.test',
+      '',
+      'mail.hireadda.in.example.test',
+      'other-mail.hireadda.in',
+      'mailserver-externalx',
+    ]) {
+      expect(isOwnMailServer(host)).toBe(false);
+    }
+  });
+
+  it('an account may not use it for only one of IMAP and SMTP', async () => {
+    expect(() =>
+      assertOneServerKind({ imapHost: 'mail.hireadda.in', smtpHost: 'smtp.example.test' })
+    ).toThrow(expect.objectContaining({ statusCode: 400, code: 'EMAIL_ACCOUNT_SERVERS_SPLIT' }));
+    expect(() =>
+      assertOneServerKind({ imapHost: 'imap.example.test', smtpHost: 'smtp.example.test' })
+    ).not.toThrow();
+
+    await expect(
+      asRequest('203.0.113.9', () =>
+        testConnectivity('u1', { ...OWN_FORM, smtpHost: 'smtp.example.test' })
+      )
+    ).rejects.toMatchObject({ code: 'EMAIL_ACCOUNT_SERVERS_SPLIT' });
+    expect(imap.made).toHaveLength(0);
+    expect(smtpSignIns()).toBe(0);
+  });
+
+  it('the test signs in to SMTP only with the IMAP sign-in it just proved', async () => {
+    imap.script.push(ok());
+    const result = await asRequest('203.0.113.9', () => testConnectivity('u1', OWN_FORM));
+
+    expect(result).toEqual({ imap: { ok: true }, smtp: { ok: true } });
+    expect(createTransport).toHaveBeenCalledWith(
+      expect.objectContaining({
+        host: 'mail.hireadda.in',
+        auth: { user: 'team@hireadda.in', pass: 'right' },
+      })
+    );
+  });
+
+  it('the test does not sign in to SMTP until IMAP has accepted the password', async () => {
+    imap.script.push(async () => {
+      throw new Error('Failed to establish connection in required time');
+    });
+    const result = await asRequest('203.0.113.9', () => testConnectivity('u1', OWN_FORM));
+
+    expect(result.imap.ok).toBe(false);
+    expect(result.smtp.error).toMatch(/^Not tried: on our mail server sending uses the IMAP/);
+    expect(smtpSignIns()).toBe(0);
+  });
+});
+
+describe('sending from a staff mailbox', () => {
+  it('on our own server checks the password over IMAP first, naming the staff member', async () => {
+    imap.script.push(refused());
+
+    await expect(
+      asRequest('203.0.113.9', () => sendMessage(account('acc-5'), MESSAGE))
+    ).rejects.toMatchObject({ statusCode: 409, code: 'EMAIL_ACCOUNT_SIGN_IN_REFUSED' });
+    expect(imap.made[0].options.clientInfo).toEqual({ 'x-originating-ip': '203.0.113.9' });
+    expect(smtpSignIns()).toBe(0);
+  });
+
+  it('on our own server signs in to SMTP with the IMAP sign-in', async () => {
+    imap.script.push(ok());
+
+    await expect(
+      asRequest('203.0.113.9', () => sendMessage(account('acc-6'), MESSAGE))
+    ).resolves.toMatchObject({ messageId: '<m1@hireadda.in>' });
+    expect(createTransport).toHaveBeenCalledWith(
+      expect.objectContaining({
+        host: 'mail.hireadda.in',
+        auth: { user: 'team@hireadda.in', pass: 'right' },
+      })
+    );
+    expect(smtpSend).toHaveBeenCalledTimes(1);
+  });
+
+  it('never repeats a refused SMTP password until the account is saved', async () => {
+    const elsewhere = account('acc-7', 'mail.example.test');
+    smtpSend.mockRejectedValueOnce(smtpRefusal());
+
+    await expect(sendMessage(elsewhere, MESSAGE)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'EMAIL_ACCOUNT_SMTP_SIGN_IN_REFUSED',
+    });
+    expect(smtpSignIns()).toBe(1);
+
+    // The next send does not sign in at all
+    await expect(sendMessage(elsewhere, MESSAGE)).rejects.toMatchObject({
+      code: 'EMAIL_ACCOUNT_SMTP_SIGN_IN_REFUSED',
+    });
+    expect(smtpSignIns()).toBe(1);
+
+    // Saving the account (updateAccount → evictImap) allows one new try
+    evictImap('acc-7');
+    await expect(sendMessage(elsewhere, MESSAGE)).resolves.toMatchObject({
+      messageId: '<m1@hireadda.in>',
+    });
+    expect(smtpSignIns()).toBe(2);
+  });
+
+  it('a "try again later" answer is not a refused password', () => {
+    expect(isSmtpSignInRefused(smtpRefusal(535))).toBe(true);
+    expect(
+      isSmtpSignInRefused(Object.assign(new Error('Missing credentials'), { code: 'EAUTH' }))
+    ).toBe(true);
+    expect(isSmtpSignInRefused(smtpRefusal(454))).toBe(false);
+    expect(isSmtpSignInRefused(Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' }))).toBe(
+      false
+    );
+    expect(isSmtpSignInRefused(null)).toBe(false);
   });
 });

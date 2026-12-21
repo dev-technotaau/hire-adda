@@ -6,6 +6,13 @@ import type { EmailAccount } from '@prisma/client';
 import { AppError } from '../middleware/error';
 import { withImap } from './email-imap-pool';
 import { resolveImapCreds, resolveSmtpCreds } from './email-account.service';
+import {
+  isSmtpSignInRefused,
+  markSmtpRefused,
+  onOwnMailServer,
+  smtpRefused,
+  smtpSignInRefusedError,
+} from './email-sign-in';
 import { downloadFileFromR2, putBufferToR2 } from './storage.service';
 import { isOutboundAttachmentKey } from '../storage/kinds';
 import logger from '../config/logger';
@@ -797,6 +804,14 @@ export async function sendMessage(
   if (!payload.to.length && !payload.cc?.length && !payload.bcc?.length) {
     throw new AppError('At least one recipient is required', 400, 'EMAIL_NO_RECIPIENTS');
   }
+  // Before any SMTP sign-in (services/email-sign-in.ts): a refused password is
+  // never tried again, and on our own server IMAP checks the password first,
+  // because only an IMAP sign-in names the staff member. A wrong password then
+  // fails there (and is remembered), never as an SMTP failure from the cluster.
+  if (smtpRefused(account.id)) throw smtpSignInRefusedError();
+  if (onOwnMailServer(account)) {
+    await withImap(resolveImapCreds(account), async () => undefined);
+  }
   const smtp = resolveSmtpCreds(account);
   const { raw, envelope, messageId } = await buildMime(account, payload);
 
@@ -810,6 +825,13 @@ export async function sendMessage(
 
   try {
     await transport.sendMail({ envelope, raw });
+  } catch (err) {
+    if (isSmtpSignInRefused(err)) {
+      markSmtpRefused(account.id);
+      logger.warn(`SMTP ${account.id}: the mail server refused the password; not retrying it`);
+      throw smtpSignInRefusedError();
+    }
+    throw err;
   } finally {
     transport.close();
   }

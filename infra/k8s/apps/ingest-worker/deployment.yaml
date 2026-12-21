@@ -40,6 +40,10 @@ spec:
       annotations:
         # Feed downloads and heap profiles are scratch: never worth a Velero file-system backup.
         backup.velero.io/backup-volumes-excludes: work,tmp,heap
+        # Changing this restarts the worker on the same image, so it reads a
+        # changed backend-config (it has no reloader). Bumped with the
+        # backend's; 21 Dec 2026: the R2 switches (docs/r2-storage/PLAN.md §9.6).
+        hireadda.in/rolled-at: '2026-12-21T15:00Z'
     spec:
       serviceAccountName: backend-sa
       securityContext:

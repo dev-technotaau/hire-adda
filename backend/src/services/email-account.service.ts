@@ -5,7 +5,12 @@ import { AppError } from '../middleware/error';
 import { encryptField, decryptField, isEncryptionEnabled } from '../utils/encryption';
 import { evictImap, type ImapCreds } from './email-imap-pool';
 import { stopAccountWatchers } from './email-idle.service';
-import { isSignInRefused, originatingClientInfo } from './email-sign-in';
+import {
+  assertOneServerKind,
+  isSignInRefused,
+  onOwnMailServer,
+  originatingClientInfo,
+} from './email-sign-in';
 import type { EmailAccount } from '@prisma/client';
 
 /**
@@ -64,13 +69,19 @@ export interface SmtpCreds {
   fromEmail: string;
 }
 
+/**
+ * On our own mail server SMTP is the same mailbox as IMAP, so it signs in the
+ * same way: a separately typed SMTP password could only be a wrong one, and an
+ * SMTP failure counts against the cluster (services/email-sign-in.ts).
+ */
 export function resolveSmtpCreds(a: EmailAccount): SmtpCreds {
+  const own = onOwnMailServer(a);
   return {
     host: a.smtpHost,
     port: a.smtpPort,
     secure: a.smtpSecure,
-    user: a.smtpUser,
-    pass: decryptField(a.smtpPassEnc),
+    user: own ? a.imapUser : a.smtpUser,
+    pass: decryptField(own ? a.imapPassEnc : a.smtpPassEnc),
     fromName: a.name,
     fromEmail: a.email,
   };
@@ -112,8 +123,10 @@ export async function getAccount(userId: string, id: string): Promise<RedactedAc
 
 export async function createAccount(userId: string, input: AccountInput): Promise<RedactedAccount> {
   requireEncryption();
+  assertOneServerKind(input);
   const imapPass = input.imapPass;
-  const smtpPass = input.smtpPass;
+  // On our own server sending signs in with the IMAP password (resolveSmtpCreds)
+  const smtpPass = onOwnMailServer(input) ? input.smtpPass || imapPass : input.smtpPass;
   if (!imapPass) {
     throw new AppError('IMAP password is required', 400, 'EMAIL_ACCOUNT_IMAP_PASS_REQUIRED');
   }
@@ -157,7 +170,11 @@ export async function updateAccount(
   id: string,
   input: Partial<AccountInput>
 ): Promise<RedactedAccount> {
-  await getAccountRow(userId, id); // ownership
+  const current = await getAccountRow(userId, id); // ownership
+  assertOneServerKind({
+    imapHost: input.imapHost ?? current.imapHost,
+    smtpHost: input.smtpHost ?? current.smtpHost,
+  });
   if (input.imapPass || input.smtpPass) requireEncryption();
   const data: Record<string, unknown> = {};
   if (input.name !== undefined) data.name = input.name;
@@ -217,6 +234,8 @@ export async function testConnectivity(
   userId: string,
   input: AccountInput & { id?: string }
 ): Promise<ConnectivityResult> {
+  assertOneServerKind(input);
+  const own = onOwnMailServer(input);
   let imapPass = input.imapPass;
   let smtpPass = input.smtpPass;
   if (input.id && (!imapPass || !smtpPass)) {
@@ -260,12 +279,20 @@ export async function testConnectivity(
     // bans that address after 6 in a week. The account can't work until the
     // IMAP password is right anyway.
     result.smtp.error = 'Not tried: the mail server refused the IMAP sign-in. Fix that first.';
+  } else if (own && !result.imap.ok) {
+    // On our own server sending signs in exactly as IMAP does, and only once
+    // IMAP has accepted the password.
+    result.smtp.error =
+      'Not tried: on our mail server sending uses the IMAP sign-in, which did not succeed.';
   } else {
     const transport = nodemailer.createTransport({
       host: input.smtpHost,
       port: input.smtpPort ?? 465,
       secure: input.smtpSecure ?? true,
-      auth: { user: input.smtpUser, pass: smtpPass ?? '' },
+      // On our own server, the IMAP sign-in just accepted (as resolveSmtpCreds)
+      auth: own
+        ? { user: input.imapUser, pass: imapPass ?? '' }
+        : { user: input.smtpUser, pass: smtpPass ?? '' },
       connectionTimeout: 15_000,
     });
     try {
