@@ -4,6 +4,7 @@
  */
 import type { Request, Response, NextFunction } from 'express';
 import { AppError } from '../middleware/error';
+import { sendDocument } from '../utils/send-document';
 import * as toolkit from '../services/resume-toolkit.service';
 import type { OnPlatformResumeType, UploadFile } from '../services/resume-toolkit.service';
 import {
@@ -59,12 +60,14 @@ function parseOverride(query: Request['query']): Partial<WatermarkConfig> | unde
   return Object.keys(override).length ? override : undefined;
 }
 
+/**
+ * Every download here (single and bulk, on- and off-platform) goes out under
+ * the one rule for files (utils/send-document.ts): a download, nosniff, never
+ * cached, and a sandboxing policy. These are résumés: until 21 Dec 2026 they
+ * went out with no Cache-Control at all.
+ */
 function sendFile(res: Response, buffer: Buffer, mimeType: string, filename: string): void {
-  const safe = filename.replace(/[^\w.\-() ]+/g, '_');
-  res.setHeader('Content-Type', mimeType);
-  res.setHeader('Content-Disposition', `attachment; filename="${safe}"`);
-  res.setHeader('Content-Length', String(buffer.length));
-  res.status(200).send(buffer);
+  sendDocument(res, { buffer, mimeType, fileName: filename }, 'attachment');
 }
 
 function parseTags(raw: unknown): string[] | undefined {
