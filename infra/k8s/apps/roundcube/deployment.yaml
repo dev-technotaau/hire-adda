@@ -40,12 +40,22 @@ spec:
         - name: roundcube
           # Roundcube 1.7.6, the image that ran since 19 Nov 2026, pinned on
           # 21 Dec: with `latest`, any restart could pull a newer Roundcube
-          # and upgrade its database on its own. Before changing it, check that
-          # the image still ships its code in /var/www/html (the entrypoint
-          # copies it there only when index.php is missing, and that copy
-          # would trip over the root-owned plugins/originating_ip folder the
-          # plugin mount below creates).
+          # and upgrade its database on its own.
           image: roundcube/roundcubemail@sha256:37a90cb245228080779462fd120db3d64335e1abbec33bda94ca18c9e163881b
+          # The image's entrypoint copies Roundcube into /var/www/html on
+          # every start, as www-data. Our originating_ip plugin (see the
+          # roundcube-config ConfigMap) goes in first, into a plugins/ folder
+          # www-data owns, then the image's own entrypoint and command run as
+          # before. Never mount a file under /var/www/html: Kubernetes would
+          # create its folders as root and that copy fails (21 Dec 2026: every
+          # bundled plugin missing, HTTP 500). If the plugin copy fails,
+          # webmail still starts, without the plugin.
+          command: ['sh', '-c']
+          args:
+            - >-
+              mkdir -p /var/www/html/plugins/originating_ip &&
+              cp /var/roundcube/plugins-src/originating_ip.php /var/www/html/plugins/originating_ip/originating_ip.php;
+              exec /docker-entrypoint.sh apache2-foreground
           ports:
             - name: http
               containerPort: 80
@@ -121,8 +131,9 @@ spec:
               mountPath: /var/roundcube/config/custom.config.php
               subPath: custom.config.php
               readOnly: true
+            # Outside /var/www/html on purpose: copied into plugins/ at start (above)
             - name: roundcube-config
-              mountPath: /var/www/html/plugins/originating_ip/originating_ip.php
+              mountPath: /var/roundcube/plugins-src/originating_ip.php
               subPath: originating_ip.php
               readOnly: true
       volumes:

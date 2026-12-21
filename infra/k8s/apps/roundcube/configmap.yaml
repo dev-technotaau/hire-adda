@@ -43,8 +43,8 @@ data:
   # the support inbox and the alerts stopped. Dovecot trusts 172.16.1.1 to name
   # the real client in an IMAP ID sent before signing in (login_trusted_networks,
   # infra/mail/config/dovecot.cf), so a guesser's failures count against the
-  # guesser. Mounted into plugins/ by the deployment, and named in
-  # ROUNDCUBEMAIL_PLUGINS.
+  # guesser. The deployment copies it into plugins/ at start (never mounted
+  # there: see deployment.yaml), and names it in ROUNDCUBEMAIL_PLUGINS.
   originating_ip.php: |
     <?php
     class originating_ip extends rcube_plugin
