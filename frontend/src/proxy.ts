@@ -73,17 +73,19 @@ function securityHeaders(nonce: string, framable: boolean): Record<string, strin
   // upload unless its origin is in connect-src. Unset: nothing is added.
   // The signed URL names the bucket in the HOST
   // (https://<bucket>.<account>.r2.cloudflarestorage.com, the S3 SDK's
-  // virtual-hosted style), so the account endpoint on its own would leave the
-  // real upload host blocked. Given that form, the account's bucket subdomains
-  // are allowed with it.
+  // virtual-hosted style), and a file goes to the public bucket or the private
+  // one by its folder (docs/r2-storage/PLAN.md). So whichever form is set (the
+  // account endpoint or one bucket's host), every bucket of that account is
+  // allowed with it.
   const r2UploadOrigin = (() => {
     try {
       const raw = process.env.NEXT_PUBLIC_R2_UPLOAD_ORIGIN;
       if (!raw) return '';
       const { origin, hostname } = new URL(raw);
-      return /^[a-z0-9]+\.r2\.cloudflarestorage\.com$/i.test(hostname)
-        ? `${origin} https://*.${hostname}`
-        : origin;
+      const account = /^(?:[a-z0-9-]+\.)?([a-z0-9]+)\.r2\.cloudflarestorage\.com$/i.exec(
+        hostname,
+      )?.[1];
+      return account ? `${origin} https://*.${account}.r2.cloudflarestorage.com` : origin;
     } catch {
       return '';
     }
@@ -524,6 +526,11 @@ export async function proxy(request: NextRequest) {
   // any sign-in redirect, as for Accept: text/markdown
   const markdownTarget = markdownAliasTarget(pathname);
   if (markdownTarget) return answerMarkdownAddress(request, markdownTarget);
+
+  // The proxy to the API answers with JSON and files, never a page, and sets
+  // its own policy (app/api/proxy/[...path]/route.ts): a page policy set here
+  // would win over a file's sandbox, since Next keeps the middleware's header
+  if (pathname.startsWith('/api/proxy/')) return NextResponse.next();
 
   // Allow static assets, API routes, etc.
   if (

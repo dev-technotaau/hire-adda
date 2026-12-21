@@ -364,10 +364,19 @@ export async function collectUserData(userId: string): Promise<ExportedData> {
     }),
   ]);
 
+  // Files are kept private (docs/r2-storage/PLAN.md): their stored addresses
+  // are not served, so the export says where to download them instead
+  const filesAt = `Kept with your account: sign in at ${(process.env.FRONTEND_URL || 'https://hireadda.in').replace(/\/+$/, '')}/candidate/profile to download it`;
+
   return {
     exportedAt: new Date().toISOString(),
     user: user as Record<string, unknown>,
-    candidateProfile: candidateProfile as Record<string, unknown> | null,
+    candidateProfile: candidateProfile
+      ? ({
+          ...candidateProfile,
+          resume: candidateProfile.resume ? filesAt : null,
+        } as Record<string, unknown>)
+      : null,
     companyProfile: companyProfile as Record<string, unknown> | null,
     savedJobs,
     verificationRequests,
@@ -413,21 +422,23 @@ export async function collectUserData(userId: string): Promise<ExportedData> {
         noticePeriod: s.noticePeriod,
       },
     })),
-    resumeDesigns: await prisma.resumeDesign.findMany({
-      where: { userId },
-      select: {
-        name: true,
-        templateId: true,
-        settings: true,
-        isDefault: true,
-        lastGeneratedAt: true,
-        // Each version's own PDF (26 Nov 2026)
-        generatedUrl: true,
-        createdAt: true,
-        updatedAt: true,
-      },
-      orderBy: { createdAt: 'asc' },
-    }),
+    resumeDesigns: (
+      await prisma.resumeDesign.findMany({
+        where: { userId },
+        select: {
+          name: true,
+          templateId: true,
+          settings: true,
+          isDefault: true,
+          lastGeneratedAt: true,
+          // Each version's own PDF (26 Nov 2026)
+          generatedUrl: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+        orderBy: { createdAt: 'asc' },
+      })
+    ).map(({ generatedUrl, ...design }) => ({ ...design, pdf: generatedUrl ? filesAt : null })),
     // The anonymous profile (STAGE-FEATURES EP4): who asked, about what, and the answer
     connectRequests: (
       await prisma.candidateConnectRequest.findMany({

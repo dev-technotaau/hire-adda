@@ -313,6 +313,60 @@ describe('response headers', () => {
     expect(res.headers.has('server')).toBe(false);
   });
 
+  it('keeps a file’s own policy (a private file sent from this origin)', async () => {
+    fetchMock.mockResolvedValue(
+      upstream({
+        headers: {
+          'content-type': 'image/svg+xml',
+          'content-disposition': 'attachment; filename="logo.svg"',
+          'content-security-policy': "default-src 'none'; sandbox",
+          'x-content-type-options': 'nosniff',
+        },
+      }),
+    );
+
+    const res = await call(route.GET, ['x']);
+
+    expect(res.headers.get('content-security-policy')).toBe("default-src 'none'; sandbox");
+  });
+
+  it('streams a file through rather than holding it whole', async () => {
+    // Stands in for the body stream (jsdom has no ReadableStream); passed on as it is
+    const stream = { locked: false };
+    const answer = {
+      ...upstream({
+        headers: {
+          'content-type': 'application/zip',
+          'content-disposition': 'attachment; filename="resumes.zip"',
+        },
+      }),
+      body: stream,
+    };
+    fetchMock.mockResolvedValue(answer);
+
+    const res = await call(route.GET, ['x']);
+
+    expect(res.body).toBe(stream);
+    expect(answer.arrayBuffer).not.toHaveBeenCalled();
+  });
+
+  it('gives an answer that is not a file a policy that lets nothing load, not the API’s', async () => {
+    fetchMock.mockResolvedValue(
+      upstream({
+        headers: {
+          'content-type': 'application/json',
+          'content-security-policy': "default-src 'self'",
+        },
+      }),
+    );
+
+    const res = await call(route.GET, ['x']);
+
+    expect(res.headers.get('content-security-policy')).toBe(
+      "default-src 'none'; frame-ancestors 'none'",
+    );
+  });
+
   it('passes a 204 through with no body', async () => {
     fetchMock.mockResolvedValue(upstream({ status: 204 }));
 

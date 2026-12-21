@@ -315,6 +315,20 @@ export const candidateService = {
     return blobFromResponse(res, 'The resume couldn’t be downloaded');
   },
 
+  /**
+   * The candidate's own profile resume, through the API (the file is kept
+   * private; it never has a public address).
+   */
+  async getMyResumeFile(): Promise<Blob> {
+    const res = await api.get(API.CANDIDATES.MY_RESUME_FILE, {
+      responseType: 'blob',
+      validateStatus: () => true,
+      // A file, not an answer: more than the client's usual 30 seconds
+      timeout: 5 * 60 * 1000,
+    });
+    return blobFromResponse(res, 'Your resume couldn’t be opened');
+  },
+
   /** Starts an AI parse, taking one from the monthly quota (403 once it's used up). */
   async parseResume(): Promise<ApiResponse<ResumeParseStart>> {
     const res = await api.post(API.CANDIDATES_EXTRA.PARSE_RESUME);

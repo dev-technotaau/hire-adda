@@ -51,6 +51,8 @@ import { showToast } from '@/components/ui/Toast';
 import CompareBar from '@/components/candidates/CompareBar';
 import CompareModal from '@/components/candidates/CompareModal';
 import { employerService } from '@/services/employer.service';
+import { candidateService } from '@/services/candidate.service';
+import { openDocumentInNewTab } from '@/lib/open-document';
 import { cvUnlockService, type UnlockResult } from '@/services/cv-unlock.service';
 import UnlockContactButton from '@/components/billing/UnlockContactButton';
 import {
@@ -1073,15 +1075,24 @@ function SavedCandidateCard({
                 </Tooltip>
               ) : (
                 <Tooltip content="Download resume">
-                  <a
-                    href={candidate.resume}
-                    target="_blank"
-                    rel="noopener noreferrer"
+                  {/* The CV itself, with the company's footer (cv-trace.service):
+                      employer cards carry `resume: true`, never the file's address */}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openDocumentInNewTab(() =>
+                        candidateService.getResumeFile(candidate.id),
+                      ).catch((err: unknown) =>
+                        showToast.error(
+                          (err as ApiError)?.message || 'The resume couldn’t be downloaded',
+                        ),
+                      )
+                    }
                     className="hover:border-primary hover:text-primary hover:bg-primary-light flex items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm font-medium text-[var(--text-secondary)] transition-colors"
                   >
                     <FileText className="h-4 w-4" />
                     Resume
-                  </a>
+                  </button>
                 </Tooltip>
               ))}
             <Tooltip content="Remove from saved">

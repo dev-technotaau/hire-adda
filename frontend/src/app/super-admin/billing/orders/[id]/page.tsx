@@ -26,6 +26,7 @@ import StatusBadge from '@/components/super-admin/billing/StatusBadge';
 import AdminConfirmModal from '@/components/super-admin/billing/AdminConfirmModal';
 import AdminDetailCard from '@/components/super-admin/billing/AdminDetailCard';
 import { superAdminBillingService } from '@/services/super-admin-billing.service';
+import { invoiceService } from '@/services/invoice.service';
 import { formatPaise } from '@/types/billing';
 import type { OrderStatus } from '@/types/order';
 import { useListHref } from '@/hooks/use-url-state';
@@ -530,7 +531,7 @@ export default function SuperAdminOrderDetailPage() {
                     <StatusBadge status={inv.status} pretty />
                     {inv.pdfUrl ? (
                       <a
-                        href={inv.pdfUrl}
+                        href={invoiceService.staffPdfUrl(inv.id)}
                         target="_blank"
                         rel="noreferrer"
                         className="inline-flex items-center gap-1 text-xs text-blue-600 hover:underline"

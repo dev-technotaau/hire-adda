@@ -385,6 +385,33 @@ export const listResumePdfs = async (req: Request, res: Response, next: NextFunc
   }
 };
 
+/**
+ * GET /me/resume/designs/:id/pdf: a version's own PDF, through the API: the
+ * file is kept private (docs/r2-storage/PLAN.md). Shown in place, or saved
+ * with ?download=1.
+ */
+export const resumeDesignPdf = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const design = await designs.getDesign(userIdOf(req), String(req.params.id));
+    const { extractR2KeyFromUrl } = await import('../services/storage.service');
+    const key = design.pdf ? extractR2KeyFromUrl(design.pdf.url) : null;
+    if (!key) throw new AppError('This version has no PDF.', 404, 'RESUME_PDF_NOT_FOUND');
+    const base =
+      design.name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '') || 'resume';
+    const { sendStoredFile } = await import('../utils/send-document');
+    await sendStoredFile(
+      res,
+      { key, fileName: `${base}.pdf`, mimeType: 'application/pdf' },
+      req.query.download === '1' ? 'attachment' : 'inline'
+    );
+  } catch (error) {
+    next(error);
+  }
+};
+
 /** GET /me/resume/designs/:id/text: the resume as plain text (a .txt download). */
 export const resumeDesignText = async (req: Request, res: Response, next: NextFunction) => {
   try {

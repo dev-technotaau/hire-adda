@@ -314,7 +314,11 @@ export interface EmailMessage {
   htmlBody: string | null;
   textBody: string | null;
   snippet: string | null;
-  attachments: Array<{ filename: string; mime: string; size: number; r2Url: string }> | null;
+  /**
+   * A received file is kept (`r2Url`, opened through the API by its index); a
+   * sent one is listed only
+   */
+  attachments: Array<{ filename: string; mime?: string; size: number; r2Url?: string }> | null;
   createdAt: string;
   sentAt: string | null;
 }

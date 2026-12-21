@@ -28,6 +28,7 @@ import { cn } from '@/lib/utils';
 import { useSocket } from '@/hooks/use-socket';
 import { useAuthStore } from '@/store/auth.store';
 import { superAdminEmailService as svc } from '@/services/super-admin-email.service';
+import { openDocumentInNewTab } from '@/lib/open-document';
 import { showToast } from '@/components/ui/Toast';
 import { promptDialog } from '@/components/ui/dialog-service';
 import { handleBulkResult } from '@/lib/email-bulk';
@@ -717,24 +718,48 @@ function ThreadDetail({ threadId }: { threadId: string }) {
               <MessageBody message={m} onRendered={scrollToNewest} />
               {m.attachments && m.attachments.length > 0 && (
                 <div className="mt-2 space-y-1 border-t border-white/20 pt-2">
-                  {m.attachments.map((a, i) => (
-                    <a
-                      key={i}
-                      href={a.r2Url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className={cn(
-                        'flex items-center gap-1.5 text-xs underline',
-                        m.direction === 'OUTBOUND' ? 'text-blue-100' : 'text-blue-700',
-                      )}
-                    >
-                      <Paperclip className="h-3 w-3 shrink-0" />
-                      <span className="min-w-0 truncate">{a.filename}</span>
-                      <span className="shrink-0 opacity-70">
-                        ({Math.max(1, Math.round(a.size / 1024))} KB)
+                  {m.attachments.map((a, i) => {
+                    const label = (
+                      <>
+                        <Paperclip className="h-3 w-3 shrink-0" />
+                        <span className="min-w-0 truncate">{a.filename}</span>
+                        <span className="shrink-0 opacity-70">
+                          ({Math.max(1, Math.round(a.size / 1024))} KB)
+                        </span>
+                      </>
+                    );
+                    const tone = m.direction === 'OUTBOUND' ? 'text-blue-100' : 'text-blue-700';
+                    // Only a received file is kept to open; a sent one is listed.
+                    // Opened through the API (kept private): a PDF, an image or
+                    // text in a new tab, anything else saved (lib/open-document)
+                    return a.r2Url ? (
+                      <button
+                        key={i}
+                        type="button"
+                        onClick={() =>
+                          openDocumentInNewTab(
+                            () => svc.inboundAttachment(threadId, m.id, i),
+                            a.filename,
+                          ).catch((e: unknown) =>
+                            showToast.error(
+                              (e as { message?: string })?.message ||
+                                'The attachment couldn’t be opened',
+                            ),
+                          )
+                        }
+                        className={cn(
+                          'flex max-w-full items-center gap-1.5 text-left text-xs underline',
+                          tone,
+                        )}
+                      >
+                        {label}
+                      </button>
+                    ) : (
+                      <span key={i} className={cn('flex items-center gap-1.5 text-xs', tone)}>
+                        {label}
                       </span>
-                    </a>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
               <p

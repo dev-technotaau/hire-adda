@@ -194,6 +194,8 @@ export const mailboxService = {
     const res = await api.get(A.EMAIL_MAIL_ATTACHMENT(id), {
       params: { folder, uid, index },
       responseType: 'blob',
+      // A file, not an answer: more than the client's usual 30 seconds
+      timeout: 5 * 60 * 1000,
     });
     saveBlob(res.data as Blob, filename);
   },

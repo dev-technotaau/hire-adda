@@ -562,6 +562,12 @@ router.post(
   ctrl.bulkThreads
 );
 router.get('/threads/:id', ctrl.getThread);
+// An inbound message's attachment, sent by the API (kept private, docs/r2-storage/PLAN.md)
+router.get(
+  '/threads/:id/messages/:messageId/attachments/:index',
+  audit('EMAIL_ATTACHMENT_DOWNLOAD', 'EmailThread'),
+  ctrl.downloadInboundAttachment
+);
 router.post('/threads/:id/read', ctrl.markThreadRead);
 router.post(
   '/threads/:id/assign',

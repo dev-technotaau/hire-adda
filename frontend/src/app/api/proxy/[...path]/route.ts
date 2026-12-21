@@ -25,9 +25,46 @@ import { visitorIpOf } from '../../auth/_lib/visitor-ip';
  */
 const NULL_BODY_STATUSES = new Set([101, 103, 204, 205, 304]);
 
-/** The backend response's body to pass on: none for a null-body status. */
-async function passThroughBody(res: Response): Promise<ArrayBuffer | null> {
-  return NULL_BODY_STATUSES.has(res.status) ? null : res.arrayBuffer();
+/**
+ * The backend response's body to pass on: none for a null-body status. A file
+ * (it has a Content-Disposition) is streamed through, so a large one, a ZIP
+ * of CVs for instance, is never held whole in this process.
+ */
+async function passThroughBody(res: Response): Promise<ArrayBuffer | ReadableStream | null> {
+  if (NULL_BODY_STATUSES.has(res.status)) return null;
+  if (res.headers.get('content-disposition') && res.body) return res.body;
+  return res.arrayBuffer();
+}
+
+/** What an answer that is not a file may load or run, if a browser ever opens it: nothing */
+const NOTHING_LOADS = "default-src 'none'; frame-ancestors 'none'";
+
+/**
+ * The backend response's headers that are safe to pass on: its type, request
+ * id, retry hint and caching; a download's own file name and the byte-range
+ * answer of a media request (without accept-ranges/content-range a browser
+ * cannot tell a 206 is a slice of something larger, and refuses to seek).
+ * The policy is set here (proxy.ts sets none on these paths): a file keeps
+ * its own (the API sends private files from this origin with a sandbox,
+ * backend/src/utils/send-document.ts), and anything else lets nothing load.
+ */
+function passThroughHeaders(res: Response): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const name of [
+    'content-type',
+    'x-request-id',
+    'retry-after',
+    'cache-control',
+    'content-disposition',
+    'accept-ranges',
+    'content-range',
+  ]) {
+    const value = res.headers.get(name);
+    if (value) out[name] = value;
+  }
+  const filePolicy = out['content-disposition'] ? res.headers.get('content-security-policy') : null;
+  out['content-security-policy'] = filePolicy || NOTHING_LOADS;
+  return out;
 }
 
 /**
@@ -178,9 +215,8 @@ async function proxyRequest(
       const responseBody = await passThroughBody(res);
       const response = new NextResponse(responseBody, {
         status: res.status,
-        headers: {
-          'content-type': res.headers.get('content-type') || 'application/json',
-        },
+        // The same headers as any other answer (a download keeps its name)
+        headers: { 'content-type': 'application/json', ...passThroughHeaders(res) },
       });
 
       response.cookies.set(
@@ -216,30 +252,11 @@ async function proxyRequest(
     // expired tokens, and the client-side 401 handler triggers explicit logout.
   }
 
-  // Stream the backend response through
+  // Stream the backend response through, with its safe headers
   const responseBody = await passThroughBody(res);
-  const responseHeaders: Record<string, string> = {};
-
-  // Forward safe response headers
-  const ct = res.headers.get('content-type');
-  if (ct) responseHeaders['content-type'] = ct;
-  const requestId = res.headers.get('x-request-id');
-  if (requestId) responseHeaders['x-request-id'] = requestId;
-  const retryAfter = res.headers.get('retry-after');
-  if (retryAfter) responseHeaders['retry-after'] = retryAfter;
-  const cacheControl = res.headers.get('cache-control');
-  if (cacheControl) responseHeaders['cache-control'] = cacheControl;
-  // A download's own file name, and the byte-range answer of a media request:
-  // without accept-ranges/content-range a browser cannot tell a 206 is a slice
-  // of something larger, and refuses to seek.
-  for (const name of ['content-disposition', 'accept-ranges', 'content-range']) {
-    const value = res.headers.get(name);
-    if (value) responseHeaders[name] = value;
-  }
-
   return new NextResponse(responseBody, {
     status: res.status,
-    headers: responseHeaders,
+    headers: passThroughHeaders(res),
   });
 }
 

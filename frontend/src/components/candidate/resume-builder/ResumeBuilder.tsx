@@ -153,7 +153,8 @@ function Workspace({ initial }: { initial: ResumeBuilderData }) {
   const [busy, setBusy] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [premiumDialog, setPremiumDialog] = useState<PremiumFeature[] | null>(null);
-  const [generated, setGenerated] = useState<{ url: string } | null>(null);
+  // The version whose PDF was just made (the dialog opens it through the API)
+  const [generated, setGenerated] = useState<{ designId: string } | null>(null);
   const [usingAsProfile, setUsingAsProfile] = useState(false);
   const [checkupOpen, setCheckupOpen] = useState(false);
   const inflight = useRef<Promise<unknown> | null>(null);
@@ -621,7 +622,7 @@ function Workspace({ initial }: { initial: ResumeBuilderData }) {
           setSavedJson(JSON.stringify(fitted));
         }
         const made = res.data;
-        setGenerated({ url: made.url });
+        setGenerated({ designId: activeId });
         // The version keeps this PDF; the profile resume is it only when it was
         // this version's earlier PDF (or already this one)
         setDesigns((list) =>
@@ -1063,7 +1064,7 @@ function Workspace({ initial }: { initial: ResumeBuilderData }) {
       )}
       {generated && (
         <GeneratedDialog
-          url={generated.url}
+          designId={generated.designId}
           fileName={`${(initial.profile.name || 'resume').replace(/\s+/g, '-')}-resume.pdf`}
           isProfileResume={active?.pdf?.isProfileResume ?? false}
           usingAsProfile={usingAsProfile}

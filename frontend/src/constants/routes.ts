@@ -112,6 +112,8 @@ export const ROUTES = {
     CANDIDATES: '/employer/candidates',
     CANDIDATE_DETAIL: (id: string) => `/employer/candidates/${id}`,
     SAVED_CANDIDATES: '/employer/candidates/saved',
+    /** A finished candidate or CV export (its email links here) */
+    EXPORT: (id: string) => `/employer/exports/${id}`,
     TEAM: '/employer/team',
     TEAM_REQUESTS: '/employer/team/requests',
     TEAM_ROLES: '/employer/team/roles',

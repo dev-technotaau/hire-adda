@@ -575,6 +575,12 @@ export const EMAIL_PERMISSION_RULES: PermissionRule[] = [
   { method: 'GET', path: '/threads', permission: 'email.inbox.view' },
   { method: 'POST', path: '/threads/bulk', permission: 'email.inbox.status' },
   { method: 'GET', path: '/threads/:id', permission: 'email.inbox.view' },
+  // Reading a message's attachment is reading the thread (before /threads/:id/* below)
+  {
+    method: 'GET',
+    path: '/threads/:id/messages/:messageId/attachments/:index',
+    permission: 'email.inbox.view',
+  },
   { method: 'POST', path: '/threads/:id/reply', permission: 'email.inbox.reply' },
   { method: 'POST', path: '/threads/:id/schedule', permission: 'email.inbox.reply' },
   { method: 'POST', path: '/threads/:id/assign', permission: 'email.inbox.assign' },

@@ -7,6 +7,7 @@ import { AppError } from '../middleware/error';
 import { withImap } from './email-imap-pool';
 import { resolveImapCreds, resolveSmtpCreds } from './email-account.service';
 import { downloadFileFromR2, putBufferToR2 } from './storage.service';
+import { isOutboundAttachmentKey } from '../storage/kinds';
 import logger from '../config/logger';
 
 /**
@@ -707,6 +708,18 @@ async function resolveOutboundAttachments(
   if (!attachments?.length) return [];
   const out: { filename: string; content: Buffer; contentType?: string }[] = [];
   for (const a of attachments) {
+    // Only a file staged for sending, never another stored file named by its
+    // key (storage/kinds.ts); a draft may predate the request check
+    if (!isOutboundAttachmentKey(a.key)) {
+      logger.warn('Outbound attachment refused: not a staged upload', {
+        folder: a.key.split('/')[0],
+      });
+      throw new AppError(
+        `Attachment "${a.filename}" could not be loaded`,
+        400,
+        'EMAIL_ATTACHMENT_NOT_STAGED'
+      );
+    }
     try {
       const content = await downloadFileFromR2(a.key);
       out.push({ filename: a.filename, content, contentType: a.mime });

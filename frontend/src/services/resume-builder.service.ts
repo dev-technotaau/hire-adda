@@ -1,5 +1,6 @@
 import api from '@/lib/api';
 import { API } from '@/constants/api';
+import { blobFromResponse } from '@/lib/open-document';
 import type { ApiResponse } from '@/types/api';
 import type {
   ResumeBuilderData,
@@ -74,6 +75,32 @@ export const resumeBuilderService = {
   async listPdfs(): Promise<ApiResponse<ResumePdfList>> {
     const res = await api.get(API.CANDIDATES.RESUME_PDFS);
     return res.data;
+  },
+
+  /**
+   * A PDF on the list, through the API (the file is kept private): a
+   * version's own, or (no version) the latest generated one.
+   */
+  async getPdfFile(designId: string | null): Promise<Blob> {
+    const res = await api.get(
+      designId ? API.CANDIDATES.RESUME_DESIGN_PDF(designId) : API.CANDIDATES.MY_RESUME_FILE,
+      {
+        params: designId ? undefined : { which: 'generated' },
+        responseType: 'blob',
+        validateStatus: () => true,
+        // A file, not an answer: more than the client's usual 30 seconds
+        timeout: 5 * 60 * 1000,
+      },
+    );
+    return blobFromResponse(res, 'The PDF couldn’t be opened');
+  },
+
+  /**
+   * A version's PDF as a same-origin address (through the website's proxy),
+   * for a plain link: shown in place, or saved with `download`.
+   */
+  pdfFileUrl(designId: string, download = false): string {
+    return `/api/proxy${API.CANDIDATES.RESUME_DESIGN_PDF(designId)}${download ? '?download=1' : ''}`;
   },
 
   /** A version's PDF taken off (off the profile too, when it was the profile resume) */

@@ -1,10 +1,15 @@
 import type { Job } from 'bullmq';
-import { ListObjectsV2Command, DeleteObjectCommand } from '@aws-sdk/client-s3';
 import logger from '../config/logger';
 import { collectUserData } from '../services/data-export.service';
+import {
+  deleteOldExports,
+  EXPORT_DELETE_DAYS,
+  exportKey,
+  exportPagePath,
+  newExportId,
+} from '../services/data-export-files';
 import { emailQueue } from './email.queue';
 import { prisma } from '../config/prisma';
-import { r2Client, R2_BUCKET_NAME } from '../config/r2';
 import {
   userDataExportReady,
   candidateExportReady,
@@ -207,17 +212,16 @@ export async function handleDataExport(job: Job<DataExportJob>) {
               ? 'text/csv'
               : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
-          const { uploadFileToR2, getSignedDownloadUrl } =
-            await import('../services/storage.service');
-          const { key } = await uploadFileToR2(
+          // Kept under its owner and its own id; the email links the signed-in
+          // page it downloads from (services/data-export-files.ts)
+          const { putBufferToR2 } = await import('../services/storage.service');
+          const exportId = newExportId();
+          await putBufferToR2(
             Buffer.from(buffer),
-            filename,
-            'exports',
+            exportKey('exports', userId, exportId, filename),
             contentType
           );
-
-          const SEVEN_DAYS = 7 * 24 * 60 * 60;
-          const signedUrl = await getSignedDownloadUrl(key, SEVEN_DAYS);
+          const pageUrl = `${APP_URL}${exportPagePath(exportId)}`;
 
           const user = await prisma.user.findUnique({
             where: { id: userId },
@@ -232,7 +236,7 @@ export async function handleDataExport(job: Job<DataExportJob>) {
             user.firstName,
             candidates.length,
             format || 'xlsx',
-            signedUrl,
+            pageUrl,
             filename
           );
           await emailQueue.add('send-email', {
@@ -245,20 +249,20 @@ export async function handleDataExport(job: Job<DataExportJob>) {
             .send({
               userId,
               title: 'Candidate Export Ready',
-              message: `Your candidate export (${candidates.length} candidates) has been sent to your email.`,
+              message: `Your candidate export (${candidates.length} candidates) is ready to download.`,
               type: NotificationType.SUCCESS,
               category: 'export',
-              link: '/employer/candidates',
+              link: exportPagePath(exportId),
               // Pushed too (11 Nov 2026): they asked for it and may have left the page
               channels: ['in_app', 'fcm', 'web_push'],
             })
             .catch(() => {});
-          notifyExportReady(userId, 'candidate list', `${APP_URL}/employer/candidates`);
+          notifyExportReady(userId, 'candidate list', pageUrl);
 
           logger.info(
             `Candidate export completed for user ${userId}: ${candidates.length} candidates, format: ${format}`
           );
-          return { signedUrl, filename, count: candidates.length };
+          return { exportId, filename, count: candidates.length };
         }
 
         case 'RESUME_EXPORT': {
@@ -276,12 +280,8 @@ export async function handleDataExport(job: Job<DataExportJob>) {
             },
           });
 
-          const {
-            extractR2KeyFromUrl,
-            downloadFileFromR2,
-            uploadFileToR2,
-            getSignedDownloadUrl: getResumeSignedUrl,
-          } = await import('../services/storage.service');
+          const { extractR2KeyFromUrl, downloadFileFromR2, putBufferToR2 } =
+            await import('../services/storage.service');
           const archiver = (await import('archiver')).default;
           const path = await import('path');
           // Each CV carries the employer's footer and its own reference
@@ -376,15 +376,13 @@ export async function handleDataExport(job: Job<DataExportJob>) {
           }
 
           const zipFilename = `resumes-${Date.now()}.zip`;
-          const { key: zipKey } = await uploadFileToR2(
+          const exportId = newExportId();
+          await putBufferToR2(
             zipBuffer,
-            zipFilename,
-            'resume-exports',
+            exportKey('resume-exports', userId, exportId, zipFilename),
             'application/zip'
           );
-
-          const SEVEN_DAYS = 7 * 24 * 60 * 60;
-          const zipSignedUrl = await getResumeSignedUrl(zipKey, SEVEN_DAYS);
+          const pageUrl = `${APP_URL}${exportPagePath(exportId)}`;
 
           const resumeUser = await prisma.user.findUnique({
             where: { id: userId },
@@ -399,7 +397,7 @@ export async function handleDataExport(job: Job<DataExportJob>) {
             resumeUser.firstName,
             resumeCount,
             skippedCount,
-            zipSignedUrl,
+            pageUrl,
             zipFilename
           );
           await emailQueue.add('send-email', {
@@ -412,20 +410,20 @@ export async function handleDataExport(job: Job<DataExportJob>) {
             .send({
               userId,
               title: 'Resume Export Ready',
-              message: `Your resume export (${resumeCount} resumes) has been sent to your email.`,
+              message: `Your resume export (${resumeCount} resumes) is ready to download.`,
               type: NotificationType.SUCCESS,
               category: 'export',
-              link: '/employer/candidates',
+              link: exportPagePath(exportId),
               // Pushed too (11 Nov 2026): they asked for it and may have left the page
               channels: ['in_app', 'fcm', 'web_push'],
             })
             .catch(() => {});
-          notifyExportReady(userId, 'resume', `${APP_URL}/employer/candidates`);
+          notifyExportReady(userId, 'resume', pageUrl);
 
           logger.info(
             `Resume export completed for user ${userId}: ${resumeCount} resumes, ${skippedCount} skipped`
           );
-          return { signedUrl: zipSignedUrl, filename: zipFilename, count: resumeCount };
+          return { exportId, filename: zipFilename, count: resumeCount };
         }
 
         default:
@@ -444,12 +442,10 @@ export async function handleDataExport(job: Job<DataExportJob>) {
   }
 }
 
-const EXPORT_PREFIXES = ['exports/', 'resume-exports/'];
-const EXPORT_RETENTION_DAYS = 8; // 1 day buffer beyond the 7-day signed URL expiry
-
 /**
- * Cleanup handler — deletes export files older than EXPORT_RETENTION_DAYS from R2.
- * Covers both `exports/` (CSV/XLSX) and `resume-exports/` (ZIP) prefixes.
+ * Cleanup handler — deletes export files older than EXPORT_DELETE_DAYS (a day
+ * after the page stops offering them), from `exports/` (CSV/XLSX) and
+ * `resume-exports/` (ZIP), in whichever bucket they are.
  */
 export async function handleExportCleanup(
   job: Job
@@ -458,49 +454,10 @@ export async function handleExportCleanup(
   const timeoutId = setTimeout(() => {}, CLEANUP_TIMEOUT_MS);
   try {
     logger.info(`Processing export cleanup ${job.id}`);
-
-    if (!r2Client) {
-      logger.warn('R2 storage is not configured — skipping export cleanup');
-      return { success: true, deleted: 0 };
-    }
-
-    const cutoffDate = new Date();
-    cutoffDate.setDate(cutoffDate.getDate() - EXPORT_RETENTION_DAYS);
-
-    let deleted = 0;
-
-    for (const prefix of EXPORT_PREFIXES) {
-      let continuationToken: string | undefined;
-
-      do {
-        const listResponse = await r2Client.send(
-          new ListObjectsV2Command({
-            Bucket: R2_BUCKET_NAME,
-            Prefix: prefix,
-            ContinuationToken: continuationToken,
-          })
-        );
-
-        for (const obj of listResponse.Contents ?? []) {
-          if (obj.LastModified && obj.LastModified < cutoffDate && obj.Key) {
-            await r2Client.send(
-              new DeleteObjectCommand({
-                Bucket: R2_BUCKET_NAME,
-                Key: obj.Key,
-              })
-            );
-            logger.debug(`Deleted expired export: ${obj.Key}`);
-            deleted++;
-          }
-        }
-
-        continuationToken = listResponse.IsTruncated
-          ? listResponse.NextContinuationToken
-          : undefined;
-      } while (continuationToken);
-    }
-
-    logger.info(`Export cleanup completed: deleted ${deleted} expired file(s)`);
+    const deleted = await deleteOldExports();
+    logger.info(
+      `Export cleanup completed: deleted ${deleted} file(s) older than ${EXPORT_DELETE_DAYS} days`
+    );
     return { success: true, deleted };
   } catch (error) {
     logger.error('Export cleanup failed:', error);

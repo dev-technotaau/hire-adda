@@ -1,4 +1,5 @@
 import type { Request, Response, NextFunction } from 'express';
+import path from 'path';
 import { Role } from '@prisma/client';
 import { candidateService } from '../services/candidate.service';
 import { candidateAnalyticsService } from '../services/candidate-analytics.service';
@@ -988,8 +989,10 @@ async function resumeFor(req: Request): Promise<{
 }
 
 /**
- * GET /candidates/:id/resume: a link to the resume. The candidate and staff
- * get a 5-minute storage link. An employer gets the link to the file route
+ * GET /candidates/:id/resume: a link to the resume. Staff get a 5-minute
+ * storage link; the candidate their own file route (/me/resume/file; the
+ * resume sent with one of their applications, a storage link as for staff).
+ * An employer gets the link to the file route
  * below (through the site's proxy), because every CV an employer takes out
  * carries their company's footer (cv-trace.service); the employer pages
  * fetch that route directly since 26 Nov 2026, so this answer only serves
@@ -1001,7 +1004,17 @@ export const getResumeDownloadUrl = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    const { resumeUrl, applicationId } = await resumeFor(req);
+    const { resumeUrl, applicationId, isSelf } = await resumeFor(req);
+
+    // Their own profile resume: the file route, through the site's proxy, not
+    // a storage link (R-D5, docs/r2-storage/PLAN.md: those are for staff)
+    if (isSelf && !applicationId && req.user!.role === Role.CANDIDATE) {
+      res.status(200).json({
+        status: 'success',
+        data: { url: '/api/proxy/candidates/me/resume/file' },
+      });
+      return;
+    }
 
     if (req.user!.role === Role.EMPLOYER) {
       const qs = applicationId ? `?applicationId=${encodeURIComponent(applicationId)}` : '';
@@ -1086,6 +1099,61 @@ export const getResumeFile = async (
     res.setHeader('X-CV-Reference', file.reference);
     const { sendDocument } = await import('../utils/send-document');
     sendDocument(res, file);
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * GET /candidates/me/resume/file: the candidate's own resume, through the API
+ * (the file is kept private, docs/r2-storage/PLAN.md): the profile resume,
+ * or with ?which=generated the latest generated PDF. Shown in place, or saved
+ * with ?download=1.
+ */
+export const getMyResumeFile = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    if (!req.user) throw new AppError('Not authorized', 401);
+    const profile = await prisma.candidateProfile.findUnique({
+      where: { userId: req.user.id },
+      select: {
+        resume: true,
+        resumeOriginalName: true,
+        resumeMimeType: true,
+        generatedResumeUrl: true,
+        user: { select: { firstName: true, lastName: true } },
+      },
+    });
+    const url = req.query.which === 'generated' ? profile?.generatedResumeUrl : profile?.resume;
+    const { extractR2KeyFromUrl } = await import('../services/storage.service');
+    const key = url ? extractR2KeyFromUrl(url) : null;
+    if (!profile || !key) {
+      throw new AppError('There is no resume on your profile.', 404, 'RESUME_NOT_FOUND');
+    }
+    // An upload keeps its own name and type; a generated PDF is named for them
+    const uploaded = url !== profile.generatedResumeUrl;
+    const named =
+      [profile.user?.firstName, profile.user?.lastName]
+        .filter(Boolean)
+        .join('-')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '') || 'my';
+    const { sendStoredFile } = await import('../utils/send-document');
+    await sendStoredFile(
+      res,
+      uploaded
+        ? {
+            key,
+            fileName: profile.resumeOriginalName || `resume${path.extname(key)}`,
+            mimeType: profile.resumeMimeType,
+          }
+        : { key, fileName: `${named}-resume.pdf`, mimeType: 'application/pdf' },
+      req.query.download === '1' ? 'attachment' : 'inline'
+    );
   } catch (error) {
     next(error);
   }

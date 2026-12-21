@@ -25,11 +25,16 @@ export const invoiceService = {
   },
 
   /**
-   * Build the BFF-proxied PDF download URL. The backend redirects 302 to
-   * the R2 signed URL — `<a href>` works straight away.
+   * The invoice's PDF through the BFF: the API sends the file itself (it is
+   * kept private, docs/r2-storage/PLAN.md), so `<a href>` works straight away.
    */
   pdfUrl(id: string): string {
     return `/api/proxy/billing/invoices/${encodeURIComponent(id)}/pdf`;
+  },
+
+  /** Any invoice's PDF, for staff (billing.invoices.view). */
+  staffPdfUrl(id: string): string {
+    return `/api/proxy/super-admin/invoices/${encodeURIComponent(id)}/pdf`;
   },
 };
 

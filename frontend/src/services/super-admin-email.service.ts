@@ -1,5 +1,6 @@
 import api from '@/lib/api';
 import { API } from '@/constants/api';
+import { blobFromResponse } from '@/lib/open-document';
 import type { ApiResponse } from '@/types/api';
 import type {
   EmailSender,
@@ -578,6 +579,18 @@ export const superAdminEmailService = {
   },
   async getThread(id: string): Promise<ApiResponse<EmailThread>> {
     return (await api.get(A.EMAIL_THREAD(id))).data;
+  },
+  /**
+   * An inbound message's attachment, through the API (it is kept private,
+   * docs/r2-storage/PLAN.md); carries the file's name.
+   */
+  async inboundAttachment(threadId: string, messageId: string, index: number): Promise<Blob> {
+    const res = await api.get(
+      `${A.EMAIL_THREAD(threadId)}/messages/${encodeURIComponent(messageId)}/attachments/${index}`,
+      // Up to 25 MB: more than the client's usual 30 seconds on a slow line
+      { responseType: 'blob', validateStatus: () => true, timeout: 5 * 60 * 1000 },
+    );
+    return blobFromResponse(res, 'The attachment couldn’t be opened');
   },
   async markRead(id: string): Promise<ApiResponse<EmailThread>> {
     return (await api.post(A.EMAIL_THREAD_READ(id))).data;

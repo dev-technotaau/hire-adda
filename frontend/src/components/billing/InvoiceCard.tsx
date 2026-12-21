@@ -12,6 +12,7 @@ import {
   type BillingTone,
 } from '@/components/billing/billing-visuals';
 import Tooltip from '@/components/ui/Tooltip';
+import { invoiceService } from '@/services/invoice.service';
 
 interface Props {
   invoice: InvoiceListItem;
@@ -95,7 +96,7 @@ export default function InvoiceCard({ invoice }: Props) {
             {invoice.pdfUrl ? (
               <Tooltip content="Download PDF">
                 <a
-                  href={invoice.pdfUrl}
+                  href={invoiceService.pdfUrl(invoice.id)}
                   target="_blank"
                   rel="noreferrer"
                   aria-label={`Download invoice ${invoice.invoiceNumber} as PDF`}

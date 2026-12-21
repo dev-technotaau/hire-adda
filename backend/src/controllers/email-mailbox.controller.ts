@@ -4,6 +4,7 @@ import * as accounts from '../services/email-account.service';
 import { fetchEmailImage } from '../services/email-image.service';
 import * as mailbox from '../services/email-mailbox.service';
 import { putBufferToR2 } from '../services/storage.service';
+import { sendDocument } from '../utils/send-document';
 
 type H = (req: Request, res: Response, next: NextFunction) => Promise<void>;
 const ok = (res: Response, data: unknown, status = 200) =>
@@ -121,17 +122,20 @@ export const getAttachment = wrap(async (req, res) => {
     num(req.query.uid, 0),
     num(req.query.index, 0)
   );
-  const inline = req.query.inline === 'true';
-  // RFC 6266: an ASCII fallback (control chars stripped) plus a UTF-8 filename*
-  // so non-ASCII names (CJK, accents) download correctly instead of throwing.
-  const rawName = att.filename || 'attachment';
-  const asciiName = rawName.replace(/[\r\n"]/g, '').replace(/[^\x20-\x7e]/g, '_') || 'attachment';
-  res.setHeader('Content-Type', att.mime);
-  res.setHeader(
-    'Content-Disposition',
-    `${inline ? 'inline' : 'attachment'}; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(rawName)}`
+  // The sender chose its type: only a PDF, an image, plain text or video is
+  // ever shown in place, and anything else (HTML, SVG) always downloads, with
+  // nosniff and a sandboxing policy, so a received file can never act as a
+  // page on our own origin (utils/send-document.ts; found 21 Dec 2026). The
+  // name keeps RFC 6266's ASCII fallback plus a UTF-8 filename*.
+  sendDocument(
+    res,
+    {
+      buffer: att.content,
+      fileName: att.filename || 'attachment',
+      mimeType: att.mime || 'application/octet-stream',
+    },
+    req.query.inline === 'true' ? 'inline' : 'attachment'
   );
-  res.send(att.content);
 });
 
 export const listThreads = wrap(async (req, res) => {

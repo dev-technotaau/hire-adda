@@ -152,6 +152,17 @@ config:
         Add     cluster hireadda-production
         Add     environment production
 
+    # One type per field (18 Dec 2026). A day's index takes each field's
+    # type from its first line, so `err` as an object where the index has
+    # text refused the line ("Can't get text on a START_OBJECT"), and the
+    # whole retried batch with it: ~290 lines while the backend rolled out.
+    # Object `err`/`error` values move to `err_obj`/`error_obj`; text stays.
+    [FILTER]
+        Name    lua
+        Match   kube.*
+        script  /fluent-bit/scripts/err_fields.lua
+        call    split_object_errors
+
     # Note: kube-system used to be excluded here. Removed so CoreDNS,
     # metrics-server, sealed-secrets-controller and the local-path
     # provisioner are searchable in Dashboards/Loki. ISM policy keeps
@@ -172,6 +183,12 @@ config:
         tls             Off
         Replace_Dots    On
         Trace_Error     On
+        # A batch with one refused line is retried whole, and with random
+        # ids every retry stored its good lines again (17 Dec's index was
+        # ~1.8x the usual size). Ids from each record's content, written
+        # with `index`, make a retry overwrite the same documents.
+        Generate_ID     On
+        Write_Operation index
         storage.total_limit_size 1G
 
     [OUTPUT]
@@ -190,6 +207,41 @@ config:
         Line_Format     json
         Retry_Limit     5
         storage.total_limit_size 1G
+
+# Lua filters, mounted by the chart at /fluent-bit/scripts/.
+luaScripts:
+  err_fields.lua: |
+    -- Keep `err` and `error` one type in every record: an object moves to
+    -- `<key>_obj`, an empty one is dropped, and text (or a list of text,
+    -- which a text field also takes) stays. See the lua [FILTER] above.
+    local function is_object(t)
+      for k, _ in pairs(t) do
+        if type(k) ~= "number" then return true end
+      end
+      return false
+    end
+
+    function split_object_errors(tag, timestamp, record)
+      local changed = false
+      for _, key in ipairs({ "err", "error" }) do
+        local value = record[key]
+        if type(value) == "table" then
+          if next(value) == nil then
+            record[key] = nil
+            changed = true
+          elseif is_object(value) then
+            record[key .. "_obj"] = value
+            record[key] = nil
+            changed = true
+          end
+        end
+      end
+      if changed then
+        -- 2: the record changed; keep its original timestamp
+        return 2, timestamp, record
+      end
+      return 0, timestamp, record
+    end
 
 # Storage volume for the on-disk buffer (ephemeral; survives only as
 # long as the pod). Mounts at /var/log/flb-storage as required by

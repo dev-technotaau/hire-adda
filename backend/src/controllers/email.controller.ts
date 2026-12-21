@@ -6,7 +6,9 @@ import { readListSort } from '../utils/list-sort';
 import * as senders from '../services/email-sender.service';
 import * as snippets from '../services/email-snippet.service';
 import * as optin from '../services/email-optin.service';
-import { putBufferToR2 } from '../services/storage.service';
+import { extractR2KeyFromUrl, putBufferToR2 } from '../services/storage.service';
+import { AppError } from '../middleware/error';
+import { sendStoredFile } from '../utils/send-document';
 import * as templates from '../services/email-template.service';
 import * as campaigns from '../services/email-campaign.service';
 import * as contacts from '../services/email-contact.service';
@@ -755,6 +757,34 @@ export const unreadThreadCount = wrap(async (_req, res) =>
 export const getThread = wrap(async (req, res) =>
   ok(res, await threads.getThread(String(req.params.id)))
 );
+/**
+ * GET /threads/:id/messages/:messageId/attachments/:index: an inbound
+ * message's attachment, sent by the API (kept private,
+ * docs/r2-storage/PLAN.md). The sender chose its type, so only a PDF, an
+ * image or plain text is shown in place; anything else downloads
+ * (utils/send-document.ts). ?download=1 always saves it.
+ */
+export const downloadInboundAttachment = wrap(async (req, res) => {
+  const message = await prisma.emailMessage.findFirst({
+    where: { id: String(req.params.messageId), threadId: String(req.params.id) },
+    select: { attachments: true },
+  });
+  const index = Number(req.params.index);
+  const list = Array.isArray(message?.attachments) ? message.attachments : [];
+  const entry = Number.isInteger(index) && index >= 0 ? list[index] : undefined;
+  const att = entry && typeof entry === 'object' ? (entry as Record<string, unknown>) : null;
+  const key = typeof att?.r2Url === 'string' ? extractR2KeyFromUrl(att.r2Url) : null;
+  if (!att || !key) throw new AppError('Attachment not found', 404, 'ATTACHMENT_NOT_FOUND');
+  await sendStoredFile(
+    res,
+    {
+      key,
+      fileName: typeof att.filename === 'string' && att.filename ? att.filename : 'attachment',
+      mimeType: typeof att.mime === 'string' ? att.mime : null,
+    },
+    req.query.download === '1' ? 'attachment' : 'inline'
+  );
+});
 export const markThreadRead = wrap(async (req, res) =>
   ok(res, await threads.markThreadRead(String(req.params.id)))
 );

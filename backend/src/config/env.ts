@@ -168,6 +168,25 @@ const envSchema = z
     R2_SECRET_ACCESS_KEY: z.string().optional(),
     R2_BUCKET_NAME: z.string().default('talent-bridge-resumes'),
     R2_PUBLIC_URL: z.string().optional(),
+    // Private by default (docs/r2-storage/PLAN.md, 21 Dec 2026): every folder
+    // but community/ and email-assets/ belongs in this bucket, which has no
+    // public address (storage/kinds.ts). The same R2 credentials reach it.
+    // Unset: one bucket for everything, as before (a dev or staging setup must
+    // never reach production's private bucket by default).
+    R2_PRIVATE_BUCKET_NAME: blankAsUnset(z.string().optional()),
+    // 'on': new private files are written to the private bucket. On at the
+    // start of Phase 3, before the copy (PLAN.md §9.6): reads try both buckets.
+    R2_PRIVATE_WRITES: z.enum(['on', 'off']).default('off'),
+    // 'on': a private file missing from the private bucket is read from the old
+    // public bucket (counted as storage_legacy_fallback_total). Off once the
+    // public copies are gone (Phase 5).
+    R2_LEGACY_FALLBACK: z.enum(['on', 'off']).default('on'),
+    // 'on': identity documents (verification and company-claim documents) are
+    // sealed with a key derived from FIELD_ENCRYPTION_KEY (storage/encryption.ts).
+    // On once this release is fully rolled out: older code can't open a sealed
+    // file, so sealing during a canary, or before a revert, would serve it as
+    // ciphertext. Files sealed before it goes off again still open.
+    R2_SEAL_IDENTITY_DOCS: z.enum(['on', 'off']).default('off'),
 
     // Cloudflare Turnstile
     CF_TURNSTILE_SECRET_KEY: z.string().optional(),
@@ -479,7 +498,8 @@ const envSchema = z
     /**
      * Retired encryption keys, so a rotation does not orphan stored data: a JSON
      * map of key id -> 64-char hex key, e.g. {"v1":"<previous key>"}. Drop an
-     * entry only once no rows are left on it.
+     * entry only once no rows are left on it, and no stored identity document
+     * either (storage/encryption.ts seals those with a key derived from it).
      */
     FIELD_ENCRYPTION_KEYS: blankAsUnset(z.string().optional()),
 

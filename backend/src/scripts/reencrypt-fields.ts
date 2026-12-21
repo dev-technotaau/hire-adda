@@ -13,7 +13,10 @@
  *   1. keep the live key in FIELD_ENCRYPTION_KEYS  ({"v1":"<old hex>"})
  *   2. set FIELD_ENCRYPTION_KEY=<new hex> and FIELD_ENCRYPTION_KEY_ID=v2
  *   3. deploy — old rows still decrypt through the map, new writes are v2
- *   4. run this script until it reports 0 rows left on the old key
+ *   4. run this script until it reports 0 rows left on the old key, and
+ *      `node dist/scripts/storage-migrate-private.js --reseal --apply` until it
+ *      reports 0 identity documents left on it (storage/encryption.ts seals
+ *      those with a key derived from the field key)
  *   5. drop the old key from FIELD_ENCRYPTION_KEYS
  *
  * Safe to re-run and safe to interrupt: each row is rewritten independently and

@@ -14,5 +14,9 @@ export const r2Client =
       })
     : null;
 
-// Resume bucket name
+// The public bucket (assets.hireadda.in): community media and email images only
 export const R2_BUCKET_NAME = env.R2_BUCKET_NAME;
+
+// The private bucket: every other file (storage/kinds.ts). No public address.
+// Not set: the one bucket holds everything, as before this split.
+export const R2_PRIVATE_BUCKET_NAME = env.R2_PRIVATE_BUCKET_NAME || env.R2_BUCKET_NAME;

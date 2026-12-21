@@ -1,12 +1,21 @@
 import { z } from 'zod';
+import { OUTBOUND_ATTACHMENT_KEY } from '../storage/kinds';
 
 /** Validation schemas for the super-admin email system. */
 
 const emailAddr = z.string().trim().email();
 
-/** A staged-in-R2 outbound attachment reference (campaign + reply sends). */
+/**
+ * A staged-in-R2 outbound attachment reference (campaign + reply sends): only
+ * a file staged by an upload route, never another stored file (storage/kinds.ts)
+ */
+const stagedKey = z
+  .string()
+  .min(1)
+  .max(500)
+  .regex(OUTBOUND_ATTACHMENT_KEY, 'Only a file uploaded for this email can be attached');
 const attachmentRefSchema = z.object({
-  key: z.string().min(1).max(500),
+  key: stagedKey,
   filename: z.string().min(1).max(300),
   mime: z.string().max(200).optional(),
   size: z.number().int().nonnegative().optional(),
@@ -395,7 +404,7 @@ const mailComposeBase = {
   attachments: z
     .array(
       z.object({
-        key: z.string().min(1),
+        key: stagedKey,
         filename: z.string().min(1).max(255),
         mime: z.string().max(255).optional(),
       })

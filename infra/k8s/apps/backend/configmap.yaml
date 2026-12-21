@@ -194,6 +194,20 @@ data:
   # ── Cloudflare R2 (public URL) ──
   # R2 credentials are in SealedSecret
   R2_PUBLIC_URL: 'https://assets.hireadda.in'
+  # Private by default (docs/r2-storage/PLAN.md): every folder but community/
+  # and email-assets/ belongs in this bucket, which has no public address
+  # (backend/src/storage/kinds.ts). The same R2 token reaches it.
+  R2_PRIVATE_BUCKET_NAME: 'hire-adda-private'
+  # 'on' at the start of Phase 3, BEFORE the copy (PLAN.md §9.6). These R2_*
+  # settings are read when a pod starts: after changing one, restart the
+  # backend and the ingest worker.
+  R2_PRIVATE_WRITES: 'off'
+  # 'off' once the public copies are gone (PLAN.md Phase 5)
+  R2_LEGACY_FALLBACK: 'on'
+  # 'on' once this release is fully rolled out (PLAN.md §9.6): identity
+  # documents are then sealed with a key derived from FIELD_ENCRYPTION_KEY,
+  # which older code can't open
+  R2_SEAL_IDENTITY_DOCS: 'off'
   # The audit trail's private bucket (backend/src/audit/storage.ts): monthly
   # archives, exports and the daily chain anchors. Never public; the R2
   # token in SealedSecret needs read and write on it.

@@ -881,6 +881,12 @@ export const AUDIT_ACTIONS: Record<string, AuditActionDef> = {
   EMAIL_ACCOUNT_UPDATE: { category: 'SECURITY', severity: 'NOTICE' },
   EMAIL_ASSET_UPLOAD: { category: 'ADMIN', severity: 'INFO' },
   EMAIL_ATTACHMENT_UPLOAD: { category: 'ADMIN', severity: 'INFO' },
+  // Private storage (docs/r2-storage/PLAN.md): files reach a person only through the API
+  EMAIL_ATTACHMENT_DOWNLOAD: {
+    category: 'READ',
+    severity: 'NOTICE',
+    label: 'Staff opened an inbound email attachment',
+  },
   EMAIL_BULK_UNDO: { category: 'ADMIN', severity: 'INFO' },
   EMAIL_CAMPAIGN_ARCHIVE: { category: 'ADMIN', severity: 'INFO' },
   EMAIL_CAMPAIGN_BULK: { category: 'ADMIN', severity: 'INFO' },
@@ -1025,6 +1031,11 @@ export const AUDIT_ACTIONS: Record<string, AuditActionDef> = {
   EMPLOYER_OPT_OUT_REQUEST_DECISION: { category: 'ADMIN', severity: 'INFO' },
   EMPLOYMENT_VERIFICATION_CONTACT: { category: 'ADMIN', severity: 'INFO' },
   ENTITLEMENT_EXPIRED: { category: 'FINANCE', severity: 'INFO', label: 'Plan access expired' },
+  EXPORT_FILE_DOWNLOAD: {
+    category: 'READ',
+    severity: 'NOTICE',
+    label: 'Candidate or CV export downloaded',
+  },
   EXTERNAL_JOBS_ANALYTICS_EXPORT: { category: 'ADMIN', severity: 'WARNING' },
   EXTERNAL_JOBS_APPLICANTS_EXPORT: {
     category: 'ADMIN',
@@ -1115,6 +1126,7 @@ export const AUDIT_ACTIONS: Record<string, AuditActionDef> = {
   INGEST_SEED_ADD: { category: 'ADMIN', severity: 'INFO' },
   INGEST_SEED_DELETE: { category: 'ADMIN', severity: 'WARNING' },
   INITIATE_REFUND: { category: 'FINANCE', severity: 'WARNING' },
+  INVOICE_PDF_DOWNLOAD: { category: 'READ', severity: 'INFO', label: 'Invoice PDF opened' },
   // A credit note cancels a past invoice and a new one carries the
   // customer's GSTIN (23 Nov 2026)
   ISSUE_GST_INVOICE: {
@@ -1561,6 +1573,11 @@ export const AUDIT_ACTIONS: Record<string, AuditActionDef> = {
   RESUME_DESIGN_DELETE: { category: 'USER', severity: 'INFO', label: 'Resume version deleted' },
   RESUME_PDF_REMOVE: { category: 'USER', severity: 'INFO', label: 'Resume version PDF removed' },
   RESUME_DOWNLOAD: { category: 'READ', severity: 'INFO' },
+  RESUME_DOWNLOAD_OWN: {
+    category: 'READ',
+    severity: 'INFO',
+    label: 'Candidate opened their own resume',
+  },
   RESUME_GENERATE: { category: 'USER', severity: 'INFO', label: 'Resume PDF made' },
   RESUME_PARSE: { category: 'USER', severity: 'INFO', label: 'Resume parsed' },
   RESUME_SUBSCRIPTION: { category: 'FINANCE', severity: 'NOTICE' },

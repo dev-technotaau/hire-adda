@@ -20,7 +20,10 @@ import { showToast } from '@/components/ui/Toast';
 import { candidateService } from '@/services/candidate.service';
 import { resumeBuilderService } from '@/services/resume-builder.service';
 import { QUERY_KEYS } from '@/constants/config';
+import { API } from '@/constants/api';
 import { ROUTES } from '@/constants/routes';
+import { useFilePreview } from '@/hooks/use-file-preview';
+import { openDocumentInNewTab } from '@/lib/open-document';
 import type { ApiError } from '@/types/api';
 import type { ProfileResumeSource, ResumePdfEntry, ResumePdfList } from '@/types/resume-builder';
 
@@ -124,6 +127,16 @@ function PdfRow({
     void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.CANDIDATES.PROFILE });
     void queryClient.invalidateQueries({ queryKey: ['candidate', 'resume-designs'] });
   };
+  // The PDF comes through the API (it is kept private): a version's own, or
+  // (no version) the latest generated one
+  const preview = useFilePreview(
+    previewing
+      ? pdf.designId
+        ? API.CANDIDATES.RESUME_DESIGN_PDF(pdf.designId)
+        : `${API.CANDIDATES.MY_RESUME_FILE}?which=generated`
+      : null,
+    pdf.url,
+  );
   const update = useUpdatePdf();
   const choose = useMutation({
     mutationFn: () => candidateService.useGeneratedResume(pdf.designId),
@@ -231,7 +244,12 @@ function PdfRow({
           <Button
             size="sm"
             variant="outline"
-            onClick={() => window.open(pdf.url, '_blank', 'noopener,noreferrer')}
+            onClick={() =>
+              openDocumentInNewTab(() => resumeBuilderService.getPdfFile(pdf.designId)).catch(
+                (e: unknown) =>
+                  showToast.error((e as ApiError)?.message || 'The PDF couldn’t be opened'),
+              )
+            }
             leftIcon={<Download className="h-4 w-4" />}
             tooltip="Open the PDF to download it"
           >
@@ -264,11 +282,22 @@ function PdfRow({
       </div>
       {previewing && (
         <div className="mt-3 overflow-hidden rounded-lg border border-[var(--border)]">
-          <iframe
-            src={pdf.url}
-            title={`PDF of ${pdf.name}`}
-            className="h-[70dvh] max-h-[640px] w-full border-0"
-          />
+          {preview.url ? (
+            <iframe
+              src={preview.url}
+              title={`PDF of ${pdf.name}`}
+              className="h-[70dvh] max-h-[640px] w-full border-0"
+            />
+          ) : (
+            <p
+              role="status"
+              className="flex h-[70dvh] max-h-[640px] items-center justify-center px-4 text-center text-sm text-[var(--text-muted)]"
+            >
+              {preview.failed
+                ? 'This PDF couldn’t be shown here. Use Download instead.'
+                : 'Loading the preview…'}
+            </p>
+          )}
         </div>
       )}
     </li>

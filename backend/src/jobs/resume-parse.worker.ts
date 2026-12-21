@@ -6,6 +6,7 @@ import logger from '../config/logger';
 import prisma from '../config/prisma';
 import { RESUME_PARSE_QUEUE_NAME } from './resume-parse.queue';
 import { parseResume } from '../services/resume-parser.service';
+import { downloadFileFromR2, extractR2KeyFromUrl } from '../services/storage.service';
 import { notificationService } from '../services/notification.service';
 import { finishResumeParse } from '../services/resume-parse-quota.service';
 import { withExtractedContext, SpanKind } from '../utils/trace-propagation';
@@ -35,17 +36,22 @@ export function createResumeParseWorker(): Worker<ResumeParseJobData> {
           logger.info(`Processing resume parse job ${job.id} for user ${userId}`);
 
           try {
-            // Fetch the resume file
-            const response = await fetch(resumeUrl, {
-              signal: AbortSignal.timeout(30000),
-            });
-
-            if (!response.ok) {
-              throw new Error(`Failed to fetch resume: HTTP ${response.status}`);
+            // Read the resume file: one of ours from storage (it is kept
+            // private, so its address isn't served: docs/r2-storage/PLAN.md),
+            // any other link over HTTP
+            const key = extractR2KeyFromUrl(resumeUrl);
+            let fileBuffer: Buffer;
+            if (key) {
+              fileBuffer = await downloadFileFromR2(key);
+            } else {
+              const response = await fetch(resumeUrl, {
+                signal: AbortSignal.timeout(30000),
+              });
+              if (!response.ok) {
+                throw new Error(`Failed to fetch resume: HTTP ${response.status}`);
+              }
+              fileBuffer = Buffer.from(await response.arrayBuffer());
             }
-
-            const arrayBuffer = await response.arrayBuffer();
-            const fileBuffer = Buffer.from(arrayBuffer);
 
             // Parse with Document AI OCR + Gemini extraction
             // (includes pre + post processing).

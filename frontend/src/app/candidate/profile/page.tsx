@@ -49,6 +49,9 @@ import { showToast } from '@/components/ui/Toast';
 import Tooltip from '@/components/ui/Tooltip';
 import { candidateService } from '@/services/candidate.service';
 import { authService } from '@/services/auth.service';
+import { API } from '@/constants/api';
+import { useFilePreview } from '@/hooks/use-file-preview';
+import { openDocumentInNewTab, saveFile } from '@/lib/open-document';
 import { formatFileSize } from '@/lib/utils';
 import { getFileTypeBadge } from '@/utils/format';
 import { QUERY_KEYS, FILE_LIMITS } from '@/constants/config';
@@ -251,6 +254,12 @@ export default function CandidateProfilePage() {
   const updatePdf = useUpdatePdf();
 
   const profile = profileData?.data;
+  // The profile resume's preview, fetched through the API while it is open:
+  // the file is kept private (docs/r2-storage/PLAN.md)
+  const activeResumePreview = useFilePreview(
+    showActiveResumePreview && profile?.resume ? API.CANDIDATES.MY_RESUME_FILE : null,
+    profile?.resume ?? '',
+  );
   const completeness = completenessData?.data;
   // The career stage (27 Nov 2026; lib/career-stage.ts). Every section shows
   // for everyone: a fresher's work history holds their internships (it was
@@ -861,7 +870,16 @@ export default function CandidateProfilePage() {
                                   size="sm"
                                   variant="outline"
                                   onClick={() =>
-                                    window.open(profile.resume!, '_blank', 'noopener,noreferrer')
+                                    // Through the API (kept private); a file the
+                                    // browser can't show, a Word file, is saved
+                                    openDocumentInNewTab(() =>
+                                      candidateService.getMyResumeFile(),
+                                    ).catch((e: unknown) =>
+                                      showToast.error(
+                                        (e as ApiError)?.message ||
+                                          'Your resume couldn’t be opened',
+                                      ),
+                                    )
                                   }
                                   tooltip="Preview your resume"
                                 >
@@ -871,12 +889,21 @@ export default function CandidateProfilePage() {
                               <Button
                                 size="sm"
                                 variant="outline"
-                                onClick={() => {
-                                  const link = document.createElement('a');
-                                  link.href = profile.resume!;
-                                  link.target = '_blank';
-                                  link.rel = 'noopener noreferrer';
-                                  link.click();
+                                onClick={async () => {
+                                  try {
+                                    const file = await candidateService.getMyResumeFile();
+                                    saveFile(
+                                      file,
+                                      (file instanceof File && file.name) ||
+                                        profile.resumeOriginalName ||
+                                        'resume.pdf',
+                                    );
+                                  } catch (e) {
+                                    showToast.error(
+                                      (e as ApiError)?.message ||
+                                        'Your resume couldn’t be downloaded',
+                                    );
+                                  }
                                 }}
                                 tooltip="Download your resume"
                               >
@@ -941,15 +968,27 @@ export default function CandidateProfilePage() {
                             </div>
                           )}
 
-                          {/* Inline PDF Preview */}
+                          {/* Inline PDF Preview (fetched through the API) */}
                           {isPdf && showActiveResumePreview && (
                             <div className="overflow-hidden rounded-lg border border-[var(--border)]">
-                              <iframe
-                                src={profile.resume}
-                                title="Active Resume Preview"
-                                className="w-full border-0"
-                                style={{ height: '600px' }}
-                              />
+                              {activeResumePreview.url ? (
+                                <iframe
+                                  src={activeResumePreview.url}
+                                  title="Active Resume Preview"
+                                  className="w-full border-0"
+                                  style={{ height: '600px' }}
+                                />
+                              ) : (
+                                <p
+                                  role="status"
+                                  className="flex items-center justify-center px-4 text-center text-sm text-[var(--text-muted)]"
+                                  style={{ height: '600px' }}
+                                >
+                                  {activeResumePreview.failed
+                                    ? 'Your resume couldn’t be shown here. Use Download instead.'
+                                    : 'Loading the preview…'}
+                                </p>
+                              )}
                             </div>
                           )}
                         </div>

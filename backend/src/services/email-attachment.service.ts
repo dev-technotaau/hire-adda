@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import { AppError } from '../middleware/error';
 import logger from '../config/logger';
 import { downloadFileFromR2, putBufferToR2 } from './storage.service';
+import { isOutboundAttachmentKey } from '../storage/kinds';
 import type { RawEmailAttachment } from './email.service';
 
 /**
@@ -53,6 +54,18 @@ export async function resolveOutboundAttachments(
   if (!refs?.length) return [];
   const out: RawEmailAttachment[] = [];
   for (const a of refs) {
+    // Only a file staged for sending, never another stored file named by its
+    // key (a stored campaign or reply may predate the request check)
+    if (!isOutboundAttachmentKey(a.key)) {
+      logger.warn('Outbound attachment refused: not a staged upload', {
+        folder: a.key.split('/')[0],
+      });
+      throw new AppError(
+        `Attachment "${a.filename}" could not be loaded`,
+        400,
+        'EMAIL_ATTACHMENT_NOT_STAGED'
+      );
+    }
     try {
       const content = await downloadFileFromR2(a.key);
       out.push({ filename: a.filename, content, contentType: a.mime });

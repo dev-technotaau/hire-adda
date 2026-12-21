@@ -6,6 +6,7 @@ import * as employerController from '../controllers/employer.controller';
 import * as jobTemplateController from '../controllers/job-template.controller';
 import * as jobController from '../controllers/job.controller';
 import * as anonymousController from '../controllers/anonymous-profile.controller';
+import * as exportFiles from '../controllers/data-export-files.controller';
 import { z } from 'zod';
 import { Role } from '@prisma/client';
 import { validate } from '../validators/validate';
@@ -189,6 +190,19 @@ router.post(
   }),
   audit('BULK_EXPORT_RESUMES', 'CandidateProfile'),
   employerController.bulkExportResumes
+);
+// A finished export, for the person who asked for it: the email links the
+// page these serve (docs/r2-storage/PLAN.md, R-D6)
+router.get(
+  '/exports/:id',
+  requireTeamPermission('candidates.search', 'candidates.unlock'),
+  exportFiles.getExport
+);
+router.get(
+  '/exports/:id/file',
+  requireTeamPermission('candidates.search', 'candidates.unlock'),
+  audit('EXPORT_FILE_DOWNLOAD', 'DataExport'),
+  exportFiles.downloadExport
 );
 
 // Candidate management

@@ -7,6 +7,9 @@ import {
 } from '../services/invoice.service';
 import { success, noContent } from '../utils/response';
 import { NotFoundError } from '../exceptions';
+import { AppError } from '../middleware/error';
+import { extractR2KeyFromUrl } from '../services/storage.service';
+import { sendStoredFile } from '../utils/send-document';
 import { prisma } from '../config/prisma';
 import type { GstInvoiceRequestStatus, InvoiceStatus } from '@prisma/client';
 import { billingUserIdOf } from '../middleware/billing-account';
@@ -94,10 +97,44 @@ export const requestMyGstInvoice = async (
 };
 
 /**
- * Returns the public R2 PDF URL or generates the PDF on-demand if it
- * hasn't been rendered yet. The user is expected to follow the redirect
- * to download.
+ * Send an invoice's PDF from the API (the file is kept private,
+ * docs/r2-storage/PLAN.md; it used to be a redirect to its public address).
+ * ?download=1 saves it. One never made yet (the worker may be down) is made
+ * first when `makeIfNeverMade`, as before. A stored PDF that has gone missing
+ * is never made again here: that would rebuild an issued invoice from today's
+ * data (staff can Regenerate it, which is audited).
  */
+async function sendInvoicePdf(
+  req: Request,
+  res: Response,
+  invoice: { id: string; invoiceNumber: string; pdfUrl: string | null },
+  makeIfNeverMade: boolean
+): Promise<void> {
+  let pdfUrl = invoice.pdfUrl;
+  if (!pdfUrl) {
+    if (!makeIfNeverMade) {
+      throw new AppError(
+        "This invoice's PDF hasn't been made yet: use Regenerate.",
+        404,
+        'INVOICE_PDF_NOT_MADE'
+      );
+    }
+    pdfUrl = (await generateAndUploadInvoicePdf(invoice.id)).pdfUrl;
+  }
+  const key = extractR2KeyFromUrl(pdfUrl);
+  if (!key) throw new NotFoundError('Invoice PDF not found');
+  await sendStoredFile(
+    res,
+    {
+      key,
+      fileName: `${invoice.invoiceNumber.replace(/[^A-Za-z0-9_-]+/g, '-')}.pdf`,
+      mimeType: 'application/pdf',
+    },
+    req.query.download === '1' ? 'attachment' : 'inline'
+  );
+}
+
+/** GET /billing/invoices/:id/pdf: the PDF of one of the account's invoices. */
 export const downloadMyInvoicePdf = async (
   req: Request<{ id: string }>,
   res: Response,
@@ -105,13 +142,26 @@ export const downloadMyInvoicePdf = async (
 ): Promise<void> => {
   try {
     const invoice = await getInvoiceForUser(req.params.id, billingUserIdOf(req));
-    if (invoice.pdfUrl) {
-      res.redirect(302, invoice.pdfUrl);
-      return;
-    }
-    // Render synchronously as a fallback (worker may be down)
-    const { pdfUrl } = await generateAndUploadInvoicePdf(invoice.id);
-    res.redirect(302, pdfUrl);
+    await sendInvoicePdf(req, res, invoice, true);
+  } catch (err) {
+    next(err);
+  }
+};
+
+/** GET /super-admin/invoices/:id/pdf: any invoice's PDF, for staff. */
+export const downloadInvoicePdfAdmin = async (
+  req: Request<{ id: string }>,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const invoice = await prisma.invoice.findUnique({
+      where: { id: req.params.id },
+      select: { id: true, invoiceNumber: true, pdfUrl: true },
+    });
+    if (!invoice) throw new NotFoundError('Invoice not found');
+    // Staff never make one by opening it: Regenerate does that, and is audited
+    await sendInvoicePdf(req, res, invoice, false);
   } catch (err) {
     next(err);
   }

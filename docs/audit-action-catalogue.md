@@ -2,7 +2,7 @@
 
 <!-- Generated from backend/src/audit/registry-actions.ts by `npm run audit:catalogue` (in backend/). Do not edit by hand: a test fails when this is out of date. -->
 
-Every action Hire Adda writes to its audit trail: 1029 in all. Each one's category decides how long its entries are kept (by default; the audit log settings can change it, and a legal hold keeps entries longer), and its severity how the audit page and the alerts treat it. How the trail works: [infra/AUDIT-RUNBOOK.md](../infra/AUDIT-RUNBOOK.md).
+Every action Hire Adda writes to its audit trail: 1033 in all. Each one's category decides how long its entries are kept (by default; the audit log settings can change it, and a legal hold keeps entries longer), and its severity how the audit page and the alerts treat it. How the trail works: [infra/AUDIT-RUNBOOK.md](../infra/AUDIT-RUNBOOK.md).
 
 | Category     | Kept    | Actions |
 | ------------ | ------- | ------: |
@@ -10,7 +10,7 @@ Every action Hire Adda writes to its audit trail: 1029 in all. Each one's catego
 | Admin        | 8 years |     637 |
 | Finance      | 8 years |      86 |
 | User actions | 3 years |     114 |
-| Data access  | 1 year  |      14 |
+| Data access  | 1 year  |      18 |
 
 ## Security
 
@@ -1066,7 +1066,11 @@ Kept 1 year (SHORT).
 | `AUDIT_LOG_ENTRY_VIEWED`     | Audit entry opened                         | INFO     |
 | `AUDIT_LOG_HISTORY_VIEWED`   | Audit history opened                       | INFO     |
 | `AUDIT_LOG_VIEWED`           | Audit log searched                         | INFO     |
+| `EMAIL_ATTACHMENT_DOWNLOAD`  | Staff opened an inbound email attachment   | NOTICE   |
+| `EXPORT_FILE_DOWNLOAD`       | Candidate or CV export downloaded          | NOTICE   |
+| `INVOICE_PDF_DOWNLOAD`       | Invoice PDF opened                         | INFO     |
 | `RESUME_DOWNLOAD`            | Resume download                            | INFO     |
+| `RESUME_DOWNLOAD_OWN`        | Candidate opened their own resume          | INFO     |
 | `VERIFICATION_DOCUMENT_VIEW` | Verification Document Opened               | INFO     |
 | `VIEW_COMPANY_FOLLOWERS`     | View company followers                     | INFO     |
 | `VIEW_FOLLOW_STATS`          | View follow stats                          | INFO     |

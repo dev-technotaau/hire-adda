@@ -75,12 +75,12 @@ export const candidateExportReady = (
           ])}
           ${button(`Download ${formatLabel} File`, downloadUrl)}
           ${divider()}
-          ${smallText('This link will expire in 7 days.')}
+          ${smallText('You’ll be asked to sign in. The file can be downloaded for 7 days.')}
           ${signature()}
       `,
       `Your candidate export of ${candidateCount} candidates is ready.`
     ),
-    text: `Hi ${name}, your export of ${candidateCount} candidate(s) is ready. Download the ${formatLabel} file: ${downloadUrl}\n\nThis link expires in 7 days. File: ${filename}`,
+    text: `Hi ${name}, your export of ${candidateCount} candidate(s) is ready. Download the ${formatLabel} file (sign-in needed): ${downloadUrl}\n\nIt can be downloaded for 7 days. File: ${filename}`,
   };
 };
 
@@ -118,11 +118,11 @@ export const resumeExportReady = (
           ])}
           ${button('Download ZIP File', downloadUrl)}
           ${divider()}
-          ${smallText('This link will expire in 7 days.')}
+          ${smallText('You’ll be asked to sign in. The file can be downloaded for 7 days.')}
           ${signature()}
       `,
       `Your resume export of ${resumeCount} resumes is ready.`
     ),
-    text: `Hi ${name}, your ZIP archive of ${resumeCount} resume(s) is ready. Download: ${downloadUrl}\n\n${skippedCount > 0 ? `${skippedCount} candidate(s) had no resume and were skipped.\n\n` : ''}This link expires in 7 days. File: ${filename}`,
+    text: `Hi ${name}, your ZIP archive of ${resumeCount} resume(s) is ready. Download it (sign-in needed): ${downloadUrl}\n\n${skippedCount > 0 ? `${skippedCount} candidate(s) had no resume and were skipped.\n\n` : ''}It can be downloaded for 7 days. File: ${filename}`,
   };
 };

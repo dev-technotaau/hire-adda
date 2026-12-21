@@ -28,9 +28,11 @@ userRouter.use(protect);
 userRouter.use(billingAccount());
 userRouter.get('/', validate({ query: listQuerySchema }), InvoiceController.listMyInvoices);
 userRouter.get('/:id', validate({ params: idParamsSchema }), InvoiceController.getMyInvoice);
+// The PDF itself, sent by the API: the file is kept private (docs/r2-storage/PLAN.md)
 userRouter.get(
   '/:id/pdf',
   validate({ params: idParamsSchema }),
+  audit('INVOICE_PDF_DOWNLOAD', 'Invoice'),
   InvoiceController.downloadMyInvoicePdf
 );
 // Re-issue a past invoice with the GSTIN on a saved billing address, so the
@@ -67,6 +69,14 @@ superAdminRouter.post(
   }),
   audit('VOID_INVOICE', 'Invoice'),
   InvoiceController.voidInvoiceAdmin
+);
+// Any invoice's PDF, sent by the API (the staff order page links it)
+superAdminRouter.get(
+  '/:id/pdf',
+  requirePermission('billing.invoices.view'),
+  validate({ params: idParamsSchema }),
+  audit('INVOICE_PDF_DOWNLOAD', 'Invoice'),
+  InvoiceController.downloadInvoicePdfAdmin
 );
 superAdminRouter.post(
   '/:id/regenerate',

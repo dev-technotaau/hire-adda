@@ -3,6 +3,7 @@
 import { CircleCheckBig, Crown, Download, ExternalLink, FileText, Upload } from 'lucide-react';
 import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
+import { resumeBuilderService } from '@/services/resume-builder.service';
 import type { PremiumFeature } from '@/types/resume-builder';
 
 /**
@@ -70,9 +71,14 @@ export function PremiumNeededDialog({
   );
 }
 
-/** The PDF is made: download it, open it, make it the profile's resume, or take the text */
+/**
+ * The PDF is made: download it, open it, make it the profile's resume, or take
+ * the text. The PDF comes through the API by its version (it is kept private,
+ * docs/r2-storage/PLAN.md): plain links, so the browser downloads or shows it
+ * itself.
+ */
 export function GeneratedDialog({
-  url,
+  designId,
   fileName,
   isProfileResume,
   usingAsProfile,
@@ -80,7 +86,7 @@ export function GeneratedDialog({
   onDownloadText,
   onClose,
 }: {
-  url: string;
+  designId: string;
   fileName: string;
   isProfileResume: boolean;
   usingAsProfile: boolean;
@@ -100,10 +106,8 @@ export function GeneratedDialog({
             Keep designing
           </Button>
           <a
-            href={url}
+            href={resumeBuilderService.pdfFileUrl(designId, true)}
             download={fileName}
-            target="_blank"
-            rel="noopener noreferrer"
             className="bg-primary hover:bg-primary-hover inline-flex h-10 items-center gap-2 rounded-lg px-4 text-sm font-medium text-white shadow-sm"
           >
             <Download className="h-4 w-4" aria-hidden="true" /> Download PDF
@@ -144,7 +148,7 @@ export function GeneratedDialog({
           </Button>
         )}
         <a
-          href={url}
+          href={resumeBuilderService.pdfFileUrl(designId)}
           target="_blank"
           rel="noopener noreferrer"
           className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--border)] px-3 text-sm font-medium text-[var(--text)] hover:bg-[var(--bg-secondary)]"

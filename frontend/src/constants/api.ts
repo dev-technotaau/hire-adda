@@ -83,6 +83,8 @@ export const API = {
     RESUME_DESIGNS: '/candidates/me/resume/designs',
     /** Each version's PDF, and what the profile resume is */
     RESUME_PDFS: '/candidates/me/resume/pdfs',
+    /** Their own resume file, through the API (?which=generated, ?download=1) */
+    MY_RESUME_FILE: '/candidates/me/resume/file',
     RESUME_DESIGN_PDF: (id: string) =>
       `/candidates/me/resume/designs/${encodeURIComponent(id)}/pdf`,
     RESUME_DESIGN: (id: string) => `/candidates/me/resume/designs/${encodeURIComponent(id)}`,
@@ -101,6 +103,9 @@ export const API = {
   EMPLOYERS: {
     DASHBOARD: '/employers/dashboard',
     ME: '/employers/me',
+    /** A finished candidate or CV export, and its file (the export email links its page) */
+    EXPORT: (id: string) => `/employers/exports/${encodeURIComponent(id)}`,
+    EXPORT_FILE: (id: string) => `/employers/exports/${encodeURIComponent(id)}/file`,
     /** The company page as candidates see it, and its Jobs tab */
     PREVIEW: '/employers/me/preview',
     PREVIEW_JOBS: '/employers/me/preview/jobs',

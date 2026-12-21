@@ -177,6 +177,15 @@ router.get(
   resumePreviewLimiter,
   resumeBuilder.resumeDesignText
 );
+// A version's own PDF, through the API (kept private, docs/r2-storage/PLAN.md);
+// ?download=1: saved rather than shown
+router.get(
+  '/me/resume/designs/:id/pdf',
+  restrictTo(Role.CANDIDATE),
+  resumePreviewLimiter,
+  audit('RESUME_DOWNLOAD_OWN', 'ResumeDesign'),
+  resumeBuilder.resumeDesignPdf
+);
 // A version's PDF taken off (each version keeps its own since 26 Nov 2026)
 router.delete(
   '/me/resume/designs/:id/pdf',
@@ -271,6 +280,16 @@ router.delete(
   restrictTo(Role.CANDIDATE),
   audit('RESUME_DELETE', 'CandidateProfile'),
   candidateController.deleteResume
+);
+// Their own resume, through the API: the file is kept private
+// (docs/r2-storage/PLAN.md). ?which=generated: the latest generated PDF;
+// ?download=1: saved rather than shown. Before /:id/resume/file below.
+router.get(
+  '/me/resume/file',
+  restrictTo(Role.CANDIDATE),
+  apiLimiter,
+  audit('RESUME_DOWNLOAD_OWN', 'CandidateProfile'),
+  candidateController.getMyResumeFile
 );
 router.post(
   '/me/resume/parse',

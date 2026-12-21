@@ -98,6 +98,22 @@ export function isEncryptionEnabled(): boolean {
   return getKey() !== null;
 }
 
+/**
+ * The field keys by id, for a feature that derives a key of its own from them
+ * (storage/encryption.ts seals identity documents with one): the current key
+ * under FIELD_ENCRYPTION_KEY_ID, and every retired one, so what was sealed
+ * before a rotation still opens. `current` is null when encryption is off.
+ */
+export function fieldKeysById(): {
+  current: { id: string; key: Buffer } | null;
+  byId: Map<string, Buffer>;
+} {
+  const key = getKey();
+  const byId = new Map(retiredKeys());
+  if (key) byId.set(currentKeyId(), key);
+  return { current: key ? { id: currentKeyId(), key } : null, byId };
+}
+
 let warned = false;
 
 /**
