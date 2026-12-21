@@ -5,6 +5,7 @@ import { AppError } from '../middleware/error';
 import { encryptField, decryptField, isEncryptionEnabled } from '../utils/encryption';
 import { evictImap, type ImapCreds } from './email-imap-pool';
 import { stopAccountWatchers } from './email-idle.service';
+import { isSignInRefused, originatingClientInfo } from './email-sign-in';
 import type { EmailAccount } from '@prisma/client';
 
 /**
@@ -113,17 +114,20 @@ export async function createAccount(userId: string, input: AccountInput): Promis
   requireEncryption();
   const imapPass = input.imapPass;
   const smtpPass = input.smtpPass;
-  if (!imapPass)
+  if (!imapPass) {
     throw new AppError('IMAP password is required', 400, 'EMAIL_ACCOUNT_IMAP_PASS_REQUIRED');
-  if (!smtpPass)
+  }
+  if (!smtpPass) {
     throw new AppError('SMTP password is required', 400, 'EMAIL_ACCOUNT_SMTP_PASS_REQUIRED');
+  }
 
   const existing = await prisma.emailAccount.count({ where: { userId } });
   const makeDefault = input.isDefault ?? existing === 0;
 
   const created = await prisma.$transaction(async (tx) => {
-    if (makeDefault)
+    if (makeDefault) {
       await tx.emailAccount.updateMany({ where: { userId }, data: { isDefault: false } });
+    }
     return tx.emailAccount.create({
       data: {
         userId,
@@ -194,8 +198,9 @@ export async function deleteAccount(userId: string, id: string): Promise<void> {
       where: { userId },
       orderBy: { createdAt: 'asc' },
     });
-    if (next)
+    if (next) {
       await prisma.emailAccount.update({ where: { id: next.id }, data: { isDefault: true } });
+    }
   }
 }
 
@@ -222,21 +227,25 @@ export async function testConnectivity(
 
   const result: ConnectivityResult = { imap: { ok: false }, smtp: { ok: false } };
 
-  // IMAP
+  // IMAP. The ID names the staff member, so a wrong password counts against
+  // their address, not the cluster's (services/email-sign-in.ts).
   const client = new ImapFlow({
     host: input.imapHost,
     port: input.imapPort ?? 993,
     secure: input.imapSecure ?? true,
     auth: { user: input.imapUser, pass: imapPass ?? '' },
+    clientInfo: originatingClientInfo(),
     logger: false,
     connectionTimeout: 15_000,
     greetingTimeout: 15_000,
   });
+  let imapRefused = false;
   try {
     await client.connect();
     await client.logout();
     result.imap.ok = true;
   } catch (err) {
+    imapRefused = isSignInRefused(err);
     result.imap.error = err instanceof Error ? err.message : 'IMAP connection failed';
     try {
       await client.logout();
@@ -245,21 +254,28 @@ export async function testConnectivity(
     }
   }
 
-  // SMTP
-  const transport = nodemailer.createTransport({
-    host: input.smtpHost,
-    port: input.smtpPort ?? 465,
-    secure: input.smtpSecure ?? true,
-    auth: { user: input.smtpUser, pass: smtpPass ?? '' },
-    connectionTimeout: 15_000,
-  });
-  try {
-    await transport.verify();
-    result.smtp.ok = true;
-  } catch (err) {
-    result.smtp.error = err instanceof Error ? err.message : 'SMTP connection failed';
-  } finally {
-    transport.close();
+  if (imapRefused) {
+    // The test stops here. An SMTP sign-in can't name the staff member, so
+    // its failures always count against the cluster's address, and fail2ban
+    // bans that address after 6 in a week. The account can't work until the
+    // IMAP password is right anyway.
+    result.smtp.error = 'Not tried: the mail server refused the IMAP sign-in. Fix that first.';
+  } else {
+    const transport = nodemailer.createTransport({
+      host: input.smtpHost,
+      port: input.smtpPort ?? 465,
+      secure: input.smtpSecure ?? true,
+      auth: { user: input.smtpUser, pass: smtpPass ?? '' },
+      connectionTimeout: 15_000,
+    });
+    try {
+      await transport.verify();
+      result.smtp.ok = true;
+    } catch (err) {
+      result.smtp.error = err instanceof Error ? err.message : 'SMTP connection failed';
+    } finally {
+      transport.close();
+    }
   }
 
   // Record the outcome on the stored account, if any.

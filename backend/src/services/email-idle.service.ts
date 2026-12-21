@@ -1,6 +1,12 @@
 import { ImapFlow } from 'imapflow';
 import logger from '../config/logger';
 import type { ImapCreds } from './email-imap-pool';
+import {
+  isSignInRefused,
+  markSignInRefused,
+  signInRefused,
+  signInRefusedError,
+} from './email-sign-in';
 
 /**
  * Real-time new-mail push for the one-on-one webmail. Holds a dedicated IMAP
@@ -8,6 +14,12 @@ import type { ImapCreds } from './email-imap-pool';
  * auto-enters IDLE and emits `exists`/`expunge`/`flags`, which we relay to
  * subscribed sockets. Ref-counted: the connection is torn down when the last
  * subscriber leaves, and transparently reconnects while subscribers remain.
+ *
+ * Except after the mail server refuses the password: these connections run
+ * outside any request, so the server sees the cluster's own address, and a
+ * reconnect every 5 seconds with a wrong password would get the whole cluster
+ * banned within a minute (services/email-sign-in.ts). The page keeps its
+ * polling fallback.
  */
 
 export interface MailboxUpdate {
@@ -48,6 +60,7 @@ function makeIdleClient(creds: ImapCreds): ImapFlow {
 }
 
 async function startClient(creds: ImapCreds, w: Watcher): Promise<void> {
+  if (signInRefused(creds.id)) throw signInRefusedError();
   const client = makeIdleClient(creds);
   w.client = client;
 
@@ -68,11 +81,12 @@ async function startClient(creds: ImapCreds, w: Watcher): Promise<void> {
     logger.debug(`IMAP idle ${w.accountId} error: ${err.message}`)
   );
   client.on('close', () => {
-    if (w.closing || w.cbs.size === 0) return;
+    if (w.closing || w.cbs.size === 0 || signInRefused(w.accountId)) return;
     if (!w.reconnectTimer) {
       w.reconnectTimer = setTimeout(() => {
         w.reconnectTimer = null;
-        if (w.closing || w.cbs.size === 0) return;
+        // Checked again: the refusal can be recorded after this close event
+        if (w.closing || w.cbs.size === 0 || signInRefused(w.accountId)) return;
         startClient(creds, w).catch((err) =>
           logger.debug(`IMAP idle reconnect ${w.accountId} failed: ${(err as Error).message}`)
         );
@@ -80,7 +94,17 @@ async function startClient(creds: ImapCreds, w: Watcher): Promise<void> {
     }
   });
 
-  await client.connect();
+  try {
+    await client.connect();
+  } catch (err) {
+    if (isSignInRefused(err)) {
+      markSignInRefused(creds.id);
+      logger.warn(
+        `IMAP idle ${w.accountId}: the mail server refused the password; not retrying it`
+      );
+    }
+    throw err;
+  }
   await client.mailboxOpen(w.folder);
   // imapflow auto-idles now (autoidle) and emits exists/expunge/flags.
 }

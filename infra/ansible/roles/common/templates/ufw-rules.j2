@@ -11,7 +11,11 @@
 # ── Standard Rules ──
 {% for rule in ufw_rules %}
 # {{ rule.comment }}
+{% if rule.from_ip is defined %}
+# ufw {{ rule.rule }} proto {{ rule.proto }} from {{ rule.from_ip }} to any port {{ rule.port }}
+{% else %}
 # ufw {{ rule.rule }} {{ rule.port }}/{{ rule.proto }}
+{% endif %}
 {% endfor %}
 
 # ── K3s API (admin IPs only) ──

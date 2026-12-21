@@ -1,0 +1,16 @@
+# Dovecot additions. docker-mailserver copies this file to
+# /etc/dovecot/local.conf when the container is created. On the running
+# server, /etc/dovecot/local.conf is written by hand (with a copy in
+# /root/mail-server/config/dovecot.cf) and applied with `doveadm reload`,
+# which restarts nothing.
+#
+# 172.16.1.1 is the Docker bridge in front of the mail server: everything in
+# the cluster (the app, webmail, Alertmanager) arrives from it. Trusting it
+# lets webmail and the app name the real client in an IMAP ID sent before
+# signing in (x-originating-ip). fail2ban then bans a guesser's address, never
+# the cluster's (21 Dec 2026: two bans of 172.16.1.1 had stopped all app email).
+#
+# Safe only while nothing from the internet arrives as 172.16.1.1. Docker's
+# proxy carries IPv6 clients in from this address (the container has no IPv6),
+# so IPv6 to the mail ports must stay refused at the host firewall.
+login_trusted_networks = 172.16.1.1/32

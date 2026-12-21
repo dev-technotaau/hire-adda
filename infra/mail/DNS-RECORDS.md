@@ -25,6 +25,16 @@ it is a web host.
 point to `mail.hireadda.in`, matching the A and AAAA records. Receivers (Gmail above all)
 reject mail from an address without a matching PTR.
 
+**IPv6 is refused on the mail ports (21 Dec 2026), so the AAAA record should go.** The mail
+container has no IPv6 address. Docker's proxy carried every IPv6 client in from 172.16.1.1,
+the address the whole cluster shares, so a mail app's wrong passwords over IPv6 got the
+cluster banned (18 to 21 Dec, all app email stopped). The host firewall now refuses IPv6 on
+25, 465, 587, 993 and 2525 with a reset, and clients retry over IPv4 at once
+(`infra/ansible/group_vars/all.yml`, `ufw_rules`). Deleting the `mail` AAAA record (the
+`autoconfig` and `autodiscover` CNAMEs follow it) stops clients from trying IPv6 first;
+webmail then also goes IPv4 only. The IPv6 PTR can stay: outgoing mail leaves over IPv4, since
+the container has no IPv6.
+
 ---
 
 ## SPF

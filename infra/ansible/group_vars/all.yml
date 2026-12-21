@@ -107,15 +107,50 @@ sysctl_settings:
   vm.swappiness: 10
 
 # ── UFW Firewall Ports ──
+# A rule without from_ip opens the port for IPv4 and IPv6 alike.
+#
+# The mail ports are IPv4 only (21 Dec 2026, live since then). The mail
+# container has no IPv6 address, so Docker's proxy carried every IPv6 client in
+# from 172.16.1.1, the address the whole cluster shares: fail2ban, SPF and
+# greylisting judged the cluster instead of the client, and a mail app's wrong
+# passwords over IPv6 banned all app email for 3 days (18 to 21 Dec). Dovecot
+# now trusts 172.16.1.1 to name the real client (infra/mail/config/dovecot.cf),
+# which is safe only while nothing from the internet arrives as 172.16.1.1.
+# IPv6 is refused with a TCP reset, so clients retry over IPv4 at once.
 ufw_rules:
   - { port: '{{ ssh_port }}', proto: tcp, rule: limit, comment: 'SSH (rate-limited)' }
   - { port: 80, proto: tcp, rule: allow, comment: 'HTTP' }
   - { port: 443, proto: tcp, rule: allow, comment: 'HTTPS' }
-  - { port: 25, proto: tcp, rule: allow, comment: 'SMTP inbound' }
-  - { port: 465, proto: tcp, rule: allow, comment: 'SMTPS' }
-  - { port: 587, proto: tcp, rule: allow, comment: 'SMTP STARTTLS' }
-  - { port: 993, proto: tcp, rule: allow, comment: 'IMAPS' }
-  - { port: 2525, proto: tcp, rule: allow, comment: 'SMTPS alt (for hosts blocking 465)' }
+  - port: 25
+    proto: tcp
+    rule: allow
+    from_ip: '0.0.0.0/0'
+    comment: 'SMTP inbound (IPv4)'
+  - port: 465
+    proto: tcp
+    rule: allow
+    from_ip: '0.0.0.0/0'
+    comment: 'SMTPS (IPv4)'
+  - port: 587
+    proto: tcp
+    rule: allow
+    from_ip: '0.0.0.0/0'
+    comment: 'SMTP STARTTLS (IPv4)'
+  - port: 993
+    proto: tcp
+    rule: allow
+    from_ip: '0.0.0.0/0'
+    comment: 'IMAPS (IPv4)'
+  - port: 2525
+    proto: tcp
+    rule: allow
+    from_ip: '0.0.0.0/0'
+    comment: 'SMTPS alt for hosts blocking 465 (IPv4)'
+  - port: '25,465,587,993,2525'
+    proto: tcp
+    rule: reject
+    from_ip: '::/0'
+    comment: 'Mail over IPv6 refused - Docker proxy would hide the client'
 
 # K3s API port — restricted to admin IPs (handled separately in playbook)
 

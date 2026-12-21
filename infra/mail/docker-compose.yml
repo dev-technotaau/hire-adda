@@ -22,6 +22,11 @@ services:
     restart: always
     stop_grace_period: 1m
 
+    # Published on IPv4 and IPv6, but the container has no IPv6 address, so
+    # Docker's proxy would carry IPv6 clients in from 172.16.1.1, the address
+    # the whole cluster shares (and which Dovecot trusts, config/dovecot.cf).
+    # The host firewall refuses IPv6 on these ports (infra/ansible ufw_rules,
+    # 21 Dec 2026).
     ports:
       - '25:25' # SMTP  (incoming mail from other servers)
       - '465:465' # SMTPS (secure SMTP submission)

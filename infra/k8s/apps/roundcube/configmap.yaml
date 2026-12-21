@@ -31,3 +31,42 @@ data:
             'allow_self_signed' => true,
         ],
     ];
+    // The visitor's address (rcube_utils::remote_addr) for the originating_ip
+    // plugin below and Roundcube's own logs. Requests arrive through our nginx
+    // (a pod) from Envoy, which sets X-Forwarded-For to the visitor's address;
+    // nginx appends the pod bridge's. Both hops are in the pod network.
+    $config['proxy_whitelist'] = ['10.42.0.0/16'];
+  # Tells the mail server who is really signing in (21 Dec 2026). Webmail
+  # reaches it from the cluster's address (172.16.1.1), like everything else in
+  # the cluster, so every wrong password typed here counted against that
+  # address, and after 6 in a week fail2ban banned the whole cluster: app email,
+  # the support inbox and the alerts stopped. Dovecot trusts 172.16.1.1 to name
+  # the real client in an IMAP ID sent before signing in (login_trusted_networks,
+  # infra/mail/config/dovecot.cf), so a guesser's failures count against the
+  # guesser. Mounted into plugins/ by the deployment, and named in
+  # ROUNDCUBEMAIL_PLUGINS.
+  originating_ip.php: |
+    <?php
+    class originating_ip extends rcube_plugin
+    {
+        public function init()
+        {
+            $this->add_hook('storage_connect', [$this, 'storage_connect']);
+        }
+
+        public function storage_connect($args)
+        {
+            $ip = rcube_utils::remote_addr();
+            // Only a public address: never a private one, which here could
+            // only be the cluster itself.
+            if ($ip && filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+                $ident = isset($args['preauth_ident']) && is_array($args['preauth_ident'])
+                    ? $args['preauth_ident']
+                    : [];
+                $ident['x-originating-ip'] = $ip;
+                // Sent in an IMAP ID before signing in (rcube_imap_generic::connect)
+                $args['preauth_ident'] = $ident;
+            }
+            return $args;
+        }
+    }

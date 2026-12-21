@@ -100,6 +100,8 @@
     rule: '{{ item.rule }}'
     port: '{{ item.port }}'
     proto: '{{ item.proto }}'
+    # Unset: both IPv4 and IPv6 (the mail ports set it, see group_vars)
+    from_ip: '{{ item.from_ip | default("any") }}'
     comment: '{{ item.comment }}'
   loop: '{{ ufw_rules }}'
 

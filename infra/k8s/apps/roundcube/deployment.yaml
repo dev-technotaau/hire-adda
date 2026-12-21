@@ -38,7 +38,14 @@ spec:
           type: RuntimeDefault
       containers:
         - name: roundcube
-          image: roundcube/roundcubemail:latest
+          # Roundcube 1.7.6, the image that ran since 19 Nov 2026, pinned on
+          # 21 Dec: with `latest`, any restart could pull a newer Roundcube
+          # and upgrade its database on its own. Before changing it, check that
+          # the image still ships its code in /var/www/html (the entrypoint
+          # copies it there only when index.php is missing, and that copy
+          # would trip over the root-owned plugins/originating_ip folder the
+          # plugin mount below creates).
+          image: roundcube/roundcubemail@sha256:37a90cb245228080779462fd120db3d64335e1abbec33bda94ca18c9e163881b
           ports:
             - name: http
               containerPort: 80
@@ -70,8 +77,9 @@ spec:
               value: '25M'
             - name: ROUNDCUBEMAIL_SKIN
               value: 'elastic'
+            # originating_ip: our own plugin (roundcube-config ConfigMap), see there
             - name: ROUNDCUBEMAIL_PLUGINS
-              value: 'archive,managesieve,zipdownload,markasjunk'
+              value: 'archive,managesieve,zipdownload,markasjunk,originating_ip'
             - name: ROUNDCUBEMAIL_DB_TYPE
               value: 'sqlite'
           resources:
@@ -112,6 +120,10 @@ spec:
             - name: roundcube-config
               mountPath: /var/roundcube/config/custom.config.php
               subPath: custom.config.php
+              readOnly: true
+            - name: roundcube-config
+              mountPath: /var/www/html/plugins/originating_ip/originating_ip.php
+              subPath: originating_ip.php
               readOnly: true
       volumes:
         - name: roundcube-data

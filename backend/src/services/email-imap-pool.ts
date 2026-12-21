@@ -1,5 +1,13 @@
 import { ImapFlow } from 'imapflow';
 import logger from '../config/logger';
+import {
+  clearSignInRefusal,
+  isSignInRefused,
+  markSignInRefused,
+  originatingClientInfo,
+  signInRefused,
+  signInRefusedError,
+} from './email-sign-in';
 
 /**
  * A tiny per-account IMAP connection pool for the one-on-one webmail client.
@@ -7,6 +15,10 @@ import logger from '../config/logger';
  * operations serialized per account (a promise chain — so concurrent webmail
  * requests never corrupt the shared connection's selected-mailbox state), and
  * logs the connection out after an idle period.
+ *
+ * A password the mail server refused is not tried again until the account is
+ * saved again: every failed sign-in from here counts toward the mail server's
+ * fail2ban (services/email-sign-in.ts).
  */
 
 export interface ImapCreds {
@@ -35,6 +47,8 @@ function makeClient(creds: ImapCreds): ImapFlow {
     port: creds.port,
     secure: creds.secure,
     auth: { user: creds.user, pass: creds.pass },
+    // Names the staff member whose request opens the connection
+    clientInfo: originatingClientInfo(),
     logger: false,
     // Keep webmail responsive; drop dead sockets rather than hang a request.
     socketTimeout: 90_000,
@@ -44,13 +58,21 @@ function makeClient(creds: ImapCreds): ImapFlow {
 }
 
 async function connect(creds: ImapCreds): Promise<PoolEntry> {
+  if (signInRefused(creds.id)) throw signInRefusedError();
   const client = makeClient(creds);
   client.on('error', (err: Error) => logger.debug(`IMAP pool ${creds.id} error: ${err.message}`));
   client.on('close', () => {
     const e = POOL.get(creds.id);
     if (e && e.client === client) POOL.delete(creds.id);
   });
-  await client.connect();
+  try {
+    await client.connect();
+  } catch (err) {
+    if (!isSignInRefused(err)) throw err;
+    markSignInRefused(creds.id);
+    logger.warn(`IMAP pool ${creds.id}: the mail server refused the password; not retrying it`);
+    throw signInRefusedError();
+  }
   const entry: PoolEntry = { client, evictTimer: null };
   POOL.set(creds.id, entry);
   return entry;
@@ -116,8 +138,12 @@ export async function withImap<T>(
   }
 }
 
-/** Drop a pooled connection (e.g. after credentials change / account delete). */
+/**
+ * Drop a pooled connection (e.g. after credentials change / account delete).
+ * The account may have a new password now, so a refused one is forgotten.
+ */
 export function evictImap(id: string): void {
+  clearSignInRefusal(id);
   const e = POOL.get(id);
   CHAINS.delete(id);
   if (e) {
