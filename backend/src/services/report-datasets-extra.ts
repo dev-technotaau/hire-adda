@@ -1248,14 +1248,14 @@ const jobMetricsDataset: ReportDatasetDef = {
   key: 'metrics_jobs',
   label: 'Job posting over time',
   group: 'Metrics',
-  description: 'Jobs posted per bucket, with openings and views.',
+  description: 'Jobs posted per bucket, with openings and visits.',
   dateFields: [{ key: 'createdAt', label: 'Posted' }],
   filters: [GRANULARITY_FILTER],
   columns: [
     { key: 'period', label: 'Period', default: true },
     { key: 'jobsPosted', label: 'Jobs posted', default: true },
     { key: 'openings', label: 'Total openings', default: true },
-    { key: 'views', label: 'Total views', default: true },
+    { key: 'views', label: 'Total visits', default: true },
     { key: 'featured', label: 'Featured', default: true },
     { key: 'closed', label: 'Closed', default: true },
   ],
@@ -1410,7 +1410,8 @@ const revenueMetricsDataset: ReportDatasetDef = {
              SUM("discountPaise") AS discount,
              SUM("taxPaise") AS tax,
              SUM("totalPaise") AS total,
-             COUNT(DISTINCT "userId") AS users
+             -- an order whose account was deleted counts by itself
+             COUNT(DISTINCT COALESCE("userId", "id")) AS users
       FROM "Order"
       WHERE "status" = ${OrderStatus.PAID}::"OrderStatus"
         AND "paidAt" IS NOT NULL

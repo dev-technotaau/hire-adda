@@ -335,6 +335,7 @@ describe('searchSitePages', () => {
       summary: 'Post 5 jobs for 30 days',
       category: 'EMPLOYER_JOB_POST',
       price: { amount: 4999, currency: 'INR', cycle: 'ONE_TIME', days: 30 },
+      longerOptions: [],
       trialDays: 0,
     });
     // Priced on request

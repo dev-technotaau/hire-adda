@@ -61,12 +61,12 @@ const sections = [
   {
     title: 'Your Rights',
     content:
-      'You have the right to access, update, or delete your personal information at any time through your account settings. You may request a copy of all personal data we hold about you by contacting our support team. You have the right to withdraw consent for data processing where consent is the legal basis for processing. You may object to the processing of your personal information for direct marketing purposes. You have the right to data portability, allowing you to receive your data in a structured, commonly used format. If you are located in the European Economic Area, you have additional rights under the GDPR, including the right to lodge a complaint with a supervisory authority. Indian residents have rights under the Digital Personal Data Protection Act, 2023, which we fully comply with.',
+      'You have the right to access, update, or delete your personal information at any time through your account settings. You can download a copy of your personal data from your account settings (Privacy, Download My Data), or ask our support team for one. You have the right to withdraw consent for data processing where consent is the legal basis for processing. You may object to the processing of your personal information for direct marketing purposes. You have the right to data portability, allowing you to receive your data in a structured, commonly used format. If you are located in the European Economic Area, you have additional rights under the GDPR, including the right to lodge a complaint with a supervisory authority. Indian residents have rights under the Digital Personal Data Protection Act, 2023, which we fully comply with.',
   },
   {
     title: 'Data Retention',
     content:
-      'We retain your personal information for as long as your account is active or as needed to provide you with our services. If you request account deletion, we will delete or anonymize your personal data within 30 days, except where we are required to retain certain information for legal, regulatory, or legitimate business purposes. Job application records are retained for up to 2 years after the associated job posting is closed, unless you request earlier deletion. Anonymized and aggregated data that cannot be used to identify you may be retained indefinitely for analytics and research purposes. The Community Feed section above says how long we keep the information it uses. We periodically review our data retention practices to ensure we are not holding data longer than necessary.',
+      'We retain your personal information for as long as your account is active or as needed to provide you with our services. If you ask us to delete your account, which you can do in your account settings, we will delete or anonymize your personal data within 30 days, except where we are required to retain certain information for legal, regulatory, or legitimate business purposes: invoices and payment records are kept as tax law requires, and a sealed copy of your registration details is kept for 180 days as the IT Rules, 2021 require. Until your account is deleted you can sign in and choose to keep it. Job application records are retained for up to 2 years after the associated job posting is closed, unless you request earlier deletion. Anonymized and aggregated data that cannot be used to identify you may be retained indefinitely for analytics and research purposes. The Community Feed section above says how long we keep the information it uses. We periodically review our data retention practices to ensure we are not holding data longer than necessary.',
   },
   {
     title: "Children's Privacy",
@@ -98,7 +98,7 @@ export default function PrivacyPage() {
             </h1>
             <p className="mt-4 text-[var(--text-secondary)]">
               Last updated:{' '}
-              <time dateTime="2026-12-01" className="font-medium">
+              <time dateTime="2026-12-23" className="font-medium">
                 December 2026
               </time>
             </p>

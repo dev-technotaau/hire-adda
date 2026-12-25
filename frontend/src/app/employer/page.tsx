@@ -22,8 +22,6 @@ import {
   BarChart3,
   Settings,
   FileText,
-  ArrowUpRight,
-  ArrowDownRight,
   Trophy,
   AlertTriangle,
   Info,
@@ -42,6 +40,7 @@ import Skeleton from '@/components/ui/Skeleton';
 import Spinner from '@/components/ui/Spinner';
 import EmptyState from '@/components/ui/EmptyState';
 import Tooltip from '@/components/ui/Tooltip';
+import { LastWeekSaid } from '@/components/analytics-page/pieces';
 import PlanStatusBanner from '@/components/billing/PlanStatusBanner';
 import EmployerHelplineBanner from '@/components/support/EmployerHelplineBanner';
 import WhatsappSupportCard from '@/components/support/WhatsappSupportCard';
@@ -65,6 +64,7 @@ import {
   getDashboardSubtitle,
   formatSalaryRange,
 } from '@/lib/utils';
+import { JOB_VISITS_HELP } from '@/lib/job-visits';
 import { useAuth } from '@/hooks/use-auth';
 import { useNotifications } from '@/hooks/use-notifications';
 import { useTeamContext } from '@/hooks/use-team-context';
@@ -230,8 +230,8 @@ export default function EmployerDashboard() {
   const metrics = metricsData?.data;
 
   const { data: analyticsData } = useQuery({
-    queryKey: QUERY_KEYS.EMPLOYERS.ANALYTICS({ groupBy: 'week' }),
-    queryFn: () => employerService.getAnalytics({ groupBy: 'week' }),
+    queryKey: QUERY_KEYS.EMPLOYERS.ANALYTICS_DASHBOARD,
+    queryFn: () => employerService.getDashboardAnalytics(),
     // A team member whose role doesn't include analytics doesn't ask
     enabled: team.can('analytics.view'),
   });
@@ -246,19 +246,6 @@ export default function EmployerDashboard() {
   // (the server sends none to anyone else)
   const canSeeJobs = team.can('jobs.view');
 
-  // Week-over-week change deltas for stat cards
-  const weekDeltas = useMemo(() => {
-    if (!analytics?.trends || analytics.trends.length < 2) return null;
-    const curr = analytics.trends[analytics.trends.length - 1];
-    const prev = analytics.trends[analytics.trends.length - 2];
-    const delta = (c: number, p: number) =>
-      p > 0 ? Math.round(((c - p) / p) * 100) : c > 0 ? 100 : 0;
-    return {
-      applications: delta(curr.applications, prev.applications),
-      profileViews: delta(curr.profileViews, prev.profileViews),
-    };
-  }, [analytics?.trends]);
-
   // Top performing job (highest conversion rate)
   const topJob = useMemo(() => {
     if (!analytics?.jobPerformance?.length) return null;
@@ -271,7 +258,7 @@ export default function EmployerDashboard() {
     const stages = [
       { from: 'Applied', to: 'Viewed', rate: metrics.conversions.appliedToViewed },
       { from: 'Viewed', to: 'Shortlisted', rate: metrics.conversions.viewedToShortlisted },
-      { from: 'Shortlisted', to: 'Offered', rate: metrics.conversions.shortlistedToInterview },
+      { from: 'Shortlisted', to: 'Offered', rate: metrics.conversions.shortlistedToOffered },
       { from: 'Offered', to: 'Hired', rate: metrics.conversions.offeredToHired },
     ];
     return stages.reduce((min, s) => (s.rate < min.rate ? s : min), stages[0]);
@@ -301,7 +288,7 @@ export default function EmployerDashboard() {
       href: ROUTES.EMPLOYER.MY_JOBS,
     },
     {
-      label: 'Profile Views',
+      label: 'Company Page Visits',
       value: stats?.profileViews ?? 0,
       icon: Eye,
       color: 'text-accent bg-accent-light',
@@ -336,18 +323,15 @@ export default function EmployerDashboard() {
     return { applications: toPoints(appValues, 60, 20), views: toPoints(viewValues, 60, 20) };
   }, [analytics?.trends]);
 
-  // Source distribution pie
+  // Source distribution pie: the two the server names (analytics/employer/dashboard.ts)
   const sourcePieData = useMemo(() => {
     if (!analytics?.sourceDistribution?.length) return [];
     const sourceColors: Record<string, string> = {
-      SEARCH: '#3B82F6',
-      RECOMMENDATION: '#10B981',
-      DIRECT: '#F59E0B',
-      JOB_ALERT: '#8B5CF6',
-      REFERRAL: '#EC4899',
+      'They applied': '#3B82F6',
+      'Added by you': '#F59E0B',
     };
     return analytics.sourceDistribution.map((s) => ({
-      name: s.source.replace(/_/g, ' '),
+      name: s.source,
       value: s.count,
       color: sourceColors[s.source] || '#6B7280',
     }));
@@ -360,6 +344,7 @@ export default function EmployerDashboard() {
       APPLIED: '#3B82F6',
       VIEWED: '#8B5CF6',
       SHORTLISTED: '#F59E0B',
+      SELECTED: '#06B6D4',
       OFFERED: '#10B981',
       HIRED: '#059669',
       REJECTED: '#EF4444',
@@ -583,40 +568,27 @@ export default function EmployerDashboard() {
                           <div>
                             <p className="text-2xl font-bold text-[var(--text)]">{stat.value}</p>
                             <p className="text-sm text-[var(--text-muted)]">{stat.label}</p>
-                            {weekDeltas &&
-                              stat.deltaKey &&
-                              weekDeltas[stat.deltaKey] !== undefined && (
-                                <span
-                                  className={`mt-0.5 inline-flex items-center gap-0.5 text-[10px] font-medium ${weekDeltas[stat.deltaKey] >= 0 ? 'text-success' : 'text-error'}`}
-                                >
-                                  {weekDeltas[stat.deltaKey] >= 0 ? (
-                                    <ArrowUpRight className="h-3 w-3" />
-                                  ) : (
-                                    <ArrowDownRight className="h-3 w-3" />
-                                  )}
-                                  {Math.abs(weekDeltas[stat.deltaKey])}% vs last week
-                                </span>
-                              )}
+                            {stat.deltaKey && (
+                              <LastWeekSaid week={analytics?.lastWeek?.[stat.deltaKey]} />
+                            )}
                           </div>
                         </div>
-                        {sparkline &&
-                          (stat.label === 'Total Applications' ||
-                            stat.label === 'Profile Views') && (
-                            <svg width="60" height="20" className="shrink-0 opacity-60">
-                              <polyline
-                                points={
-                                  stat.label === 'Total Applications'
-                                    ? sparkline.applications
-                                    : sparkline.views
-                                }
-                                fill="none"
-                                stroke={stat.label === 'Total Applications' ? '#10B981' : '#3B82F6'}
-                                strokeWidth="2"
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                              />
-                            </svg>
-                          )}
+                        {sparkline && stat.deltaKey && (
+                          <svg width="60" height="20" className="shrink-0 opacity-60">
+                            <polyline
+                              points={
+                                stat.deltaKey === 'applications'
+                                  ? sparkline.applications
+                                  : sparkline.views
+                              }
+                              fill="none"
+                              stroke={stat.deltaKey === 'applications' ? '#10B981' : '#3B82F6'}
+                              strokeWidth="2"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            />
+                          </svg>
+                        )}
                       </div>
                     </Card>
                   </Link>
@@ -647,7 +619,7 @@ export default function EmployerDashboard() {
                 </Tooltip>
                 <div className="mt-3 grid grid-cols-2 gap-4 sm:grid-cols-5">
                   <div>
-                    <p className="text-xs text-[var(--text-muted)]">Views</p>
+                    <p className="text-xs text-[var(--text-muted)]">Visits</p>
                     <p className="text-lg font-bold text-[var(--text)]">{topJob.views}</p>
                   </div>
                   <div>
@@ -692,8 +664,8 @@ export default function EmployerDashboard() {
                     <span className="inline-block h-2 w-2 rounded-full bg-[#3B82F6]" /> Applications
                   </span>
                   <span className="flex items-center gap-1">
-                    <span className="inline-block h-2 w-2 rounded-full bg-[#8B5CF6]" /> Profile
-                    Views
+                    <span className="inline-block h-2 w-2 rounded-full bg-[#8B5CF6]" /> Company page
+                    visits
                   </span>
                 </div>
               </div>
@@ -768,9 +740,7 @@ export default function EmployerDashboard() {
           >
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="rounded-xl bg-[var(--bg-secondary)] p-5">
-                <p className="mb-2 text-xs font-medium text-[var(--text-muted)]">
-                  Your Avg Offered
-                </p>
+                <p className="mb-2 text-xs font-medium text-[var(--text-muted)]">Your jobs pay</p>
                 <p className="text-xl font-bold text-[var(--text)]">
                   {formatSalaryRange(
                     analytics.salaryCompetitiveness.yourAvg?.min,
@@ -780,7 +750,7 @@ export default function EmployerDashboard() {
               </div>
               <div className="rounded-xl bg-[var(--bg-secondary)] p-5">
                 <p className="mb-2 text-xs font-medium text-[var(--text-muted)]">
-                  Platform Average
+                  Open jobs in the same kind of work
                 </p>
                 <p className="text-primary text-xl font-bold">
                   {formatSalaryRange(
@@ -970,9 +940,11 @@ export default function EmployerDashboard() {
                           {job.jobTitle}
                         </p>
                         <div className="flex shrink-0 items-center gap-3 text-sm sm:gap-4">
-                          <span className="flex items-center gap-1 text-[var(--text-muted)]">
-                            <Eye className="h-3.5 w-3.5" /> {job.views}
-                          </span>
+                          <Tooltip content={JOB_VISITS_HELP} inline>
+                            <span className="flex items-center gap-1 text-[var(--text-muted)]">
+                              <Eye className="h-3.5 w-3.5" /> {job.views}
+                            </span>
+                          </Tooltip>
                           <Tooltip content="Times shared" inline>
                             <span className="flex items-center gap-1 text-[var(--text-muted)]">
                               <Share2 className="h-3.5 w-3.5" /> {job.shares ?? 0}
@@ -990,7 +962,7 @@ export default function EmployerDashboard() {
                 <EmptyState
                   icon={TrendingUp}
                   title="No live jobs yet"
-                  description="Put a job live to see its views, shares and applications here."
+                  description="Put a job live to see its visits, shares and applications here."
                 />
               )}
             </Card>
@@ -1010,13 +982,13 @@ export default function EmployerDashboard() {
             <BarChart
               data={stats.jobPerformance.map((job) => ({
                 name: job.jobTitle.length > 20 ? `${job.jobTitle.slice(0, 20)}...` : job.jobTitle,
-                views: job.views,
+                visits: job.views,
                 shares: job.shares ?? 0,
                 applications: job.applications,
               }))}
               xKey="name"
               bars={[
-                { key: 'views', color: '#6366F1', name: 'Views' },
+                { key: 'visits', color: '#6366F1', name: 'Visits' },
                 // Orange between the two blues: told apart with colour blindness too
                 { key: 'shares', color: '#D97706', name: 'Shares' },
                 { key: 'applications', color: '#1E5CAF', name: 'Applications' },
@@ -1046,7 +1018,7 @@ export default function EmployerDashboard() {
                       Job Title
                     </th>
                     <th className="pb-3 text-right font-medium text-[var(--text-secondary)]">
-                      Views
+                      Visits
                     </th>
                     <th className="pb-3 text-right font-medium text-[var(--text-secondary)]">
                       Shares
@@ -1058,7 +1030,7 @@ export default function EmployerDashboard() {
                       Hired
                     </th>
                     <th className="pb-3 text-right font-medium text-[var(--text-secondary)]">
-                      Conversion
+                      Visits that applied
                     </th>
                   </tr>
                 </thead>
@@ -1177,7 +1149,7 @@ export default function EmployerDashboard() {
                       {
                         label: 'Offered',
                         value: metrics.funnel.offered,
-                        rate: metrics.conversions.shortlistedToInterview,
+                        rate: metrics.conversions.shortlistedToOffered,
                         color: 'bg-green-500',
                       },
                       {

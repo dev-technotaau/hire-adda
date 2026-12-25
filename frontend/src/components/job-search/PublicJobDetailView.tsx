@@ -4,8 +4,8 @@
  * Public job-detail view — rendered at /jobs/{slug-with-shortid}.
  *
  * Renders all the public-safe job information (sanitised by the
- * backend). Apply / Save / Contact CTAs route through useAuthGate so
- * guests bounce to login/register with the action intent encoded.
+ * backend). Apply and Save go through usePublicJobActions: guests sign in
+ * first, and the candidate's own job page finishes what they started.
  *
  * A job from another source (`job.external`) shows where it comes from,
  * applies on the employer's site through /go/job/{id}, and says so when
@@ -52,7 +52,8 @@ import RatingBadge from '@/components/reviews/RatingBadge';
 import HiringTeamCard from '@/components/jobs/HiringTeamCard';
 import ReportJobModal from '@/components/jobs/ReportJobModal';
 import JobSafetyNotice from '@/components/jobs/JobSafetyNotice';
-import { useAuthGate } from '@/hooks/use-auth-gate';
+import { useActionTrigger } from '@/hooks/use-action-trigger';
+import { usePublicJobActions } from '@/hooks/use-public-job-actions';
 import { resolveApplyAction, WALK_IN_DETAILS_ID } from '@/lib/job-apply';
 import { experienceText, jobTypeKnown, sourceLogoOf } from '@/lib/external-jobs';
 import SourceLogo from '@/components/jobs/SourceLogo';
@@ -62,7 +63,7 @@ import {
   SHIFT_TYPE_LABELS,
   WORK_MODE_LABELS,
 } from '@/constants/enums';
-import { formatRelativeDate, formatSalaryRange, jobPostedAt } from '@/lib/utils';
+import { cn, formatRelativeDate, formatSalaryRange, jobPostedAt } from '@/lib/utils';
 import { startJobShare } from '@/lib/job-share';
 import { analytics } from '@/lib/analytics/track';
 import { formatSalaryAsLPA } from '@/utils/format';
@@ -88,7 +89,8 @@ interface Props {
 }
 
 export default function PublicJobDetailView({ data, links }: Props) {
-  const { gatedAction, isAuthenticated } = useAuthGate();
+  const { isAuthenticated, asCandidate, apply, toggleSave, setSaved, isSaved, isSaving } =
+    usePublicJobActions();
   const { job, related } = data;
   const applyAction = resolveApplyAction(job, 'detail');
   const external = job.external ?? null;
@@ -146,16 +148,16 @@ export default function PublicJobDetailView({ data, links }: Props) {
       name: 'job_apply_click',
       props: { jobId: job.id, origin: 'NATIVE', surface: 'detail' },
     });
-    if (gatedAction('apply')) return;
-    // Auth users — the dashboard would handle the actual apply form.
-    // For consistency we still bounce to the dashboard detail page
-    // where the apply flow lives.
-    window.location.href = `/candidate/jobs/${job.id}?action=apply`;
+    // The candidate's own job page, where the apply form is (after signing in)
+    apply(job.id);
   };
-  const onSave = () => {
-    if (gatedAction('save')) return;
-    window.location.href = `/candidate/jobs/${job.id}?action=save`;
-  };
+  const onSave = () => toggleSave(job.id);
+  const saved = isSaved(job.id);
+  // Signing in from a page opened before 22 Dec 2026 comes back here
+  useActionTrigger('apply', () => apply(job.id));
+  useActionTrigger('save', () => {
+    if (asCandidate('save', job.id)) void setSaved(job.id, true);
+  });
   // A walk-in with its venue published: the when and where are on this page
   // (the contact is for signed-in candidates), so the button goes there
   const onWalkInDetails = () => {
@@ -413,7 +415,7 @@ export default function PublicJobDetailView({ data, links }: Props) {
                       size="md"
                       leftIcon={<ExternalLink className="h-4 w-4" />}
                       onClick={() => {
-                        if (gatedAction('apply')) return;
+                        if (!asCandidate('apply', job.id)) return;
                         window.open(applyAction.url, '_blank', 'noopener,noreferrer');
                       }}
                     >
@@ -444,10 +446,12 @@ export default function PublicJobDetailView({ data, links }: Props) {
                   <Button
                     variant="outline"
                     size="md"
-                    leftIcon={<Bookmark className="h-4 w-4" />}
+                    leftIcon={<Bookmark className={cn('h-4 w-4', saved && 'fill-current')} />}
                     onClick={onSave}
+                    disabled={isSaving(job.id)}
+                    aria-pressed={isAuthenticated ? saved : undefined}
                   >
-                    Save job
+                    {saved ? 'Saved' : 'Save job'}
                   </Button>
                   <div className="flex items-center justify-end gap-1">
                     <Button

@@ -42,6 +42,17 @@ async function open(originalUrl: string, role = 'ADMIN'): Promise<any[]> {
   return [...logged];
 }
 
+describe('the staff dashboard', () => {
+  it('has who did what last logged, and its numbers, which name no one, not', () => {
+    expect(personalRead('/admin/dashboard/latest')).toMatchObject({ entity: 'User' });
+    expect(personalRead('/admin/dashboard')).toBeNull();
+    expect(personalRead('/admin/system')).toBeNull();
+    expect(personalRead('/admin/system/queues/email-queue/failed')).toMatchObject({
+      entity: 'QueueJob',
+    });
+  });
+});
+
 describe('the community feed', () => {
   const feed = (path: string) => personalRead(`/super-admin/community${path}`);
 

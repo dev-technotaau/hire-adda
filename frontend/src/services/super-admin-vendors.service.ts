@@ -477,13 +477,6 @@ export const superAdminVendorsService = {
     });
   },
 
-  async analytics(): Promise<SaTeamVendorAnalytics> {
-    const { data } = await api.get<BackendEnvelope<SaTeamVendorAnalytics>>(
-      '/super-admin/vendors/analytics',
-    );
-    return data.data;
-  },
-
   /** Every hiring request employers sent to vendors (needs `vendors.leads`) */
   async activityRequests(filters: SaActivityRequestFilters = {}): Promise<SaActivityRequestList> {
     const { data } = await api.get<BackendEnvelope<SaActivityRequestList>>(

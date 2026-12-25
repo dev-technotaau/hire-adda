@@ -4,9 +4,9 @@
  * Public-surface JobCard.
  *
  * Visual parity with the private candidate JobCard (logo, title,
- * company, badges, skills, salary, save/apply CTAs) but every gated
- * action routes through `useAuthGate` so guests bounce to login/
- * register with the action intent encoded.
+ * company, badges, skills, salary, save/apply CTAs). Apply and Save go
+ * through `usePublicJobActions`: guests sign in first, and the candidate's
+ * own job page finishes what they started; a candidate saves right here.
  *
  * The card links to `/jobs/{slug}` (public detail URL) instead of the
  * private `/candidate/jobs/{id}` so search engines crawl the canonical
@@ -59,9 +59,8 @@ import {
 } from '@/lib/external-jobs';
 import type { SourceLogoInfo } from '@/types/job';
 import SourceLogo from '@/components/jobs/SourceLogo';
-import { candidateApplyHref } from '@/lib/job-apply';
 import { analytics } from '@/lib/analytics/track';
-import { useAuthGate } from '@/hooks/use-auth-gate';
+import { usePublicJobActions } from '@/hooks/use-public-job-actions';
 import RatingBadge from '@/components/reviews/RatingBadge';
 import ExternalApplyLink from '@/components/jobs/ExternalApplyLink';
 import JobShareButton from '@/components/jobs/JobShareButton';
@@ -166,7 +165,7 @@ interface Props {
   searchKeyword?: string;
   /**
    * Forces the guest CTA variant ("Sign in to apply", etc.). Leave
-   * undefined to auto-detect from the live auth state via useAuthGate —
+   * undefined to auto-detect from the live auth state (the auth store) —
    * the right choice for server-rendered pages that double as
    * in-app surfaces (company detail, public job listing) so logged-in
    * users see the action-label variant instead of "Sign in to apply".
@@ -241,7 +240,7 @@ export default function PublicJobCard({
     typeof job.longitude === 'number'
       ? haversineKm(userLat, userLng, job.latitude, job.longitude)
       : null;
-  const { gatedAction, isAuthenticated } = useAuthGate();
+  const { isAuthenticated, apply, toggleSave, isSaved, isSaving } = usePublicJobActions();
   // Resolved guest flag — explicit prop wins, otherwise derive from
   // live auth state. Means callers can keep passing `isGuest` for
   // legacy/test reasons but server components don't have to.
@@ -263,19 +262,16 @@ export default function PublicJobCard({
   const canQuickApply = !external && job.applyMethod === 'IN_PLATFORM';
 
   const handleApply = () => {
-    // Guest → bounce to register/login with action=apply preserved.
-    if (guest && gatedAction('apply', { redirectTo: jobDetailHref(job) })) return;
-    // Signed in: the candidate job page opens the apply flow.
-    analytics.track({
-      name: 'job_apply_click',
-      props: { jobId: job.id, origin: 'NATIVE', surface: 'card' },
-    });
-    window.location.href = candidateApplyHref(job.id);
+    if (!guest) {
+      analytics.track({
+        name: 'job_apply_click',
+        props: { jobId: job.id, origin: 'NATIVE', surface: 'card' },
+      });
+    }
+    apply(job.id);
   };
-  const handleSave = () => {
-    if (guest && gatedAction('save', { redirectTo: jobDetailHref(job) })) return;
-    // Auth: actual save happens on the detail page (kept simple here).
-  };
+  const saved = isSaved(job.id);
+  const saveLabel = guest ? 'Sign in to save' : saved ? 'Remove from your saved jobs' : 'Save job';
 
   // What the search matched: its marks, a passage of the description, and
   // the matching skills shown first (so a match isn't hidden in "+3")
@@ -648,16 +644,20 @@ export default function PublicJobCard({
               }
             />
 
-            <Tooltip content={guest ? 'Sign in to save' : 'Save job'}>
+            <Tooltip content={saveLabel}>
               <button
-                onClick={handleSave}
+                type="button"
+                onClick={() => toggleSave(job.id)}
+                disabled={isSaving(job.id)}
                 className={cn(
                   'cursor-pointer rounded-lg p-2 transition-colors',
-                  'hover:text-primary text-[var(--text-muted)] hover:bg-[var(--bg-secondary)]',
+                  'hover:text-primary hover:bg-[var(--bg-secondary)]',
+                  saved ? 'text-primary' : 'text-[var(--text-muted)]',
                 )}
-                aria-label={guest ? 'Sign in to save' : 'Save job'}
+                aria-label={saveLabel}
+                aria-pressed={guest ? undefined : saved}
               >
-                <Bookmark className="h-5 w-5" />
+                <Bookmark className={cn('h-5 w-5', saved && 'fill-current')} />
               </button>
             </Tooltip>
           </div>

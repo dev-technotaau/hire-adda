@@ -219,6 +219,8 @@ const AUDIENCE = [
   contact({ id: 'c5', phone: '915', optInStatus: 'UNKNOWN' }),
   contact({ id: 'c6', phone: '916', lastMarketingAt: new Date(NOW.getTime() - 2 * HOUR_MS) }),
   contact({ id: 'c7', phone: '917', lastMarketingAt: new Date(NOW.getTime() - 30 * HOUR_MS) }),
+  // Asked for their Hire Adda account to be deleted: no campaign reaches them
+  contact({ id: 'c8', phone: '918', user: { deletionRequestedAt: NOW } }),
 ];
 
 /**
@@ -236,6 +238,8 @@ const matchesField = (value: any, cond: any): boolean => {
   if (cond && typeof cond === 'object') {
     return Object.entries(cond).every(([op, operand]: [string, any]) => {
       if (op === 'not') return !matchesField(value, operand);
+      // A linked row: no account, no match
+      if (op === 'is') return value != null && matchesWhere(value, operand);
       if (op === 'in') return (operand as any[]).includes(value);
       if (op === 'lte') return value instanceof Date && +value <= +operand;
       if (op === 'hasSome') return (operand as any[]).some((t) => (value ?? []).includes(t));
@@ -249,6 +253,7 @@ const matchesWhere = (row: any, where: any): boolean =>
   Object.entries(where).every(([key, cond]: [string, any]) => {
     if (key === 'AND') return (cond as any[]).every((w) => matchesWhere(row, w));
     if (key === 'OR') return (cond as any[]).some((w) => matchesWhere(row, w));
+    if (key === 'NOT') return !matchesWhere(row, cond);
     return matchesField(row[key], cond);
   });
 
@@ -537,6 +542,7 @@ describe('previewAudienceCount', () => {
     expect(prismaMock.waContact.count.mock.calls[0][0].where).toEqual({
       isBlocked: false,
       AND: [
+        { NOT: { user: { is: { deletionRequestedAt: { not: null } } } } },
         { optInStatus: 'OPTED_IN' },
         {
           OR: [

@@ -175,6 +175,11 @@ interface VariantInput {
   weight?: number;
 }
 
+/** Someone who asked for their account to be deleted gets no campaign (Hire Adda's own rule). */
+const NOT_LEAVING: Prisma.WaContactWhereInput = {
+  NOT: { user: { is: { deletionRequestedAt: { not: null } } } },
+};
+
 type AudienceContact = Pick<
   WaContact,
   | 'id'
@@ -186,7 +191,7 @@ type AudienceContact = Pick<
   | 'lastMarketingAt'
   | 'marketingRefusedAt'
   | 'attributes'
->;
+> & { user?: { deletionRequestedAt: Date | null } | null };
 
 /** Columns selected for any audience contact (kept in one place for paging). */
 const AUDIENCE_SELECT = {
@@ -203,6 +208,7 @@ const AUDIENCE_SELECT = {
   // has to travel with the audience — selecting it at send time would be one
   // extra query per recipient.
   attributes: true,
+  user: { select: { deletionRequestedAt: true } },
 } as const;
 
 /** How many contacts to page through at a time when materializing a segment. */
@@ -1017,7 +1023,7 @@ function eligibilityWhere(
   // ANDed rather than merged into the top level: a segment that filters on
   // optInStatus itself must keep narrowing the audience, not be silently
   // overwritten by the campaign-category rule.
-  const and: Prisma.WaContactWhereInput[] = [];
+  const and: Prisma.WaContactWhereInput[] = [NOT_LEAVING];
   if (isMarketing) {
     const windowStart = new Date(now - MARKETING_WINDOW_MS);
     // MARKETING requires *positive* consent; non-marketing only "not opted out".
@@ -1269,6 +1275,8 @@ function eligible(
 ): AudienceContact[] {
   return contacts.filter((c) => {
     if (c.isBlocked) return false;
+    // The same as NOT_LEAVING above
+    if (c.user?.deletionRequestedAt) return false;
     const key = suppressionKeyOf(c);
     if (key && suppressed.has(key)) return false;
     if (isMarketing) {

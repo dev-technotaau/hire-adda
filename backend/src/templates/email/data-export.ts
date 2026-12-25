@@ -2,7 +2,6 @@ import type { EmailTemplate } from '../../types/notification-templates';
 import {
   emailLayout,
   heading,
-  subtitle,
   paragraph,
   greeting,
   signature,
@@ -20,31 +19,36 @@ import {
 // ===============================
 
 /**
- * User data (GDPR) export ready — sent with JSON attachment.
+ * "Download my data" is ready (services/account-export). It links the
+ * settings page, where the file is downloaded signed in: the file itself is
+ * never in an email.
  */
-export const userDataExportReady = (exportedAt: string): EmailTemplate => ({
-  subject: 'Your Data Export — Hire Adda',
+export const userDataExportReady = (
+  name: string | null,
+  until: string,
+  pageUrl: string
+): EmailTemplate => ({
+  subject: 'Your data is ready to download — Hire Adda',
   html: emailLayout(
     `
         ${iconCircle('&#128230;', '#eef2ff')}
-        ${heading('Your Data Export is Ready')}
-        ${subtitle('All your personal data has been compiled.')}
-        ${paragraph('Hi,')}
-        ${paragraph("As requested, we've compiled all your personal data from Hire Adda. Your exported data is attached below as a JSON file.")}
+        ${heading('Your data is ready')}
+        ${greeting(name || 'there')}
+        ${paragraph('The copy of your data you asked for is ready: your profile, applications, messages, orders and activity, with your own files.')}
         ${infoBox([
-          { label: 'Export Type', value: 'Full Personal Data' },
-          { label: 'Format', value: 'JSON' },
-          { label: 'Exported At', value: exportedAt },
+          { label: 'What it is', value: 'A ZIP file: a PDF to read, and the same as data (JSON)' },
+          { label: 'Download it until', value: until },
         ])}
-        ${paragraph('This includes your profile information, saved jobs, notifications, consent records, devices, and activity logs.')}
-        ${warningBox('If you did not request this export, please <a href="mailto:' + BRAND.supportEmail + '" style="color:#92400e;font-weight:600;">contact support</a> immediately.')}
+        ${button('Download my data', pageUrl)}
+        ${paragraph('You’ll be asked to sign in, so nobody else can open it.')}
+        ${warningBox('If you didn’t ask for this, change your password and <a href="mailto:' + BRAND.supportEmail + '" style="color:#92400e;font-weight:600;">tell us</a>.')}
         ${divider()}
-        ${smallText('This export was generated in compliance with data portability regulations.')}
+        ${smallText('Keep the file somewhere safe: it holds your personal details.')}
         ${signature()}
     `,
-    'Your Hire Adda data export is ready.'
+    'The copy of your data you asked for is ready.'
   ),
-  text: `Your Data Export is Ready\n\nAs requested, we've compiled all your personal data from Hire Adda. The data is attached as a JSON file.\n\nExported at: ${exportedAt}\n\nIf you did not request this export, please contact support at ${BRAND.supportEmail}.`,
+  text: `Hi ${name || 'there'}, the copy of your data you asked for is ready: a ZIP file with a PDF to read, the same as data (JSON), and your own files.\n\nDownload it until ${until} (you'll be asked to sign in): ${pageUrl}\n\nIf you didn't ask for this, change your password and tell us: ${BRAND.supportEmail}`,
 });
 
 /**

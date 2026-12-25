@@ -229,6 +229,8 @@ export const jobAlertService = {
       const alerts = await prisma.jobAlert.findMany({
         where: {
           isActive: true,
+          // Not to an account that is closed, suspended or being deleted
+          user: { isActive: true, isSuspended: false, deletionRequestedAt: null },
           ...(afterId ? { id: { gt: afterId } } : {}),
           OR: [
             { frequency: { not: 'OFF' }, lastNotifiedAt: null },

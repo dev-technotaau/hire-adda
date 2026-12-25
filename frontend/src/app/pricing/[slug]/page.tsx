@@ -24,6 +24,9 @@ import EmployerPlanComparison from '@/components/billing/employer-premium/Employ
 import EmployerFeatureGroups from '@/components/billing/employer-premium/EmployerFeatureGroups';
 import { lineOfCategory } from '@/components/billing/employer-premium/catalog';
 import { serverRenderHeaders } from '@/lib/server-api';
+import PlanTermBuy from '@/components/billing/plan-terms/PlanTermBuy';
+import { planOffers } from '@/lib/plan-offers';
+import { priceFor, termOptions } from '@/lib/plan-terms';
 
 export const revalidate = 300;
 
@@ -48,6 +51,14 @@ async function fetchPlanBySlug(slug: string): Promise<Plan | null> {
   return (body?.data as Plan) ?? null;
 }
 
+/** "₹199 for 30 days", or "₹199 for 30 days or ₹499 for 3 months" */
+const priceInWords = (plan: Plan): string =>
+  plan.validityDays
+    ? termOptions(plan)
+        .map((option) => priceFor(option, plan.currency))
+        .join(' or ')
+    : formatPaise(plan.basePricePaise);
+
 export async function generateMetadata({
   params,
 }: {
@@ -64,7 +75,7 @@ export async function generateMetadata({
       plan.shortDescription ||
       (plan.requiresQuote
         ? `Get the ${plan.name} plan from Hire Adda, priced to your requirement.`
-        : `Get the ${plan.name} plan from Hire Adda. ${formatPaise(plan.basePricePaise)}${plan.validityDays ? ` for ${plan.validityDays} days` : ''}.`),
+        : `Get the ${plan.name} plan from Hire Adda. ${priceInWords(plan)}.`),
     url: `/pricing/${slug}`,
   });
 }
@@ -83,6 +94,7 @@ export default async function PlanDetailPage({ params }: { params: Promise<{ slu
   // surface the dedicated employer helpline; candidate / Vendor Connect
   // (the vendor add-on for employers) get the generic support channel.
   const isCandidatePremium = plan.category === 'CANDIDATE_PREMIUM';
+  const soldForMonths = !plan.requiresQuote && termOptions(plan).length > 1;
   // A job or CV plan (20 Nov 2026): its features as what they do for hiring
   const employerLine = lineOfCategory(plan.category);
   const audience: FaqAudience =
@@ -103,7 +115,7 @@ export default async function PlanDetailPage({ params }: { params: Promise<{ slu
         plan.shortDescription ??
         (plan.requiresQuote
           ? `${plan.name} plan from Hire Adda, priced to your requirement.`
-          : `${plan.name} plan from Hire Adda — ${formatPaise(plan.basePricePaise)}${plan.validityDays ? ` for ${plan.validityDays} days` : ''}.`),
+          : `${plan.name} plan from Hire Adda — ${priceInWords(plan)}.`),
       speakableCssSelectors: ['h1', '[data-speakable]'],
     }),
     breadcrumbSchema([
@@ -124,12 +136,7 @@ export default async function PlanDetailPage({ params }: { params: Promise<{ slu
               `${plan.name} — ${categoryLabel} subscription plan from Hire Adda.`,
             category: plan.category,
             sku: plan.code,
-            offers: {
-              pricePaise: plan.basePricePaise,
-              currency: plan.currency,
-              availability: 'https://schema.org/InStock',
-              url: planUrl,
-            },
+            offers: planOffers(plan),
           }),
         ]),
   );
@@ -169,23 +176,28 @@ export default async function PlanDetailPage({ params }: { params: Promise<{ slu
               </p>
             ) : null}
 
-            <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-baseline sm:gap-4">
-              <span className="text-4xl font-extrabold text-[var(--text)] sm:text-5xl">
-                {plan.requiresQuote ? 'Custom pricing' : formatPaise(plan.basePricePaise)}
-              </span>
-              {plan.validityDays && !plan.requiresQuote ? (
-                <span className="text-base text-[var(--text-secondary)]">
-                  / {plan.validityDays} days
+            {soldForMonths ? (
+              // One plan for one month or several: the price follows the length
+              <PlanTermBuy plan={plan} />
+            ) : (
+              <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-baseline sm:gap-4">
+                <span className="text-4xl font-extrabold text-[var(--text)] sm:text-5xl">
+                  {plan.requiresQuote ? 'Custom pricing' : formatPaise(plan.basePricePaise)}
                 </span>
-              ) : null}
-              {plan.gstInclusive ? (
-                <span className="ml-auto inline-flex items-center gap-1 text-xs text-[var(--text-secondary)]">
-                  <ShieldCheck size={14} /> GST inclusive
-                </span>
-              ) : null}
-            </div>
+                {plan.validityDays && !plan.requiresQuote ? (
+                  <span className="text-base text-[var(--text-secondary)]">
+                    / {plan.validityDays} days
+                  </span>
+                ) : null}
+                {plan.gstInclusive ? (
+                  <span className="ml-auto inline-flex items-center gap-1 text-xs text-[var(--text-secondary)]">
+                    <ShieldCheck size={14} /> GST inclusive
+                  </span>
+                ) : null}
+              </div>
+            )}
 
-            {plan.requiresQuote ? (
+            {soldForMonths ? null : plan.requiresQuote ? (
               <Link
                 href={
                   plan.category === 'EMPLOYER_ASSISTED_HIRING'

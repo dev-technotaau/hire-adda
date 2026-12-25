@@ -6,6 +6,8 @@ import logger from '../config/logger';
 import { notificationService, type NotificationChannel } from '../services/notification.service';
 import { digestPolicy, type DigestCategory } from '../services/digest-policy.service';
 import { getEmployerContext } from '../services/employer-context.service';
+import { confidentialEmployersOf } from '../services/confidential-employers';
+import { companyNameForCandidate } from '../services/public-sanitiser';
 import { RECOMMEND_MIN, matchRowsFor } from '../matching/engine';
 import { JOB_MATCH_SELECT } from '../matching/features';
 import type { TeamPermission } from '../config/team-permissions';
@@ -96,6 +98,7 @@ async function runDigest(spec: DigestSpec, now = new Date()) {
         role: spec.role,
         isActive: true,
         isSuspended: false,
+        deletionRequestedAt: null,
         isEmailVerified: true,
       },
       select: { id: true, firstName: true, email: true, isEmailVerified: true },
@@ -200,6 +203,9 @@ export const handleFollowedCompanyJobsDigest = (job: Job) => {
           status: 'OPEN',
           // Went live this week — a job scheduled ahead is new when published.
           publishedAt: { gte: since },
+          // A confidential job would be given away by being here at all, as in
+          // the new-job alert to followers (company-follow.service.ts)
+          isConfidential: false,
           // External jobs only from sources whose policy reaches followers.
           AND: [await jobSurfaceWhere('followerDigest')],
         },
@@ -252,10 +258,20 @@ export const handleProfileViewsDigest = (job: Job) => {
       });
       if (views.length === 0) return null;
 
-      // Name the viewing COMPANIES, never the individual recruiter.
+      // Name the viewing COMPANIES, never the individual recruiter, and not
+      // the one behind a confidential job they applied to: its view would say
+      // whose job it was. The view still counts.
       const viewerIds = [...new Set(views.map((v) => v.viewerId))];
+      const unnamed = await confidentialEmployersOf(user.id);
       const profiles = await prisma.companyProfile.findMany({
-        where: { userId: { in: viewerIds } },
+        where: {
+          // The owner's company, or the one whose team the viewer works in
+          OR: [
+            { userId: { in: viewerIds } },
+            { teamMembers: { some: { userId: { in: viewerIds }, status: 'ACTIVE' } } },
+          ],
+          id: { notIn: [...unnamed] },
+        },
         select: { companyName: true },
         take: 5,
       });
@@ -269,7 +285,7 @@ export const handleProfileViewsDigest = (job: Job) => {
       return {
         title: 'Your Profile Is Getting Noticed',
         message: `${views.length} recruiter view(s) on your profile this week.`,
-        link: '/candidate/profile-views',
+        link: '/candidate/analytics?tab=visibility',
         metadata: { viewCount: views.length },
         ...tmpl,
       };
@@ -297,6 +313,7 @@ export const handleSavedJobsClosingDigest = (job: Job) => {
               id: true,
               title: true,
               expiresAt: true,
+              isConfidential: true,
               company: { select: { companyName: true } },
             },
           },
@@ -308,7 +325,7 @@ export const handleSavedJobsClosingDigest = (job: Job) => {
       // Nudging about a job they already applied to is noise.
       const jobIds = saved.map((s) => s.job.id);
       const applied = await prisma.jobApplication.findMany({
-        where: { candidateId: user.id, jobId: { in: jobIds } },
+        where: { candidate: { userId: user.id }, jobId: { in: jobIds } },
         select: { jobId: true },
       });
       const appliedSet = new Set(applied.map((a) => a.jobId));
@@ -317,7 +334,7 @@ export const handleSavedJobsClosingDigest = (job: Job) => {
         .filter((s) => !appliedSet.has(s.job.id))
         .map((s) => ({
           title: s.job.title,
-          company: s.job.company?.companyName ?? '',
+          company: companyNameForCandidate(s.job),
           jobId: s.job.id,
           daysLeft: Math.max(
             0,
@@ -373,7 +390,7 @@ export const handleCandidateRecommendationsDigest = (job: Job) => {
       });
       if (openJobs.length === 0) return null;
 
-      const matches = await prisma.jobCandidateMatch.findMany({
+      const scored = await prisma.jobCandidateMatch.findMany({
         where: { jobId: { in: openJobs.map((j) => j.id) }, createdAt: { gte: since } },
         select: {
           jobId: true,
@@ -383,6 +400,21 @@ export const handleCandidateRecommendationsDigest = (job: Job) => {
         orderBy: { matchScore: 'desc' },
         take: 200,
       });
+      // Only the candidates this company may find: a match is also scored for
+      // the candidate's own job alerts, whatever their privacy settings, so
+      // this named private profiles, people hiding from the company and
+      // closed accounts (22 Dec 2026). If that can't be checked, nothing goes
+      // out this time.
+      const { withoutHiddenCandidates } = await import('../services/candidate-visibility');
+      const matches = await withoutHiddenCandidates(user.id, scored, (m) => m.candidateId).catch(
+        (err: unknown) => {
+          logger.warn('Candidate matches digest held: who may be shown could not be checked', {
+            userId: user.id,
+            err: err instanceof Error ? err.message : err,
+          });
+          return [];
+        }
+      );
       if (matches.length === 0) return null;
 
       // Anonymous candidates this company may not see go by their stand-in,
@@ -663,7 +695,7 @@ export async function handleSimilarJobsNudge(job: Job) {
   // NOT the full 13-dimension scorer: this is "more like THIS job", not "more
   // like your profile" — the recommendation digest already does the latter.
   const applied = await prisma.jobApplication.findMany({
-    where: { candidateId: userId },
+    where: { candidate: { userId } },
     select: { jobId: true },
   });
   const excludeIds = [jobId, ...applied.map((a) => a.jobId)];
@@ -738,7 +770,7 @@ export async function handleSimilarJobsNudge(job: Job) {
       const fit = fits?.get(j.id)?.score ?? 0;
       return {
         title: j.title,
-        company: j.company?.companyName ?? '',
+        company: companyNameForCandidate(j),
         location: [j.location, fit >= 55 ? `${fit}% match` : null].filter(Boolean).join(' · '),
         jobId: j.id,
       };

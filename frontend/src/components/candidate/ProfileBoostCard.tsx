@@ -158,7 +158,7 @@ export default function ProfileBoostCard() {
               <h3 className="font-semibold text-[var(--text)]">Profile Boost</h3>
               <p className="mt-0.5 text-sm text-[var(--text-secondary)]">
                 Get featured at the top of recruiter searches for 24 hours at a time. Candidate
-                Premium includes 7 boost days.
+                Premium includes 7 boost days a month, 21 when you take 3 months.
               </p>
             </div>
           </div>

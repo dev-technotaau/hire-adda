@@ -78,8 +78,7 @@ import AdvancedFilters, {
   type FilterSection,
 } from '@/components/ui/AdvancedFilters';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { candidateService } from '@/services/candidate.service';
-import { openDocumentInNewTab } from '@/lib/open-document';
+import { openCandidateResume, RESUME_FOOTER_NOTE } from '@/lib/open-candidate-resume';
 import { cvUnlockService, type UnlockResult } from '@/services/cv-unlock.service';
 import UnlockContactButton from '@/components/billing/UnlockContactButton';
 import {
@@ -132,7 +131,7 @@ import {
 } from '@/constants/enums';
 import Input from '@/components/ui/Input';
 import Select from '@/components/ui/Select';
-import { formatRelativeDate, cn } from '@/lib/utils';
+import { formatDate, formatRelativeDate, cn } from '@/lib/utils';
 import { usePopoverPlacement, widthStyle } from '@/hooks/use-popover-placement';
 import HighlightText from '@/components/ui/HighlightText';
 import { SearchSnippet, firstSnippetField } from '@/components/ui/SearchHighlight';
@@ -1399,18 +1398,6 @@ export default function CandidateSearchPage() {
 
   const didYouMean = didYouMeanData?.data?.suggestion;
 
-  // The CV opens in a new tab with the company's footer on it (cv-trace.service)
-  const handleResumeDownload = useCallback(async (candidateUserId: string) => {
-    try {
-      await openDocumentInNewTab(() => candidateService.getResumeFile(candidateUserId));
-    } catch (err) {
-      // Surface the backend's reason — e.g. the contact-paywall nudge
-      // "Unlock this candidate (1 CV unlock) to download their resume."
-      const apiErr = err as unknown as ApiError;
-      showToast.error(apiErr?.message ?? 'Failed to download resume');
-    }
-  }, []);
-
   // Bulk unlock — burns 1 CV unlock per locked selected candidate
   // (already-unlocked / applicants come back cached at no cost).
   async function handleBulkUnlock() {
@@ -2665,7 +2652,7 @@ export default function CandidateSearchPage() {
                             onSelect={
                               canPipeline ? () => openJobPicker(candidate.id, 'select') : undefined
                             }
-                            onResumeDownload={() => handleResumeDownload(candidate.userId)}
+                            onResumeDownload={() => void openCandidateResume(candidate.userId)}
                             isSelected={selectedIds.has(candidate.id)}
                             onToggleSelect={() => toggleSelect(candidate.id)}
                             isComparing={compareIds.includes(candidate.id)}
@@ -2771,7 +2758,7 @@ export default function CandidateSearchPage() {
                             onSelect={
                               canPipeline ? () => openJobPicker(candidate.id, 'select') : undefined
                             }
-                            onResumeDownload={() => handleResumeDownload(candidate.userId)}
+                            onResumeDownload={() => void openCandidateResume(candidate.userId)}
                             isSelected={selectedIds.has(candidate.id)}
                             onToggleSelect={() => toggleSelect(candidate.id)}
                             isComparing={compareIds.includes(candidate.id)}
@@ -3482,7 +3469,13 @@ function CandidateCard({
                   </button>
                 </Tooltip>
               ) : (
-                <Tooltip content="Download resume. It carries your company’s name and a reference at the foot of each page.">
+                <Tooltip
+                  content={
+                    candidate.resumeSentAt
+                      ? `Download the resume they sent you on ${formatDate(candidate.resumeSentAt)}. ${RESUME_FOOTER_NOTE}`
+                      : `Download resume. ${RESUME_FOOTER_NOTE}`
+                  }
+                >
                   <button
                     type="button"
                     onClick={onResumeDownload}

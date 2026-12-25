@@ -5,6 +5,7 @@ import { JobOrigin, JobStatus } from '@prisma/client';
 import { withLock } from '../utils/distributed-lock';
 import { JobCloseReason } from '../utils/job-publish';
 import { changed, recordSystemChanges } from '../audit/system-changes';
+import { companyNameForCandidate } from '../services/public-sanitiser';
 
 /** Jobs expired per batch: one update, one round of events. */
 const BATCH_SIZE = 500;
@@ -68,6 +69,7 @@ async function expireDueJobs(): Promise<{ expired: number; batches: number; more
         salaryMax: true,
         industry: true,
         location: true,
+        isConfidential: true,
         company: { select: { userId: true, companyName: true } },
       },
       orderBy: { expiresAt: 'asc' },
@@ -112,7 +114,7 @@ async function expireDueJobs(): Promise<{ expired: number; batches: number; more
       // Applicants still in the running hear it closed, as when the employer closes it
       if (expiredJob.company) {
         notificationService
-          .notifyJobClosed(expiredJob.id, expiredJob.title, expiredJob.company.companyName)
+          .notifyJobClosed(expiredJob.id, expiredJob.title, companyNameForCandidate(expiredJob))
           .catch(() => {});
       }
       const ownerId = expiredJob.company?.userId;

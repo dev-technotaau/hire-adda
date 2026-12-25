@@ -1,5 +1,7 @@
 import { prisma } from '../config/prisma';
 import { PAGINATION } from '@/constants';
+import { confidentialEmployersOf, peopleOfCompanies } from './confidential-employers';
+import { CONFIDENTIAL_COMPANY_NAME } from './public-sanitiser';
 
 class ProfileViewService {
   /**
@@ -42,7 +44,9 @@ class ProfileViewService {
   }
 
   /**
-   * Get paginated list of who viewed a profile.
+   * Get paginated list of who viewed a profile. A viewer from the company
+   * behind a confidential job the candidate applied to isn't named: their
+   * look, just after the application, would say whose job it was.
    */
   async getProfileViews(
     profileUserId: string,
@@ -75,8 +79,28 @@ class ProfileViewService {
       prisma.profileView.count({ where: { profileUserId } }),
     ]);
 
+    const unnamed = await peopleOfCompanies(
+      [...new Set(views.map((v) => v.viewerId))],
+      await confidentialEmployersOf(profileUserId)
+    );
+
     return {
-      views,
+      views: views.map((view) =>
+        unnamed.has(view.viewerId)
+          ? {
+              ...view,
+              viewerId: null,
+              viewer: {
+                id: null,
+                firstName: null,
+                lastName: null,
+                avatar: null,
+                role: view.viewer.role,
+                companyProfile: { companyName: CONFIDENTIAL_COMPANY_NAME },
+              },
+            }
+          : view
+      ),
       pagination: {
         total,
         page,

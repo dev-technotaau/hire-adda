@@ -38,8 +38,9 @@ const PERSONAL: Array<[RegExp, string, ReadRule?]> = [
   [/^\/(?:admin|super-admin)\/(?:users|admins)(?:\/|$)/, 'User'],
   [/^\/admin\/applications(?:\/|$)/, 'JobApplication'],
   [/^\/admin\/companies(?:\/|$)/, 'CompanyProfile'],
-  // The dashboard's newest sign-ups and applications, with their emails
-  [/^\/admin\/activity(?:\/|$)/, 'User'],
+  // The newest sign-ups and applications, with their emails (the Analytics
+  // pages), and who did what last (the dashboard; its numbers name no one)
+  [/^\/admin\/(?:activity|dashboard\/latest)(?:\/|$)/, 'User'],
   // A person's entries in the trail (the user page's Activity tab)
   [/^\/admin\/audit-logs(?:\/|$)/, 'AuditLog', { action: 'AUDIT_LOG_VIEWED' }],
   // Jobs carry the recruiter's name, email and phone
@@ -47,6 +48,8 @@ const PERSONAL: Array<[RegExp, string, ReadRule?]> = [
   [/^\/super-admin\/jobs\/[^/]+/, 'JobPost'],
   // Events and failed messages, with the people they were about
   [/^\/admin\/kafka-(?:events|dlq)(?:\/|$)/, 'KafkaEvent'],
+  // Failed background jobs: a reason can quote the address a message went to
+  [/^\/admin\/system\/queues(?:\/|$)/, 'QueueJob'],
   // Who asked for which export
   [/^\/admin\/export-jobs(?:\/|$)/, 'ExportJob'],
   // Staff accounts, who holds a permission, and what staff did (with IPs)

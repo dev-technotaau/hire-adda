@@ -12,7 +12,7 @@
  * (blue), light to dark; status colours only ever come with words.
  */
 
-import { useId, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useContext, useId, useMemo, useState, type ReactNode } from 'react';
 import { ArrowDownRight, ArrowUpRight, Minus } from 'lucide-react';
 import {
   Bar,
@@ -88,6 +88,9 @@ export const fmtPct = (share: number | null | undefined, digits = 0) =>
   share === null || share === undefined || Number.isNaN(share)
     ? '—'
     : `${(share * 100).toFixed(digits)}%`;
+/** "1 visit", "2 visits" */
+export const fmtCount = (n: number, one: string, many = `${one}s`) =>
+  `${fmtNum(n)} ${n === 1 ? one : many}`;
 /** A time: "8 s", "1 min 05 s", "1 h 02 min" */
 export function fmtMs(ms: number | null | undefined): string {
   if (ms === null || ms === undefined || Number.isNaN(ms)) return '—';
@@ -148,7 +151,8 @@ export function Panel({
       className={`min-w-0 rounded-xl border border-[var(--border)] bg-white p-4 ${className}`}
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0">
+        {/* Takes the row, so a small icon stays beside it; wide actions still wrap under it on a phone */}
+        <div className="min-w-48 flex-1">
           <h3 className="text-sm font-semibold text-[var(--text)]">{title}</h3>
           {note && <p className="mt-0.5 text-xs text-[var(--text-muted)]">{note}</p>}
         </div>
@@ -164,6 +168,13 @@ export function Empty({ children = 'Nothing in this period yet.' }: { children?:
 }
 
 /**
+ * Whether the period before the one shown is on record (backend
+ * tracking/visits/period.ts). Without it there is no change to show: "up
+ * 4100%" only said that the records began in between.
+ */
+export const Comparable = createContext(true);
+
+/**
  * A change from the period before, with an arrow and words (never colour
  * alone). `inverse`: a rise is bad (bounces, errors).
  */
@@ -176,8 +187,9 @@ export function ChangeChip({
   inverse?: boolean;
   isNew?: boolean;
 }) {
-  if (isNew) return <span className="text-xs text-[var(--text-secondary)]">new</span>;
-  if (change === null || change === undefined)
+  const comparable = useContext(Comparable);
+  if (isNew && comparable) return <span className="text-xs text-[var(--text-secondary)]">new</span>;
+  if (!comparable || change === null || change === undefined)
     return <span className="text-xs text-[var(--text-muted)]">—</span>;
   if (Math.abs(change) < 0.005)
     return (
@@ -220,13 +232,14 @@ export function Kpi({
   sub?: ReactNode;
   hint?: string;
 }) {
+  const comparable = useContext(Comparable);
   return (
     <UiTooltip content={hint}>
       <div className="min-w-0 flex-1 rounded-xl border border-[var(--border)] bg-white p-4">
         <p className="truncate text-xs font-medium text-[var(--text-muted)]">{label}</p>
         <p className="mt-1 text-2xl font-bold text-[var(--text)]">{value}</p>
         <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-[var(--text-secondary)]">
-          {change !== undefined && <ChangeChip change={change} inverse={inverse} />}
+          {comparable && change !== undefined && <ChangeChip change={change} inverse={inverse} />}
           {sub}
         </div>
       </div>
@@ -238,7 +251,7 @@ export const th =
   'px-3 py-2 text-left text-xs font-medium whitespace-nowrap text-[var(--text-secondary)]';
 export const thNum = `${th} text-right`;
 export const td = 'px-3 py-2 text-sm text-[var(--text)]';
-export const tdNum = `${td} text-right tabular-nums`;
+export const tdNum = `${td} text-right whitespace-nowrap tabular-nums`;
 
 /** A scrolling table frame: full bleed on phones */
 export function TableFrame({
@@ -326,12 +339,18 @@ export function TrendChart({
   series,
   height = 260,
   format = fmtNum,
+  whole = false,
+  straight = false,
 }: {
   data: Array<Record<string, unknown>>;
   xKey: string;
   series: Series[];
   height?: number;
   format?: (n: number) => string;
+  /** Things are counted: no half a visit on the scale */
+  whole?: boolean;
+  /** Straight from point to point: a curve makes waves of ones and twos */
+  straight?: boolean;
 }) {
   if (!data.length) return <Empty />;
   return (
@@ -351,6 +370,7 @@ export function TrendChart({
             tickLine={false}
             axisLine={false}
             width={44}
+            allowDecimals={!whole}
             tickFormatter={(v: number) => fmtCompact(v)}
           />
           <Tooltip
@@ -358,11 +378,19 @@ export function TrendChart({
             formatter={(v: unknown, name: unknown) => [format(Number(v)), String(name)]}
             cursor={{ stroke: VIZ.axis, strokeWidth: 1 }}
           />
-          {series.length > 1 && <Legend wrapperStyle={{ fontSize: 12 }} iconType="plainline" />}
+          {series.length > 1 && (
+            <Legend
+              wrapperStyle={{ fontSize: 12 }}
+              iconType="plainline"
+              // In the lines' own order, in ink: the stroke carries the colour
+              itemSorter={null}
+              formatter={(name: unknown) => <span style={{ color: VIZ.ink2 }}>{String(name)}</span>}
+            />
+          )}
           {series.map((s) => (
             <Line
               key={s.key}
-              type="monotone"
+              type={straight ? 'linear' : 'monotone'}
               dataKey={s.key}
               name={s.name}
               stroke={s.colour}
@@ -417,6 +445,7 @@ export function BarList({
   max?: number;
   empty?: ReactNode;
 }) {
+  const comparable = useContext(Comparable);
   if (!rows.length) return <Empty>{empty}</Empty>;
   const top = max ?? Math.max(...rows.map((r) => r.value), 1);
   return (
@@ -434,7 +463,7 @@ export function BarList({
                   {format(r.value)}
                 </span>
                 {r.sub && <span className="text-xs text-[var(--text-muted)]">{r.sub}</span>}
-                {(r.change !== undefined || r.isNew) && (
+                {comparable && (r.change !== undefined || r.isNew) && (
                   <ChangeChip change={r.change} inverse={r.inverse} isNew={r.isNew} />
                 )}
               </span>
@@ -471,12 +500,15 @@ export function ColumnChart({
   colour = VIZ.series[0],
   format = fmtNum,
   valueName = 'Visits',
+  whole = false,
 }: {
   data: Array<{ label: string; value: number }>;
   height?: number;
   colour?: string;
   format?: (n: number) => string;
   valueName?: string;
+  /** Things are counted: no half a visit on the scale */
+  whole?: boolean;
 }) {
   if (!data.some((d) => d.value > 0)) return <Empty />;
   return (
@@ -496,6 +528,7 @@ export function ColumnChart({
             tickLine={false}
             axisLine={false}
             width={40}
+            allowDecimals={!whole}
             tickFormatter={(v: number) => fmtCompact(v)}
           />
           <Tooltip
@@ -523,15 +556,17 @@ export function ColumnChart({
   );
 }
 
-/** Stacked columns by day: two or three series at most, a legend and a table */
+/** Stacked columns by day: three series at most, a legend from two, and a table */
 export function StackedColumns({
   data,
   series,
   height = 240,
+  format = fmtNum,
 }: {
   data: Array<Record<string, unknown>>;
   series: Series[];
   height?: number;
+  format?: (n: number) => string;
 }) {
   if (!data.length) return <Empty />;
   return (
@@ -551,11 +586,24 @@ export function StackedColumns({
             tickLine={false}
             axisLine={false}
             width={40}
+            // Things are counted: no half a person on the scale
+            allowDecimals={false}
             tickFormatter={(v: number) => fmtCompact(v)}
           />
-          <Tooltip contentStyle={tooltipStyle} cursor={{ fill: 'rgba(11,11,11,0.04)' }} />
-          <Legend wrapperStyle={{ fontSize: 12 }} />
-          {series.map((s, i) => (
+          <Tooltip
+            contentStyle={tooltipStyle}
+            cursor={{ fill: 'rgba(11,11,11,0.04)' }}
+            formatter={(v: unknown, name: unknown) => [format(Number(v)), String(name)]}
+          />
+          {series.length > 1 && (
+            <Legend
+              wrapperStyle={{ fontSize: 12 }}
+              // In the order they are stacked, in ink: the square carries the colour
+              itemSorter={null}
+              formatter={(name: unknown) => <span style={{ color: VIZ.ink2 }}>{String(name)}</span>}
+            />
+          )}
+          {series.map((s) => (
             <Bar
               key={s.key}
               dataKey={s.key}
@@ -564,7 +612,9 @@ export function StackedColumns({
               fill={s.colour}
               stroke="#fff"
               strokeWidth={1}
-              radius={i === series.length - 1 ? [4, 4, 0, 0] : undefined}
+              maxBarSize={40}
+              // A stack's top part changes from day to day, so only a single series is rounded
+              radius={series.length === 1 ? [4, 4, 0, 0] : undefined}
               isAnimationActive={false}
             />
           ))}
@@ -574,7 +624,7 @@ export function StackedColumns({
         columns={['Day', ...series.map((s) => s.name)]}
         rows={data.map((d) => [
           String(d.label),
-          ...series.map((s) => fmtNum(Number(d[s.key] ?? 0))),
+          ...series.map((s) => format(Number(d[s.key] ?? 0))),
         ])}
       />
     </div>
@@ -830,7 +880,7 @@ export function HeatGrid({
             <UiTooltip key={c.key} content={c.label}>
               <div
                 className={`truncate px-0.5 pb-1 text-center text-[11px] text-[var(--text-muted)] ${
-                  compactCols ? '' : 'h-24 rotate-180 text-left [writing-mode:vertical-rl]'
+                  compactCols ? '' : 'h-32 rotate-180 text-left [writing-mode:vertical-rl]'
                 }`}
               >
                 {c.label}
@@ -989,7 +1039,7 @@ export function ScoreMeter({ score }: { score: number | null }) {
             style={{ width: `${score}%`, background: colour }}
           />
         </span>
-        <span className="text-xs text-[var(--text)] tabular-nums">
+        <span className="text-xs whitespace-nowrap text-[var(--text)] tabular-nums">
           {score} <span className="text-[var(--text-muted)]">{band}</span>
         </span>
       </span>
@@ -1011,9 +1061,11 @@ export function ReachBars({ points }: { points: Array<{ depth: number; reached: 
             return (
               <li
                 key={p.depth}
-                className="grid grid-cols-[3.5rem_1fr_3rem] items-center gap-2 text-xs"
+                className="grid grid-cols-[4.25rem_1fr_3rem] items-center gap-2 text-xs"
               >
-                <span className="text-[var(--text-secondary)]">{p.depth}% down</span>
+                <span className="whitespace-nowrap text-[var(--text-secondary)]">
+                  {p.depth}% down
+                </span>
                 <span className="h-3 overflow-hidden rounded-sm bg-[var(--bg-tertiary)]">
                   <span
                     className="block h-full rounded-sm"
@@ -1077,6 +1129,9 @@ export interface FlowLink {
 
 const FLOW_W = 1000;
 const NODE_W = 12;
+/** Room for the last column's names; a letter's width */
+const NAME_W = 265;
+const LETTER_W = 5.4;
 const GAP = 10;
 
 /**
@@ -1090,6 +1145,7 @@ export function FlowDiagram({
   labelOf = (s: string) => s,
   height = 460,
   colourOf,
+  stepName = (step) => `Step ${step}`,
 }: {
   nodes: FlowNode[];
   links: FlowLink[];
@@ -1097,6 +1153,8 @@ export function FlowDiagram({
   height?: number;
   /** A bar's own colour (an outcome's, say); grey for leaving and Other by default */
   colourOf?: (node: FlowNode) => string | null;
+  /** What a column is, under it */
+  stepName?: (step: number) => string;
 }) {
   const [focus, setFocus] = useState<string | null>(null);
   const [tip, setTip] = useState<string | null>(null);
@@ -1109,7 +1167,9 @@ export function FlowDiagram({
     const steps = [...new Set(nodes.map((n) => n.step))].sort((a, b) => a - b);
     if (!steps.length) return null;
     const colX = (step: number) =>
-      steps.length === 1 ? 0 : ((step - steps[0]) / (steps.length - 1)) * (FLOW_W - NODE_W - 170);
+      steps.length === 1
+        ? 0
+        : ((step - steps[0]) / (steps.length - 1)) * (FLOW_W - NODE_W - NAME_W);
     const totals = steps.map((s) =>
       nodes.filter((n) => n.step === s).reduce((t, n) => t + n.sessions, 0),
     );
@@ -1159,6 +1219,13 @@ export function FlowDiagram({
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const outOf = new Map<string, number>();
   for (const l of links) outOf.set(l.source, (outOf.get(l.source) ?? 0) + l.sessions);
+  const last = layout.steps[layout.steps.length - 1];
+  const columnW = (FLOW_W - NODE_W - NAME_W) / Math.max(1, layout.steps.length - 1);
+  /** A bar's name, as much of it as fits before the next column */
+  const fitted = (name: string, step: number) => {
+    const letters = Math.floor(((step === last ? NAME_W : columnW) - NODE_W) / LETTER_W);
+    return name.length > letters ? `${name.slice(0, letters - 1)}…` : name;
+  };
   const nodeColour = (n: FlowNode) =>
     colourOf?.(n) ??
     (n.label === 'Left the site' ? VIZ.other : n.label === 'Other' ? '#d6d5ce' : VIZ.series[0]);
@@ -1185,7 +1252,7 @@ export function FlowDiagram({
           </defs>
           {layout.steps.map((s) => (
             <text key={s} x={layout.colX(s)} y={height - 4} fontSize={11} fill={VIZ.muted}>
-              Step {s}
+              {stepName(s)}
             </text>
           ))}
           {layout.paths.map(({ link, d, w }) => {
@@ -1204,7 +1271,7 @@ export function FlowDiagram({
                 strokeWidth={w}
                 onMouseEnter={() =>
                   setTip(
-                    `${labelOf(from?.label ?? '')} → ${labelOf(to?.label ?? '')}: ${fmtNum(link.sessions)} visits (${fmtPct(share)} of those at step ${from?.step})`,
+                    `${labelOf(from?.label ?? '')} → ${labelOf(to?.label ?? '')}: ${fmtCount(link.sessions, 'visit')} (${fmtPct(share)} of ${labelOf(from?.label ?? '')})`,
                   )
                 }
                 onMouseLeave={() => setTip(null)}
@@ -1217,19 +1284,23 @@ export function FlowDiagram({
           {nodes.map((n) => {
             const p = layout.pos.get(n.id);
             if (!p) return null;
-            const label = `${labelOf(n.label)} · ${fmtCompact(n.sessions)}`;
+            const label = fitted(`${labelOf(n.label)} · ${fmtCompact(n.sessions)}`, n.step);
             return (
               <g
                 key={n.id}
                 onMouseEnter={() => {
                   setFocus(n.id);
-                  setTip(`Step ${n.step}: ${labelOf(n.label)}, ${fmtNum(n.sessions)} visits`);
+                  setTip(
+                    `${stepName(n.step)}: ${labelOf(n.label)}, ${fmtCount(n.sessions, 'visit')}`,
+                  );
                 }}
                 onMouseLeave={() => {
                   setFocus(null);
                   setTip(null);
                 }}
-                {...tipFor(`Step ${n.step}: ${labelOf(n.label)}, ${fmtNum(n.sessions)} visits`)}
+                {...tipFor(
+                  `${stepName(n.step)}: ${labelOf(n.label)}, ${fmtCount(n.sessions, 'visit')}`,
+                )}
               >
                 <rect x={p.x} y={p.y} width={NODE_W} height={p.h} rx={2} fill={nodeColour(n)} />
                 {p.h >= 9 && (
@@ -1239,7 +1310,7 @@ export function FlowDiagram({
                     fontSize={11}
                     fill={VIZ.ink2}
                   >
-                    {label.length > 30 ? `${label.slice(0, 29)}…` : label}
+                    {label}
                   </text>
                 )}
               </g>
@@ -1252,7 +1323,7 @@ export function FlowDiagram({
         label="The flow as a table"
         columns={['From', 'To', 'Visits']}
         rows={links.map((l) => [
-          `Step ${byId.get(l.source)?.step}: ${labelOf(byId.get(l.source)?.label ?? '')}`,
+          `${stepName(byId.get(l.source)?.step ?? 0)}: ${labelOf(byId.get(l.source)?.label ?? '')}`,
           labelOf(byId.get(l.target)?.label ?? ''),
           fmtNum(l.sessions),
         ])}

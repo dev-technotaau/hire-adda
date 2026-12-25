@@ -10,6 +10,12 @@ import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
 import LockBanner, { StaleWriteNotice } from '@/components/admin/LockBanner';
+import PlanTermsEditor, {
+  canHaveTerms,
+  termDrafts,
+  termsFromDrafts,
+  type TermDraft,
+} from '@/components/super-admin/billing/PlanTermsEditor';
 import { useResourceLock } from '@/hooks/use-resource-lock';
 import Select from '@/components/ui/Select';
 import { superAdminBillingService } from '@/services/super-admin-billing.service';
@@ -32,6 +38,8 @@ export default function EditPlanPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState<Partial<AdminPlan> & { basePriceRupees?: string }>({});
+  // The plan sold for several months, saved with the rest of the form
+  const [terms, setTerms] = useState<TermDraft[]>([]);
   const [staleConflict, setStaleConflict] = useState(false);
 
   /**
@@ -64,6 +72,7 @@ export default function EditPlanPage() {
       .then((res) => {
         if (!active) return;
         setPlan(res);
+        setTerms(termDrafts(res.terms));
         setForm({
           name: res.name,
           slug: res.slug,
@@ -92,14 +101,21 @@ export default function EditPlanPage() {
 
   async function save(forceOverwrite = false) {
     if (!plan) return;
-    setSaving(true);
     setError(null);
     setStaleConflict(false);
+    const sellsTerms = canHaveTerms(plan);
+    const longer = termsFromDrafts(terms);
+    if (sellsTerms && !longer) {
+      setError('Fill in the months, days and price of each longer option, or remove it.');
+      return;
+    }
+    setSaving(true);
     try {
       const basePricePaise = Math.round(parseFloat(form.basePriceRupees ?? '0') * 100);
       await superAdminBillingService.updatePlanAdmin(plan.id, {
         ...form,
         basePricePaise,
+        ...(sellsTerms && longer ? { terms: longer } : {}),
         // Optimistic concurrency: this form posts every field, so a
         // concurrent edit would silently revert someone else's pricing
         // change. The server 409s instead.
@@ -269,6 +285,16 @@ export default function EditPlanPage() {
                 />
               </Field>
             </div>
+            {canHaveTerms(plan) && (
+              <PlanTermsEditor
+                drafts={terms}
+                onChange={setTerms}
+                basePricePaise={Math.round((parseFloat(form.basePriceRupees ?? '') || 0) * 100)}
+                validityDays={form.validityDays ?? null}
+                currency={plan.currency}
+                disabled={lock.isReadOnly}
+              />
+            )}
             {staleConflict && (
               <div className="mt-3">
                 <StaleWriteNotice

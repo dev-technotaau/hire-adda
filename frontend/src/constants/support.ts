@@ -82,7 +82,7 @@ export function resolveEmployerHelplineHours(signedInEmployerSurface: boolean): 
  *
  * Surfaced ONLY to plans that include `feature.whatsapp_priority`,
  * `feature.whatsapp_support`, or `feature.priority_support`:
- *   - Candidate Premium (₹199)            → Priority WhatsApp Support
+ *   - Candidate Premium (₹199, or ₹499 for 3 months) → Priority WhatsApp Support
  *   - Employer Standard (₹499)            → WhatsApp Support
  *   - Employer Premium (₹999)             → Priority WhatsApp Support
  *   - CV Pro (₹3999)                      → Priority Support (incl. WhatsApp)

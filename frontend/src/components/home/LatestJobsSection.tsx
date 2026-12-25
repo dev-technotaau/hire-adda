@@ -137,7 +137,7 @@ export default function LatestJobsSection({ initial }: { initial?: PublicJobSear
             }
             return (
               <li key={job.id} role="listitem" className={`${widthClass} snap-start`}>
-                <HomeJobCard job={job} isGuest />
+                <HomeJobCard job={job} />
               </li>
             );
           })}

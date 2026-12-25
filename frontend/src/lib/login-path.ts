@@ -69,6 +69,27 @@ export function loginPathFor(pathname: string, onlyRole?: string): string {
   return ROUTES.AUTH.LOGIN;
 }
 
+/**
+ * Whose page a sign-in was for (`?redirect=`), when the account signed in
+ * with can't open it: signing in to apply to a job with an employer account
+ * led to the employer dashboard with no word why (22 Dec 2026). Null when the
+ * account can open the page, or it isn't one kind of account's.
+ */
+export function pageOfOtherAccount(
+  redirect: string | null | undefined,
+  role: string,
+): 'candidate' | 'employer' | null {
+  const path = safeRedirectPath(redirect)?.split(/[?#]/)[0];
+  if (!path) return null;
+  if (path === '/candidate' || path.startsWith('/candidate/')) {
+    return role === 'CANDIDATE' ? null : 'candidate';
+  }
+  if (path === '/employer' || path.startsWith('/employer/')) {
+    return role === 'EMPLOYER' ? null : 'employer';
+  }
+  return null;
+}
+
 // ── Back to the sign-in someone came from (5 Dec 2026) ────────────────
 
 /**

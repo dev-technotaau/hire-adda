@@ -22,8 +22,7 @@ import Pagination from '@/components/ui/Pagination';
 import Skeleton from '@/components/ui/Skeleton';
 import EmptyState from '@/components/ui/EmptyState';
 import Tooltip from '@/components/ui/Tooltip';
-import { showToast } from '@/components/ui/Toast';
-import { useSavedJobs, useToggleSaveJob, useAppliedJobIds } from '@/hooks/use-jobs';
+import { useSavedJobs, useSaveJob, useAppliedJobIds } from '@/hooks/use-jobs';
 import { useUrlNumber, useUrlPageSize } from '@/hooks/use-url-state';
 import { ROUTES } from '@/constants/routes';
 import { JOB_TYPE_LABELS, WORK_MODE_LABELS } from '@/constants/enums';
@@ -40,7 +39,7 @@ export default function SavedJobsPage() {
   const [page, setPage] = useUrlNumber('page', 1);
   const [pageSize, setPageSize] = useUrlPageSize('size', PAGINATION.JOBS_PER_PAGE);
   const { data, isLoading } = useSavedJobs(page, pageSize);
-  const toggleSave = useToggleSaveJob();
+  const { setSaved, savingId } = useSaveJob();
 
   // Track applied jobs
   const { applied: appliedJobIds, appliedElsewhere } = useAppliedJobIds();
@@ -48,14 +47,7 @@ export default function SavedJobsPage() {
   const jobs = data?.data?.items || [];
   const pagination = data?.data;
 
-  const handleUnsave = async (jobId: string) => {
-    try {
-      await toggleSave.mutateAsync(jobId);
-      showToast.success('Job removed from saved');
-    } catch {
-      showToast.error('Failed to remove job');
-    }
-  };
+  const handleUnsave = (jobId: string) => setSaved(jobId, false);
 
   return (
     <DashboardLayout requiredRole={['CANDIDATE']}>
@@ -246,8 +238,8 @@ export default function SavedJobsPage() {
                       <Button
                         variant="ghost"
                         size="sm"
-                        onClick={() => handleUnsave(job.id)}
-                        disabled={toggleSave.isPending}
+                        onClick={() => void handleUnsave(job.id)}
+                        disabled={savingId === job.id}
                         className="text-error"
                         tooltip="Remove from saved jobs"
                       >

@@ -17,6 +17,7 @@ import { API_CATALOG_PATH } from '@/lib/api-catalog';
 import { apiCatalogResponse } from '@/lib/api-catalog-response';
 import { wellKnownResponse } from '@/lib/well-known-response';
 import { loginPathFor } from '@/lib/login-path';
+import { safeRedirectPath } from '@/lib/safe-redirect';
 import { answerFromPageCache, isPageCacheFill, PLACEHOLDER_NONCE } from '@/lib/page-cache';
 
 /**
@@ -593,8 +594,12 @@ async function routePage(
       // If role is null (expired/invalid JWT), let the user through to the login page
       // so they can re-authenticate. Stale cookies are cleaned up by the BFF on next getMe().
       if (role) {
-        const dashboard = roleDashboards[role] || '/';
-        return NextResponse.redirect(new URL(dashboard, request.url));
+        // Signed in already (in another tab, say): the page the sign-in was
+        // for, not another sign-in page; without one, their dashboard. A page
+        // their role can't open sends them on to their dashboard (below).
+        const wanted = safeRedirectPath(request.nextUrl.searchParams.get('redirect'));
+        const target = wanted && !authPaths.some((p) => wanted.startsWith(p)) ? wanted : null;
+        return NextResponse.redirect(new URL(target ?? roleDashboards[role] ?? '/', request.url));
       }
     }
     return nextWithCsp(framable);
@@ -607,7 +612,7 @@ async function routePage(
   if (isAccountLink(pathname)) {
     if (!token) {
       const loginUrl = new URL('/auth/login', request.url);
-      loginUrl.searchParams.set('redirect', pathname);
+      loginUrl.searchParams.set('redirect', `${pathname}${request.nextUrl.search}`);
       return NextResponse.redirect(loginUrl);
     }
     const role = getRoleFromToken(token);
@@ -625,8 +630,10 @@ async function routePage(
       if (!token) {
         // The section's own sign-in (a candidate's, an employer's, the staff
         // portal), as DashboardLayout's check does; it was the chooser (5 Dec 2026)
+        // Back to the whole address, its query with it: `?action=apply`, a
+        // search's filters or a tab were dropped before (22 Dec 2026)
         const loginUrl = new URL(loginPathFor(pathname), request.url);
-        loginUrl.searchParams.set('redirect', pathname);
+        loginUrl.searchParams.set('redirect', `${pathname}${request.nextUrl.search}`);
         return NextResponse.redirect(loginUrl);
       }
       // Signed in with another role (staff on /candidate/profile): their own
@@ -646,7 +653,7 @@ async function routePage(
   if (pathname === '/notifications') {
     if (!token) {
       const loginUrl = new URL('/auth/login', request.url);
-      loginUrl.searchParams.set('redirect', pathname);
+      loginUrl.searchParams.set('redirect', `${pathname}${request.nextUrl.search}`);
       return NextResponse.redirect(loginUrl);
     }
   }

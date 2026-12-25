@@ -284,6 +284,8 @@ export const ROUTES = {
     ANALYTICS: '/super-admin/analytics',
     FEATURE_FLAGS: '/super-admin/feature-flags',
     TICKETS: '/super-admin/tickets',
+    // The systems, the job queues, failed events and replays (24 Dec 2026)
+    SYSTEM: '/super-admin/system',
     ASSISTED_HIRING: '/super-admin/assisted-hiring',
     ASSISTED_HIRING_DETAIL: (id: string) => `/super-admin/assisted-hiring/${id}`,
     ASSISTED_HIRING_SETTINGS: '/super-admin/assisted-hiring/settings',

@@ -2,8 +2,11 @@
 
 import { useCallback, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { showToast } from '@/components/ui/Toast';
 import { jobService } from '@/services/job.service';
 import { QUERY_KEYS } from '@/constants/config';
+import { useAuthStore } from '@/store/auth.store';
+import type { ApiError } from '@/types/api';
 import type { JobSearchFilters } from '@/types/job';
 import { analytics } from '@/lib/analytics/track';
 import { errorCodeOf, formFailed, formSucceeded } from '@/lib/analytics/funnel';
@@ -127,16 +130,76 @@ export function useApplyJob() {
   });
 }
 
-export function useToggleSaveJob() {
+const SAVED_IDS_KEY = [...QUERY_KEYS.JOBS.SAVED, 'ids'];
+const signedOut = (err: unknown) => (err as ApiError | null)?.statusCode === 401;
+
+/**
+ * Saving jobs, on every page that offers it (22 Dec 2026): the candidate's
+ * saved jobs, for the filled bookmark, and `setSaved`, which saves a job or
+ * takes it off the list, shows it at once and says what happened. Nothing is
+ * read for a visitor who isn't a signed-in candidate. The saved ids are read
+ * whole: the pages kept the first 100 of the saved list before, and the job
+ * page said "Job saved!" when it had removed one.
+ */
+export function useSaveJob() {
   const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (jobId: string) => jobService.toggleSaveJob(jobId),
-    onSuccess: (_data, jobId) => {
-      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.JOBS.SAVED });
-      queryClient.invalidateQueries({ queryKey: ['jobs', 'search'] });
-      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.JOBS.DETAIL(jobId) });
-    },
+  const isCandidate = useAuthStore((s) => s.isAuthenticated && s.user?.role === 'CANDIDATE');
+  const { data } = useQuery({
+    queryKey: SAVED_IDS_KEY,
+    queryFn: () => jobService.getSavedJobIds(),
+    enabled: isCandidate,
+    staleTime: 60_000,
   });
+  const saved = useMemo(() => new Set(data ?? []), [data]);
+  const isSaved = useCallback((jobId: string) => saved.has(jobId), [saved]);
+
+  const mutation = useMutation({
+    mutationFn: ({ jobId, save }: { jobId: string; save: boolean }) =>
+      jobService.setJobSaved(jobId, save),
+    onMutate: async ({ jobId, save }) => {
+      await queryClient.cancelQueries({ queryKey: SAVED_IDS_KEY });
+      const before = queryClient.getQueryData<string[]>(SAVED_IDS_KEY);
+      queryClient.setQueryData<string[]>(SAVED_IDS_KEY, (ids = []) =>
+        save ? [jobId, ...ids.filter((id) => id !== jobId)] : ids.filter((id) => id !== jobId),
+      );
+      return { before };
+    },
+    onSuccess: (_res, { save }) => {
+      showToast.success(save ? 'Job saved' : 'Removed from your saved jobs');
+    },
+    onError: (err, { jobId, save }, context) => {
+      // As it was. If nothing had been read yet, the job is taken out again
+      queryClient.setQueryData<string[]>(
+        SAVED_IDS_KEY,
+        (ids) => context?.before ?? (save ? ids?.filter((id) => id !== jobId) : ids),
+      );
+      // The session has ended: they are asked to sign in instead
+      if (signedOut(err)) return;
+      showToast.error(
+        (err as unknown as ApiError)?.message ||
+          (save ? 'The job couldn’t be saved' : 'The job couldn’t be removed from your saved jobs'),
+      );
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: QUERY_KEYS.JOBS.SAVED }),
+  });
+
+  const { mutateAsync } = mutation;
+  /** Whether it was saved; 'signed-out' when the session had ended (the rest is said above) */
+  const setSaved = useCallback(
+    (jobId: string, save: boolean): Promise<'done' | 'signed-out' | 'failed'> =>
+      mutateAsync({ jobId, save }).then(
+        () => 'done' as const,
+        (err: unknown) => (signedOut(err) ? 'signed-out' : 'failed'),
+      ),
+    [mutateAsync],
+  );
+  return {
+    saved,
+    isSaved,
+    setSaved,
+    /** The job being saved or removed right now */
+    savingId: mutation.isPending ? mutation.variables.jobId : null,
+  };
 }
 
 export function useWithdrawApplication() {

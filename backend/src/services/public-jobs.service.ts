@@ -17,6 +17,7 @@ import {
   type LandingFacetsSpec,
   type SearchScope,
 } from './search.service';
+import { ASKED_NOW } from './screening-questions';
 import type { JobPageLandings } from './landing-catalogue.service';
 import type { JobCuratedFacts } from './job-curated-pages';
 
@@ -1034,6 +1035,7 @@ export async function getPublicJobBySlug(slug: string, authenticated = false) {
         },
       },
       screeningQuestions: {
+        where: ASKED_NOW,
         select: {
           id: true,
           question: true,

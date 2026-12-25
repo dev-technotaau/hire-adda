@@ -67,6 +67,7 @@ import AdvancedFilters, {
 } from '@/components/ui/AdvancedFilters';
 import RadiusSlider from '@/components/jobs/RadiusSlider';
 import Select from '@/components/ui/Select';
+import { candidateSearchHref } from '@/lib/candidate-search-address';
 import { nearText, useNearLabel } from '@/lib/near-me';
 import PublicJobCard from './PublicJobCard';
 import LoginToContinueBanner from './LoginToContinueBanner';
@@ -290,6 +291,9 @@ export default function PublicJobListingShell({
     ...(initialFilters ?? {}),
     ...paramsToFilters(searchParams ?? new URLSearchParams()),
   }));
+  // Where a guest's sign-up saves this search: the signed-in search, with the
+  // same filters (the landing page's own among them)
+  const saveSearchAt = useMemo(() => candidateSearchHref(filters), [filters]);
   // "Near me": the point jobs are measured from, and what it's called
   const hasPoint = Boolean(filters.latitude && filters.longitude);
   const nearPlace = useNearLabel(filters.latitude, filters.longitude);
@@ -1053,7 +1057,7 @@ export default function PublicJobListingShell({
                 {cards.map((c, i) =>
                   c.kind === 'inline-cta' ? (
                     <li key={`cta-${i}`}>
-                      <InlineSignupCard />
+                      <InlineSignupCard saveSearchAt={saveSearchAt} />
                     </li>
                   ) : c.kind === 'salary' ? (
                     <li key={`salary-${i}`} className="empty:hidden">
@@ -1120,17 +1124,13 @@ export default function PublicJobListingShell({
           {(!isAuthenticated || role === 'CANDIDATE') && (
             <div className={isAuthenticated ? 'hidden lg:block' : undefined}>
               <div className="space-y-4 lg:[@media(min-height:860px)]:sticky lg:[@media(min-height:860px)]:top-24">
-                {!isAuthenticated && <SidebarSignupCard />}
+                {!isAuthenticated && <SidebarSignupCard saveSearchAt={saveSearchAt} />}
                 <CandidatePremiumCard />
                 {/* Niche-search CTA — visible only when filters narrow
                     results below 10. Encourages saved-search alerts. */}
                 <NarrowResultsCta
                   resultCount={data?.pagination?.total ?? 0}
-                  redirectIntent={
-                    typeof window !== 'undefined'
-                      ? window.location.pathname + window.location.search
-                      : undefined
-                  }
+                  saveSearchAt={saveSearchAt}
                 />
               </div>
             </div>
@@ -1177,10 +1177,10 @@ export default function PublicJobListingShell({
       )}
 
       {/* Mobile sticky bottom CTA */}
-      <StickyMobileBottomCta />
+      <StickyMobileBottomCta saveSearchAt={saveSearchAt} />
 
       {/* Exit-intent modal — capped to once per 30 days for guests. */}
-      {!isAuthenticated && <ExitIntentSaveSearchModal searchSnapshot={{ type: 'JOB', filters }} />}
+      {!isAuthenticated && <ExitIntentSaveSearchModal saveSearchAt={saveSearchAt} />}
     </div>
   );
 }

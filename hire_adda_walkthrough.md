@@ -537,7 +537,7 @@ disaster recovery.
 - [17.38 Billing — the customer-facing surface](#1738-billing-the-customer-facing-surface)
 - [17.39 Super-admin billing operations — `routes/super-admin-billing.routes.ts` → `super-admin-billing.controller.ts`, `refund-request.controller.ts`](#1739-super-admin-billing-operations-routessuper-admin-billingroutests-super-admin-billingcontrollerts-refund-requestcontrollerts)
 - [17.40 Admin console — `routes/admin.routes.ts` → `admin.controller.ts`, `email-preview.controller.ts`, `admin-permission.controller.ts`, `resource-lock.controller.ts`](#1740-admin-console-routesadminroutests-admincontrollerts-email-previewcontrollerts-admin-permissioncontrollerts-resource-lockcontrollerts)
-- [17.41 Advanced platform analytics — `routes/analytics.routes.ts` → `analytics.controller.ts`](#1741-advanced-platform-analytics-routesanalyticsroutests-analyticscontrollerts)
+- [17.41 The Analytics pages — `src/analytics` → `analytics-page.controller.ts`](#1741-the-analytics-pages-srcanalytics-analytics-pagecontrollerts)
 - [17.42 Reporting and exports — `routes/report.routes.ts` → `report.controller.ts`](#1742-reporting-and-exports-routesreportroutests-reportcontrollerts)
 - [17.43 Admin permission control centre — `routes/admin-permission.routes.ts` → `admin-permission.controller.ts`](#1743-admin-permission-control-centre-routesadmin-permissionroutests-admin-permissioncontrollerts)
 - [17.44 Super-admin user and platform management — `routes/super-admin.routes.ts` → `super-admin.controller.ts`, `admin.controller.ts`, `super-admin-jobs.controller.ts`](#1744-super-admin-user-and-platform-management-routessuper-adminroutests-super-admincontrollerts-admincontrollerts-super-admin-jobscontrollerts)
@@ -1209,7 +1209,6 @@ Everything below is mounted on `apiV1Router` and served at `/api/v1`.
 | `/webauthn`                     | `webauthn.routes.ts`                                                                                                  | All authenticated (passkeys)                                                                     |
 | `/webhooks`                     | `webhook.routes.ts`                                                                                                   | Employer/partner webhook endpoints                                                               |
 | `/recommendations`              | `recommendation.routes.ts`                                                                                            | Candidate + employer                                                                             |
-| `/analytics`                    | `analytics.routes.ts`                                                                                                 | Candidate, employer, admin                                                                       |
 | `/contact`                      | `contact.routes.ts`                                                                                                   | Public                                                                                           |
 | `/public`                       | `public.routes.ts`                                                                                                    | Public                                                                                           |
 | `/tickets`                      | `ticket.routes.ts`                                                                                                    | All authenticated + admin                                                                        |
@@ -1262,7 +1261,7 @@ PostgreSQL 16 via Prisma 7.3 with the `@prisma/adapter-pg` driver adapter. The s
 | Vendor                   | `VendorProfile`, `VendorReview`, `VendorLead`, `SavedVendorJob`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | Verification & support   | `VerificationRequest`, `SupportTicket`, `TicketMessage`, `ContactMessage`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | Notifications & delivery | `Notification`, `PushSubscription`, `DeviceToken`, `WebhookEndpoint`, `WebhookDelivery`, `SmsMessage`, `SmsOptOut`                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| Billing — catalogue      | `Plan`, `PlanFeature`, `PlanResource`, `PlanVersion`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Billing — catalogue      | `Plan`, `PlanFeature`, `PlanResource`, `PlanVersion`, `PlanTerm`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | Billing — transactions   | `Order`, `Payment`, `PaymentAttempt`, `PaymentMethodToken`, `Mandate`, `Subscription`, `SubscriptionEvent`, `PaymentRetrySchedule`, `RazorpayWebhookEvent`                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | Billing — documents      | `Invoice`, `InvoiceLine`, `InvoiceSequence`, `BillingAddress`, `QuoteRequest`, `CustomPlanOffer`                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | Billing — credits        | `Entitlement`, `EntitlementResource`, `ResourceLedger`, `BillingLedger`, `PriceAdjustment`, `UpgradeChange`                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
@@ -1317,73 +1316,73 @@ Global BullMQ defaults come from env: `BULLMQ_DEFAULT_JOB_OPTIONS_ATTEMPTS` (3),
 
 All periodic work is registered as a **repeatable job on the single `scheduler-queue`** and dispatched by `scheduler.worker.ts` — one blocking Redis connection for all cron, not one per job. Each `*.queue.ts` declares its jobs with `scheduleRecurring(name, pattern, opts)`; `initializeWorkers()` then calls `syncRecurringJobs()`, which upserts one BullMQ job scheduler per job (the name is its id, so a re-timed job updates in place) and deletes those listed as retired (`RETIRED_RECURRING_JOBS`). A scheduler the running version doesn't know is left alone: mid-deploy it is usually a job a newer version just added.
 
-| Job name                           | Cron              | What it does                                                           |
-| :--------------------------------- | :---------------- | :--------------------------------------------------------------------- |
-| `wa-run-scheduled-campaigns`       | `* * * * *`       | Launch WhatsApp campaigns whose `scheduledAt` has arrived              |
-| `wa-scheduled-tick`                | `* * * * *`       | Dispatch due scheduled WhatsApp messages                               |
-| `email-run-scheduled-campaigns`    | `* * * * *`       | Launch due email campaigns                                             |
-| `email-scheduled-tick`             | `* * * * *`       | Dispatch due send-later inbox replies                                  |
-| `payment-status-sweep`             | `*/5 * * * *`     | Poll Razorpay for unresolved payments                                  |
-| `check-scheduled-jobs`             | `*/5 * * * *`     | Publish jobs whose scheduled publish time arrived                      |
-| `flush-view-counters`              | `*/5 * * * *`     | Flush Redis view counters into Postgres                                |
-| `webhook-retry-sweep`              | `*/5 * * * *`     | Re-enqueue failed Razorpay (inbound) webhook events                    |
-| `webhook-delivery-sweep`           | `* * * * *`       | Queue outbound webhook deliveries that are due (v2, services/webhooks) |
-| `webhook-delivery-cleanup`         | `50 21 * * *`     | Delete outbound delivery records past retention (30 days)              |
-| `wa-event-recovery`                | `*/5 * * * *`     | Heal missed WhatsApp webhook events                                    |
-| `wa-drip-tick`                     | `*/5 * * * *`     | Advance WhatsApp drip sequences                                        |
-| `email-drip-tick`                  | `*/5 * * * *`     | Advance email SEQUENCE recipients                                      |
-| `process-payment-retries`          | `*/10 * * * *`    | Run the `PaymentRetrySchedule` ladder                                  |
-| `pbac-sweep-locks`                 | `*/10 * * * *`    | Expire stale `ResourceLock` rows                                       |
-| `wa-campaign-recovery`             | `*/10 * * * *`    | Complete or re-batch stuck RUNNING WhatsApp campaigns                  |
-| `email-campaign-recovery`          | `*/10 * * * *`    | Same for email campaigns                                               |
-| `email-bulk-cleanup`               | `*/10 * * * *`    | Sweep expired `EmailBulkUndo` snapshots and old `EmailBulkJob` rows    |
-| `check-sla-breaches`               | `*/15 * * * *`    | Verification SLA monitor (escalates overdue verifications)             |
-| `support-sla-sweep`                | `*/10 * * * *`    | Help desk: mark missed first-reply and resolution targets              |
-| `support-survey-dispatch`          | `5-55/10 * * * *` | Help desk: send due resolution surveys                                 |
-| `hiring-enquiry-followups`         | `*/15 * * * *`    | Hiring enquiries: due follow-ups and late first contacts               |
-| `support-auto-close`               | `35 * * * *`      | Help desk: close resolved tickets, remind then close waiting ones      |
-| `wa-sync-channel-health`           | `*/15 * * * *`    | Refresh `WaChannelHealthSnapshot`                                      |
-| `search-history-sweep`             | `*/30 * * * *`    | Prune and roll up `SearchHistory`                                      |
-| `subscription-renewal-precheck`    | `*/30 * * * *`    | Pre-flight subscription renewals                                       |
-| `process-alerts`                   | `0 * * * *`       | Fire matching `JobAlert` rows                                          |
-| `sweep-expired-entitlements`       | `15 * * * *`      | Expire lapsed `Entitlement` rows                                       |
-| `expire-pending-orders`            | `15 * * * *`      | Close orders past `BILLING_ORDER_EXPIRY_MINUTES`                       |
-| `search-integrity-check`           | `17 * * * *`      | Compare each search index with the database; queue repairs             |
-| `pbac-sweep-grants`                | `25 * * * *`      | Expire timed `AdminPermissionGrant` rows                               |
-| `vendor-lead-expiry-sweep`         | `0 * * * *`       | Expire unclaimed `VendorLead` rows                                     |
-| `vendor-hire-followup`             | `30 4 * * *`      | Ask employers whether they hired through a vendor (10:00 IST)          |
-| `wa-recurring-tick`                | `0 * * * *`       | Re-run recurring WhatsApp campaigns                                    |
-| `email-recurring-tick`             | `0 * * * *`       | Re-run recurring email campaigns                                       |
-| `check-expired-jobs`               | `0 */6 * * *`     | Auto-expire `JobPost` rows past validity                               |
-| `wa-sync-templates`                | `0 */6 * * *`     | Pull template approval status from Meta                                |
-| `refresh-industry-averages`        | `0 */6 * * *`     | Recompute mean review rating per industry                              |
-| `sweep-review-aggregates`          | `0 */12 * * *`    | Re-enqueue `CompanyReviewAggregate` rows older than 24 h               |
-| `auto-renew-one-time-plans`        | `30 0 * * *`      | Auto-renew one-time plan purchases                                     |
+| Job name                           | Cron              | What it does                                                                                                   |
+| :--------------------------------- | :---------------- | :------------------------------------------------------------------------------------------------------------- |
+| `wa-run-scheduled-campaigns`       | `* * * * *`       | Launch WhatsApp campaigns whose `scheduledAt` has arrived                                                      |
+| `wa-scheduled-tick`                | `* * * * *`       | Dispatch due scheduled WhatsApp messages                                                                       |
+| `email-run-scheduled-campaigns`    | `* * * * *`       | Launch due email campaigns                                                                                     |
+| `email-scheduled-tick`             | `* * * * *`       | Dispatch due send-later inbox replies                                                                          |
+| `payment-status-sweep`             | `*/5 * * * *`     | Poll Razorpay for unresolved payments                                                                          |
+| `check-scheduled-jobs`             | `*/5 * * * *`     | Publish jobs whose scheduled publish time arrived                                                              |
+| `count-job-visits`                 | `*/5 * * * *`     | Count each job's visits (`JobPost.views`) from the visitor records                                             |
+| `webhook-retry-sweep`              | `*/5 * * * *`     | Re-enqueue failed Razorpay (inbound) webhook events                                                            |
+| `webhook-delivery-sweep`           | `* * * * *`       | Queue outbound webhook deliveries that are due (v2, services/webhooks)                                         |
+| `webhook-delivery-cleanup`         | `50 21 * * *`     | Delete outbound delivery records past retention (30 days)                                                      |
+| `wa-event-recovery`                | `*/5 * * * *`     | Heal missed WhatsApp webhook events                                                                            |
+| `wa-drip-tick`                     | `*/5 * * * *`     | Advance WhatsApp drip sequences                                                                                |
+| `email-drip-tick`                  | `*/5 * * * *`     | Advance email SEQUENCE recipients                                                                              |
+| `process-payment-retries`          | `*/10 * * * *`    | Run the `PaymentRetrySchedule` ladder                                                                          |
+| `pbac-sweep-locks`                 | `*/10 * * * *`    | Expire stale `ResourceLock` rows                                                                               |
+| `wa-campaign-recovery`             | `*/10 * * * *`    | Complete or re-batch stuck RUNNING WhatsApp campaigns                                                          |
+| `email-campaign-recovery`          | `*/10 * * * *`    | Same for email campaigns                                                                                       |
+| `email-bulk-cleanup`               | `*/10 * * * *`    | Sweep expired `EmailBulkUndo` snapshots and old `EmailBulkJob` rows                                            |
+| `check-sla-breaches`               | `*/15 * * * *`    | Verification SLA monitor (escalates overdue verifications)                                                     |
+| `support-sla-sweep`                | `*/10 * * * *`    | Help desk: mark missed first-reply and resolution targets                                                      |
+| `support-survey-dispatch`          | `5-55/10 * * * *` | Help desk: send due resolution surveys                                                                         |
+| `hiring-enquiry-followups`         | `*/15 * * * *`    | Hiring enquiries: due follow-ups and late first contacts                                                       |
+| `support-auto-close`               | `35 * * * *`      | Help desk: close resolved tickets, remind then close waiting ones                                              |
+| `wa-sync-channel-health`           | `*/15 * * * *`    | Refresh `WaChannelHealthSnapshot`                                                                              |
+| `search-history-sweep`             | `*/30 * * * *`    | Prune and roll up `SearchHistory`                                                                              |
+| `subscription-renewal-precheck`    | `*/30 * * * *`    | Pre-flight subscription renewals                                                                               |
+| `process-alerts`                   | `0 * * * *`       | Fire matching `JobAlert` rows                                                                                  |
+| `sweep-expired-entitlements`       | `15 * * * *`      | Expire lapsed `Entitlement` rows                                                                               |
+| `expire-pending-orders`            | `15 * * * *`      | Close orders past `BILLING_ORDER_EXPIRY_MINUTES`                                                               |
+| `search-integrity-check`           | `17 * * * *`      | Compare each search index with the database; queue repairs                                                     |
+| `pbac-sweep-grants`                | `25 * * * *`      | Expire timed `AdminPermissionGrant` rows                                                                       |
+| `vendor-lead-expiry-sweep`         | `0 * * * *`       | Expire unclaimed `VendorLead` rows                                                                             |
+| `vendor-hire-followup`             | `30 4 * * *`      | Ask employers whether they hired through a vendor (10:00 IST)                                                  |
+| `wa-recurring-tick`                | `0 * * * *`       | Re-run recurring WhatsApp campaigns                                                                            |
+| `email-recurring-tick`             | `0 * * * *`       | Re-run recurring email campaigns                                                                               |
+| `check-expired-jobs`               | `0 */6 * * *`     | Auto-expire `JobPost` rows past validity                                                                       |
+| `wa-sync-templates`                | `0 */6 * * *`     | Pull template approval status from Meta                                                                        |
+| `refresh-industry-averages`        | `0 */6 * * *`     | Recompute mean review rating per industry                                                                      |
+| `sweep-review-aggregates`          | `0 */12 * * *`    | Re-enqueue `CompanyReviewAggregate` rows older than 24 h                                                       |
+| `auto-renew-one-time-plans`        | `30 0 * * *`      | Auto-renew one-time plan purchases                                                                             |
 | `db-backup`                        | retired           | retired 18 Dec 2026: it wrote full dumps to the public app bucket; the `db-backup` CronJob is the nightly dump |
-| `cleanup-tokens`                   | `0 3 * * *`       | Delete expired refresh/verification tokens                             |
-| `send-billing-reminders`           | `30 3 * * *`      | Upcoming-charge and dunning notices                                    |
-| `wa-prune-retention`               | `30 3 * * *`      | Prune WhatsApp events past retention                                   |
-| `company-integrity-sweep`          | `40 3 * * *`      | Company integrity: duplicates the checks missed; lapse join requests   |
-| `email-prune-retention`            | `45 3 * * *`      | Prune email events, logs and inbound past retention                    |
-| `email-deliverability-verify`      | `15 4 * * *`      | Verify default sender SPF/DKIM/DMARC                                   |
-| `backup-cleanup`                   | retired           | retired 18 Dec 2026 with `db-backup`                                   |
-| `export-cleanup`                   | `0 5 * * *`       | Delete expired CSV/XLSX/ZIP exports from R2                            |
-| `send-job-recommendations`         | `30 8 * * *`      | Daily candidate job-recommendation digest                              |
-| `digest-saved-jobs-closing`        | `45 8 * * *`      | Saved jobs about to close                                              |
-| `send-expiration-warnings`         | `0 9 * * *`       | Plan/job expiry warnings                                               |
-| `send-weekly-digest`               | `0 9 * * 1`       | Monday weekly digest                                                   |
-| `digest-applications-awaiting`     | `15 9 * * *`      | Applications awaiting employer review                                  |
-| `send-engagement-nudges`           | `30 9 * * *`      | Job engagement nudges                                                  |
-| `digest-followed-companies`        | `45 9 * * *`      | Followed companies hiring                                              |
-| `send-review-reminders`            | `0 10 * * *`      | Applications unreviewed for 48 h (one reminder each)                   |
-| `send-profile-reminders`           | `0 10 * * 1`      | Monday profile-completion nudges                                       |
-| `check-stale-profiles`             | `0 10 * * 1`      | Monday stale-profile sweep                                             |
-| `digest-candidate-recommendations` | `15 10 * * *`     | Employer candidate recommendations                                     |
-| `digest-cv-search-alerts`          | `45 10 * * *`     | CV saved-search alerts                                                 |
-| `digest-profile-views`             | `15 11 * * *`     | Profile-view digest                                                    |
-| `sync-settlements`                 | `30 20 * * *`     | Pull Razorpay settlements                                              |
-| `sync-disputes`                    | `30 21 * * *`     | Pull Razorpay disputes                                                 |
-| `search-suggestions-rebuild`       | `30 21 * * *`     | Rebuild autocomplete terms and counts with no downtime                 |
+| `cleanup-tokens`                   | `0 3 * * *`       | Delete expired refresh/verification tokens                                                                     |
+| `send-billing-reminders`           | `30 3 * * *`      | Upcoming-charge and dunning notices                                                                            |
+| `wa-prune-retention`               | `30 3 * * *`      | Prune WhatsApp events past retention                                                                           |
+| `company-integrity-sweep`          | `40 3 * * *`      | Company integrity: duplicates the checks missed; lapse join requests                                           |
+| `email-prune-retention`            | `45 3 * * *`      | Prune email events, logs and inbound past retention                                                            |
+| `email-deliverability-verify`      | `15 4 * * *`      | Verify default sender SPF/DKIM/DMARC                                                                           |
+| `backup-cleanup`                   | retired           | retired 18 Dec 2026 with `db-backup`                                                                           |
+| `export-cleanup`                   | `0 5 * * *`       | Delete expired CSV/XLSX/ZIP exports from R2                                                                    |
+| `send-job-recommendations`         | `30 8 * * *`      | Daily candidate job-recommendation digest                                                                      |
+| `digest-saved-jobs-closing`        | `45 8 * * *`      | Saved jobs about to close                                                                                      |
+| `send-expiration-warnings`         | `0 9 * * *`       | Plan/job expiry warnings                                                                                       |
+| `send-weekly-digest`               | `0 9 * * 1`       | Monday weekly digest                                                                                           |
+| `digest-applications-awaiting`     | `15 9 * * *`      | Applications awaiting employer review                                                                          |
+| `send-engagement-nudges`           | `30 9 * * *`      | Job engagement nudges                                                                                          |
+| `digest-followed-companies`        | `45 9 * * *`      | Followed companies hiring                                                                                      |
+| `send-review-reminders`            | `0 10 * * *`      | Applications unreviewed for 48 h (one reminder each)                                                           |
+| `send-profile-reminders`           | `0 10 * * 1`      | Monday profile-completion nudges                                                                               |
+| `check-stale-profiles`             | `0 10 * * 1`      | Monday stale-profile sweep                                                                                     |
+| `digest-candidate-recommendations` | `15 10 * * *`     | Employer candidate recommendations                                                                             |
+| `digest-cv-search-alerts`          | `45 10 * * *`     | CV saved-search alerts                                                                                         |
+| `digest-profile-views`             | `15 11 * * *`     | Profile-view digest                                                                                            |
+| `sync-settlements`                 | `30 20 * * *`     | Pull Razorpay settlements                                                                                      |
+| `sync-disputes`                    | `30 21 * * *`     | Pull Razorpay disputes                                                                                         |
+| `search-suggestions-rebuild`       | `30 21 * * *`     | Rebuild autocomplete terms and counts with no downtime                                                         |
 
 The six `digest-*` jobs tick daily but the per-user cadence (weekly by default) is decided by `digestPolicy.canSend`, so a daily tick is not a daily send.
 
@@ -2846,7 +2845,6 @@ These 18 values are the fallback when Remote Config is unreachable or Firebase i
 | `enableBigQuery`           | `true`  | AI & analytics    |
 | `enableKafka`              | `true`  | Infrastructure    |
 | `enablePresence`           | `true`  | Infrastructure    |
-| `enableFirestoreCounters`  | `true`  | Infrastructure    |
 | `maxUploadSizeMB`          | `5`     | Config value      |
 
 #### Exported API and consumers
@@ -4959,7 +4957,7 @@ reach me" — and to give that person a dashboard, analytics, saved searches and
 along the way.
 
 The domain is implemented across seven backend services (`candidate.service.ts`,
-`candidate-analytics.service.ts`, `profile-view.service.ts`, `saved-search.service.ts`,
+`profile-view.service.ts`, `saved-search.service.ts`,
 `search-history.service.ts`, `draft.service.ts`), seven resume services
 (`resume-parser`, `resume-preprocessing`, `resume-postprocessing`, `resume-generator`,
 `resume-toolkit`, `resume-watermark`, `resume-schema`) plus `gemini-extractor.service.ts`, two
@@ -5657,8 +5655,7 @@ The picker's own query has a 1-hour `staleTime`.
 `ResumeGeneratorService` is a singleton with an in-process `Map<string, HandlebarsTemplateDelegate>`
 compile cache keyed by template id. `assertCanUseTemplate` checks `requiresPremium` against
 `feature.candidate_ai_resume_premium` from the caller's live entitlement snapshot and throws
-`402 PAYMENT_REQUIRED` with the plan price in the message ("requires the Candidate Premium plan
-(₹199/mo)") — the gate is enforced at render time, not just in the UI.
+`402 PAYMENT_REQUIRED` with a message that names the plan ("needs Candidate Premium") — the gate is enforced at render time, not just in the UI.
 
 The controller flattens the profile into the `ResumeData` shape the templates consume: `fullName`,
 `email`, `phone`, `location`, `headline`, `linkedin`, `portfolio`, `github`, `summary` (from `bio`),
@@ -6049,51 +6046,19 @@ limit 10 from the controller) returns paginated rows with the viewer projected a
 
 ### 4.13 Candidate analytics
 
-**Who it serves:** the candidate. `/candidate/analytics` is a full insight dashboard over their own
-application funnel.
+**Who it serves:** the candidate. `/candidate/analytics` answers whether their search is working and what to
+do next, in five tabs. The engine behind it is §17.41, the page §25.12.
 
-| Method | Path                                     | Query                                                                          |
-| ------ | ---------------------------------------- | ------------------------------------------------------------------------------ |
-| GET    | `/api/v1/candidates/me/analytics`        | `startDate`, `endDate`, `groupBy` (`day` \| `week` \| `month`, default `week`) |
-| GET    | `/api/v1/candidates/me/analytics/export` | `startDate`, `endDate` — responds `text/csv` as `analytics.csv`                |
+| Method | Path                                        | Answers                                                   |
+| ------ | ------------------------------------------- | --------------------------------------------------------- |
+| GET    | `/api/v1/candidates/me/analytics`           | One tab, for the dates and comparison asked               |
+| GET    | `/api/v1/candidates/me/analytics/dashboard` | The dashboard's charts, last 12 weeks, and the last 7 days beside the 7 before |
+| GET    | `/api/v1/candidates/me/analytics/export`    | `format=csv` for the open tab, `format=xlsx` for all      |
 
-`candidateAnalyticsService.getAnalytics` runs **ten** queries in a single `Promise.all` (all
-applications in range with their job projections; status `groupBy`; source `groupBy`; saved-job
-count; profile-view count; last 10 applications by `updatedAt`; applied-job details for
-salary/skill/location analysis; applications with a non-null `viewedAt`; and the previous period's
-application and profile-view counts). A missing profile short-circuits to `emptyAnalytics()`.
-
-The previous-period window is computed by taking the requested range length in days (defaulting to
-30 when no range was given) and stepping back one day before `startDate`.
-
-The response carries fourteen blocks:
-
-| Block                      | Contents                                                                                                                                                                                                           |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `summary`                  | `totalApplications`, `activeApplications` (total minus `REJECTED`/`WITHDRAWN`/`HIRED`), `interviewRate` %, `offerRate` %, `profileViews`, `profileScore` (= `profileCompleteness`), `savedJobs`, `avgResponseDays` |
-| `previousPeriodSummary`    | `{ totalApplications, profileViews }` for the preceding window                                                                                                                                                     |
-| `funnel`                   | `applied → viewed → shortlisted → interviewScheduled → offered → hired`, plus `rejected` and `withdrawn`; made **cumulative** so `viewed` includes everyone who progressed past it                                 |
-| `trends`                   | `[{ period, applications, profileViews }]` grouped by day (`YYYY-MM-DD`), month (`YYYY-MM`) or week (`W` + the Monday's ISO date)                                                                                  |
-| `statusDistribution`       | per `ApplicationStatus` counts                                                                                                                                                                                     |
-| `sourceDistribution`       | per source counts, null source folded into `DIRECT`                                                                                                                                                                |
-| `topSkillsInDemand`        | top 15 skills across applied jobs' `skillsRequired`, each flagged `youHave` by case-insensitive match against the candidate's `skills`                                                                             |
-| `salaryInsights`           | `yourExpected` (min/max from the profile), `appliedJobsAvg` (mean of applied jobs' salary bands), `offeredAvg`                                                                                                     |
-| `recentActivity`           | last 10 applications as `{ jobTitle, companyName, status, date }`                                                                                                                                                  |
-| `dayOfWeekDistribution`    | Sun–Sat application counts                                                                                                                                                                                         |
-| `responseTimeDistribution` | buckets `Same Day`, `1-3 Days`, `4-7 Days`, `1-2 Weeks`, `2+ Weeks`, measured from `appliedAt` to `viewedAt`                                                                                                       |
-| `sourceEffectiveness`      | per source: `total`, `interviews`, `offers`, `hires`, `interviewRate` %                                                                                                                                            |
-| `locationDistribution`     | top 10 applied-job locations, null folded into `Remote`                                                                                                                                                            |
-
-`interviewCount` counts `INTERVIEW_SCHEDULED + OFFERED + HIRED`; `offerCount` counts
-`OFFERED + HIRED`; `avgResponseDays` is the mean of `viewedAt − appliedAt` in days, rounded to one
-decimal, and `null` when nothing has been viewed.
-
-`exportAnalyticsCsv` re-runs `getAnalytics` and emits a multi-section CSV: a `Section,Metric,Value`
-summary block, then `Status,Count`, `Period,Applications,Profile Views`,
-`Skill,Demand Count,You Have`, `Day,Applications`, `Response Time,Count`,
-`Source,Total,Interviews,Offers,Hires,Interview Rate`, and `Location,Applications`, separated by
-blank lines. `buildTrendsAsync` is wrapped in a `try/catch` that returns `[]` on failure so a trend
-error never breaks the whole dashboard.
+Applications on employers' own sites (`ExternalApplyLead`, `ExternalApplication`) are counted beside those
+sent here, unless the candidate said they didn't apply. Employers are named only by their company, and never
+when the company hires confidentially (`profile-view.service`, `companyNameForCandidate`). How many others
+applied to a job is only ever a band.
 
 ---
 
@@ -6279,9 +6244,9 @@ Indexes: `userId`, `companyName`, `companyType`, `industry`, `fundingStage`, `(c
 | `DELETE /employers/me/office-photos/:photoId` | `removeOfficePhoto`                   | also deletes the file; `audit('COMPANY_OFFICE_PHOTO_REMOVE')`                       |
 | `GET /employers/me/profile-views`             | `getProfileViews`                     | who viewed the company profile                                                      |
 | `GET /employers/dashboard`                    | `getDashboard`                        |                                                                                     |
-| `GET /employers/engagement-metrics`           | `getEngagementMetrics`                |                                                                                     |
-| `GET /employers/analytics`                    | `getAnalytics`                        | `startDate`, `endDate`, `groupBy`                                                   |
-| `GET /employers/analytics/export`             | `exportAnalytics`                     | `text/csv` attachment                                                               |
+| `GET /employers/engagement-metrics`           | `employerHiringMetrics`               | (analytics-page.controller, §17.41)                                                 |
+| `GET /employers/analytics`, `/dashboard`      | `employerAnalytics`, `employerDashboardAnalytics` | `tab`, `range`, `from`, `to`, `compare`, `by`                           |
+| `GET /employers/analytics/export`             | `employerAnalyticsFile`               | the same and `format` (`csv` \| `xlsx`)                                             |
 
 The frontend addresses these through `frontend/src/constants/api.ts` → `API.EMPLOYERS.*` and `frontend/src/services/employer.service.ts`.
 
@@ -7247,55 +7212,37 @@ WhatsApp templates: `assisted_hiring_delivered`, `assisted_hiring_call_scheduled
 
 ### 5.9 Employer analytics
 
-Three distinct analytics surfaces serve the employer, all read-only and all scoped by `companyProfile.id`.
+**Who it serves:** the employer and its team, each tab by their team permissions. The engine is §17.41, the page
+§26.15.
 
 #### Dashboard summary
 
-`GET /employers/dashboard` → `EmployerService.getDashboardAnalytics(userId)`. One `prisma.$transaction` fetches nine figures in parallel: total jobs, open jobs, total applications, the ten most recent applications (joined to the candidate's user record and the job title), an application `groupBy` on `status`, the saved-candidate count, the saved-search count, the profile-view count, and the company's `isVerified` / `gstNumber`. A follow-up aggregate sums `views` across jobs updated in the last 7 days. The response is `{ totalJobs, activeJobs, totalApplications, applicationsByStatus, recentApplications, viewsThisWeek, savedCandidatesCount, savedSearchesCount, profileViewsCount, verification: { isVerified, gstNumber } }`. A missing company profile throws 404.
+`GET /employers/dashboard` → `EmployerService.getDashboardAnalytics(userId)`: total and open jobs, applications in all
+and by status, the ten latest applications, saved candidates and searches, whether the company is verified, and visits
+to the company page in the last 12 weeks (`profileViewsCount`).
 
 #### Engagement metrics
 
-`GET /employers/engagement-metrics` → `getEngagementMetrics(userId)` returns:
+`GET /employers/engagement-metrics` → `hiringMetrics` (`analytics/employer/dashboard.ts`), over all applications:
 
-- `avgTimeToHireDays` — mean days from `appliedAt` to `hiredAt` across all `HIRED` applications, rounded; `null` when there are no hires.
-- `funnel` — raw counts for `applied`, `viewed`, `shortlisted`, `interviewScheduled`, `offered`, `hired`, `rejected`, `withdrawn`.
-- `conversions` — `appliedToViewed`, `viewedToShortlisted`, `shortlistedToInterview`, `interviewToOffered`, `offeredToHired`, `overallHireRate`, each a percentage to one decimal place with divide-by-zero guarded to 0.
-- `hiringVelocity` — hires in the last 180 days ÷ 6, rounded to one decimal (hires per month).
-- `totalHires`.
+- `avgTimeToHireDays`: the middle hire's days from application to hire; `null` when there are none.
+- `funnel`: how far each application got (`applied`, `viewed`, `shortlisted`, `selected`, `offered`, `hired`), with
+  `rejected` and `withdrawn` as they stand.
+- `conversions`: `appliedToViewed`, `viewedToShortlisted`, `shortlistedToOffered`, `offeredToHired`, `overallHireRate`,
+  each a percentage to one decimal place, 0 of nothing.
+- `hiringVelocity`: hires in the last 180 days ÷ 6. `totalHires`.
 
-#### Full analytics
+#### The dashboard's charts
 
-`GET /employers/analytics?startDate&endDate&groupBy` → `employerAnalyticsService.getAnalytics` (`backend/src/services/employer-analytics.service.ts`). `groupBy` accepts `day`, `week` (default) or `month`. When the employer has no company profile the service returns a fully-shaped `emptyAnalytics()` object rather than an error, so the page renders empty states instead of breaking.
+`GET /employers/analytics/dashboard` → `employerDashboardFigures`: the last 12 weeks of applications and company page
+visits, the last 7 days beside the 7 before, the stages now, who applied and who was added, the skills the jobs ask for,
+the pay of the company's jobs beside open jobs in the same kind of work (20 or more that state it), ten jobs with their
+visits, and the latest changes.
 
-Fifteen result sections are computed from a single `Promise.all` of fifteen queries:
+#### The full report and its files
 
-| Section                    | Content                                                                                                                                                                        |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `summary`                  | `totalJobsPosted`, `activeJobs`, `totalApplications`, `avgTimeToHireDays`, `overallHireRate`, `profileViews`, `savedCandidates`, `hiringVelocity`                              |
-| `previousPeriodSummary`    | `totalJobsPosted`, `totalApplications`, `profileViews` for the immediately preceding window of equal length (30 days when no explicit range is supplied)                       |
-| `funnel`                   | **Cumulative** — `viewed` absorbs shortlisted + interview + offered + hired, `shortlisted` absorbs interview + offered + hired, and so on, so the funnel narrows monotonically |
-| `trends`                   | Per-period `applications`, `profileViews`, `jobsPosted`                                                                                                                        |
-| `statusDistribution`       | Application counts by status                                                                                                                                                   |
-| `sourceDistribution`       | Application counts by `source`, `null` bucketed as `DIRECT`                                                                                                                    |
-| `topSkillsInDemand`        | Top 15 skills by frequency across the company's `skillsRequired`                                                                                                               |
-| `salaryCompetitiveness`    | The company's own average min/max against the platform average across all `OPEN` jobs with a `salaryMin`                                                                       |
-| `jobPerformance`           | Top 10 jobs by application count: `views`, `applications`, `hiredCount`, `conversionRate`                                                                                      |
-| `recentActivity`           | 10 most recently updated applications: candidate name, job title, status, ISO date                                                                                             |
-| `dayOfWeekDistribution`    | `Sun`…`Sat` application counts                                                                                                                                                 |
-| `responseTimeDistribution` | Buckets `Same Day`, `1-3 Days`, `4-7 Days`, `1-2 Weeks`, `2+ Weeks` measured from `appliedAt` to `viewedAt`                                                                    |
-| `sourceEffectiveness`      | Per source: `total`, `interviews` (`INTERVIEW_SCHEDULED`/`OFFERED`/`HIRED`), `offers` (`OFFERED`/`HIRED`), `hires`, `interviewRate`                                            |
-| `locationDistribution`     | Top 10 job locations by application volume, `null` location bucketed as `Remote`                                                                                               |
-| `timeToHireDistribution`   | Buckets `< 1 Week`, `1-2 Weeks`, `2-4 Weeks`, `1-2 Months`, `2-3 Months`, `3+ Months`                                                                                          |
-
-`buildTrends` groups by a `formatPeriod` key — `YYYY-MM-DD` for `day`, `YYYY-MM` for `month`, and `W<Monday's ISO date>` for `week` (the week's Monday is computed with the Sunday-wraps-back rule) — merges the union of all periods across applications, profile views and job posts, and sorts lexicographically. A failure returns an empty array rather than breaking the whole payload.
-
-#### CSV export
-
-`GET /employers/analytics/export?startDate&endDate` re-runs the analytics and serialises them into a multi-block CSV with `Content-Type: text/csv` and `Content-Disposition: attachment; filename="employer-analytics.csv"`. The blocks in order: a `Section,Metric,Value` summary; `Status,Count`; `Source,Count`; `Period,Applications,Profile Views,Jobs Posted`; `Skill,Demand Count`; `Job Title,Views,Applications,Hired,Conversion Rate`; `Day,Applications`; `Response Time,Count`; `Source,Total,Interviews,Offers,Hires,Interview Rate`; `Location,Applications`; and `Time to Hire,Count`. Free-text values (skill, job title, bucket, location) are quoted.
-
-#### The analytics screen
-
-`frontend/src/app/employer/analytics/page.tsx` renders the payload as "Hiring Analytics" with cards for _Hiring Funnel_, _Application Trends_, _Status Distribution_, _Application Sources_, top skills in demand, _Salary Competitiveness_, _Job Performance_, _Applications by Day of Week_, _Your Response Time_, _Source Effectiveness_, _Applications by Location_, _Time-to-Hire Distribution_ and _Recent Activity_, each with its own empty state.
+`GET /employers/analytics` answers one of seven tabs; `GET /employers/analytics/export` writes the open tab as CSV or
+every tab as Excel. Both are the same blocks as the page (§17.41).
 
 ---
 
@@ -7667,7 +7614,7 @@ will not use the wizard themselves.
 `companyName` and the owner's email (case-insensitive), paginates at 20 (max 50) and
 returns `{ id, companyName, logo, city, state, isVerified, ownerEmail }`.
 `getJobForEdit` returns the full editable payload including screening questions and,
-unlike the public `getJob`, does **not** increment the view counter.
+unlike the public `getJob`, does **not** count towards the trending jobs.
 
 `jobService.createJobForCompany` differs from the employer path in framing only: the
 company is chosen explicitly rather than derived from the actor, plan gating is bypassed
@@ -7872,12 +7819,25 @@ skipped entirely and left to the expiry warning; and both batches are capped per
 
 ### 6.11 Views and trending
 
-`jobService.getJob` increments a Redis counter (`INCR job:views:{id}`) rather than writing
-to Postgres on every page view, and records the view in a trending sorted set via
-`trackJobView()` (`ZINCRBY` on the trending-jobs key with a TTL refresh). The
-`flush-view-counters` cron (`*/5 * * * *`) SCANs `job:views:*`, atomically `GETDEL`s each
-key and applies `views: { increment: count }` to the row — so a job that has been deleted
-simply skips instead of erroring.
+`JobPost.views` holds a job's **visits**, by the rule of the Analytics pages
+(`analytics/visits.ts`): visits to its public page or its signed-in page that someone made,
+each counted once however often it opened the job, and not those of the company's own people
+(its account and everyone who has or had a seat), our staff or automated ones. Until 25 Dec
+2026 it added up signed-in openings only, the company's own among them, and never the public
+page.
+
+`analytics/job-visits.ts` counts it from the visitor records (`PageView`); nothing is added as
+pages open. The `count-job-visits` cron (`*/5 * * * *`) counts again the jobs opened in the last
+two days, and once a day every job. It writes with raw SQL, so `updatedAt` (the sitemap's
+`lastmod`, the search catch-up) stays as it was. Page views are kept for the retention in the
+tracking settings (180 days): the daily sweep clears a job page's first
+(`clearOldJobPageViews`) and counts the visits that go into `JobPastVisits` in the same
+statement, so a job's number never falls. When a job is made confidential its address changes,
+and `moveJobVisits` takes the visits along. `JobSourceDailyStat.detailViews` (the external
+jobs' daily visits) comes from the same records.
+
+`getJob` records the opening in a trending sorted set via `trackJobView()` (`ZINCRBY` on the
+trending-jobs key with a TTL refresh).
 
 `GET /public/trending?limit=` (cached 60 s, limit capped at 20) reads the sorted set,
 hydrates the still-`OPEN` jobs with `{ id, title, location, type, company: { companyName,
@@ -8758,7 +8718,7 @@ which would otherwise swallow them.
 | `check-scheduled-jobs`     | `scheduler-queue` | `*/5 * * * *`                                                       | `scheduled-publish.worker.ts`         |
 | `check-expired-jobs`       | `scheduler-queue` | `0 */6 * * *`                                                       | `job-expiration.worker.ts`            |
 | `process-alerts`           | `scheduler-queue` | `0 * * * *`                                                         | `job-alert.worker.ts`                 |
-| `flush-view-counters`      | `scheduler-queue` | `*/5 * * * *`                                                       | `view-counter-flush.worker.ts`        |
+| `count-job-visits`         | `scheduler-queue` | `*/5 * * * *`                                                       | `job-visits.worker.ts`                |
 | `send-job-recommendations` | `scheduler-queue` | `30 8 * * *`                                                        | `job-recommendation-digest.worker.ts` |
 | `send-expiration-warnings` | `scheduler-queue` | `0 9 * * *`                                                         | `expiration-warning.worker.ts`        |
 | `send-engagement-nudges`   | `scheduler-queue` | `30 9 * * *`                                                        | `job-engagement-nudge.worker.ts`      |
@@ -11606,10 +11566,11 @@ A plan is not a price row; it is a price plus a **feature sheet** plus a **resou
 | `PlanFeature`  | `(planId, key)` unique. `kind` = `COUNTABLE` / `BOOLEAN` / `ENUM` / `TEXT`, plus `countableLimit`, `enumValue`, `textValue`, `included`, `displayOrder`, `description`                                                                                                                                                       |
 | `PlanResource` | `(planId, unit)` unique. `unit` (a `ResourceUnit`), `quantity`, `perPeriodReset`, `carryForwardCap`, `notes`                                                                                                                                                                                                                 |
 | `PlanVersion`  | `(planId, version)` unique. A JSON `diff` of `{ from, to }` for price / validity / features / resources, `publishedAt`, `publishedById`                                                                                                                                                                                      |
+| `PlanTerm`     | `(planId, months)` unique (23 Dec 2026). A longer option of the plan: `months`, `validityDays`, `pricePaise`, `isActive`. The plan itself is the one-month option                                                                                                                                                            |
 
 `PlanStatus` is `DRAFT | ACTIVE | ARCHIVED | HIDDEN`; `PlanBillingCycle` is `ONE_TIME | MONTHLY | QUARTERLY | HALF_YEARLY | YEARLY | CUSTOM`; `PlanCategory` is `CANDIDATE_PREMIUM | EMPLOYER_JOB_POST | EMPLOYER_CV_DATABASE | EMPLOYER_ASSISTED_HIRING | VENDOR_CONNECT | EMPLOYER_CV_ENTERPRISE_CUSTOM`.
 
-`plan.service.ts` `updatePlan()` treats a change to `basePricePaise`, `gstRatePercent`, `validityDays`, `features` or `resources` as **significant** and writes a new `PlanVersion` row inside the same transaction, so a price change is always auditable:
+`plan.service.ts` `updatePlan()` treats a change to `basePricePaise`, `gstRatePercent`, `validityDays`, `features`, `resources` or `terms` as **significant** and writes a new `PlanVersion` row inside the same transaction, so a price change is always auditable:
 
 ```ts
 const significant =
@@ -11617,10 +11578,11 @@ const significant =
   input.gstRatePercent !== undefined ||
   input.validityDays !== undefined ||
   input.features !== undefined ||
-  input.resources !== undefined;
+  input.resources !== undefined ||
+  input.terms !== undefined;
 ```
 
-Features and resources are replaced wholesale (`deleteMany` then `createMany`) inside the transaction rather than diff-patched. Defaults on create: `currency` `INR`, `gstRatePercent` 18, `gstInclusive` true, `hsnCode` `998314`, `trialDays` 0, `displayOrder` 100, `status` `DRAFT`, `isPublic` true. The slug is derived from the code when omitted (`EMP_PREMIUM` → `emp-premium`). `upsertPlanByCode()` makes the whole catalogue re-seedable on every deploy.
+Features and resources are replaced wholesale (`deleteMany` then `createMany`) inside the transaction rather than diff-patched; `terms` are upserted by their months and the ones left out are removed. An edit changes only what it sends: `updatePlanSchema` is built from the plan's fields without defaults. Until 23 Dec 2026 it was `createPlanSchema.partial()`, and Zod 4 applies a default inside an optional field, so saving anything in the plan editor arrived with `features: []` and `resources: []` and emptied both. Defaults on create: `currency` `INR`, `gstRatePercent` 18, `gstInclusive` true, `hsnCode` `998314`, `trialDays` 0, `displayOrder` 100, `status` `DRAFT`, `isPublic` true. The slug is derived from the code when omitted (`EMP_PREMIUM` → `emp-premium`). `upsertPlanByCode()` makes the whole catalogue re-seedable on every deploy.
 
 #### 8.2.2 The nine shipped plans
 
@@ -11629,6 +11591,7 @@ Seeded by `backend/src/scripts/seed-plans.ts` (idempotent upsert by `code`). All
 | Code              | Name                     | Category                        | Cycle      | Price                             | Validity | Merchandising                           |
 | ----------------- | ------------------------ | ------------------------------- | ---------- | --------------------------------- | -------- | --------------------------------------- |
 | `CAND_PREMIUM`    | Candidate Premium        | `CANDIDATE_PREMIUM`             | `ONE_TIME` | ₹199 (19 900 p)                   | 30 days  | highlighted, "Most Popular"             |
+| — for 3 months    | the same plan            |                                 |            | ₹499 (49 900 p)                   | 90 days  | a `PlanTerm`, "16% off"                 |
 | `EMP_FREE`        | Free Job Post            | `EMPLOYER_JOB_POST`             | `ONE_TIME` | ₹0                                | 7 days   | —                                       |
 | `EMP_STANDARD`    | Standard                 | `EMPLOYER_JOB_POST`             | `ONE_TIME` | ₹499 (49 900 p)                   | 15 days  | —                                       |
 | `EMP_PREMIUM`     | Premium                  | `EMPLOYER_JOB_POST`             | `ONE_TIME` | ₹999 (99 900 p)                   | 30 days  | highlighted, "Best Value"               |
@@ -11638,7 +11601,15 @@ Seeded by `backend/src/scripts/seed-plans.ts` (idempotent upsert by `code`). All
 | `ASSIST_HIRING`   | Assisted Hiring          | `EMPLOYER_ASSISTED_HIRING`      | `ONE_TIME` | ₹1 499 (149 900 p)                | 7 days   | —                                       |
 | `VENDOR_CONNECT`  | Hire Adda Vendor Connect | `VENDOR_CONNECT`                | `CUSTOM`   | ₹499 every 15 days (49 900 p)     | 15 days  | auto-renewing subscription, 30 connects |
 
-**`CAND_PREMIUM` — candidate.** Features: `feature.candidate_ai_resume_premium`, `feature.candidate_verified_badge`, `feature.candidate_profile_boost` (countable 7), `feature.whatsapp_priority`, `feature.candidate_top_visibility`. Resource: `BOOST_DAYS × 7` with `perPeriodReset: false`.
+**`CAND_PREMIUM` — candidate.** Features: `feature.candidate_ai_resume_premium`, `feature.candidate_verified_badge`, `feature.candidate_profile_boost` (countable 7), `feature.whatsapp_priority`, `feature.candidate_top_visibility`. Resource: `BOOST_DAYS × 7` with `perPeriodReset: false`. Longer option: 3 months, 90 days, ₹499.
+
+**Longer options: one plan for several months (23 Dec 2026).** A one-time plan with its own price can also be sold for 2 to 24 months (`PlanTerm`, `services/plan-terms.ts`). It stays one plan with one card and the same benefits; an option has its own price and days, and gives the plan's countable credits as many times over as it has months (7 boost days become 21). Monthly allowances stay monthly: AI resume parses are 5 in each month.
+
+- **Buying.** `POST /billing/orders` takes `months` (left out, or 1, for the plan's own length). `createOrder()` finds the option on sale and prices, discounts and taxes the plan at the option's price (`planForTerm`); the order keeps `termMonths` and a `planSnapshot` with the option's price and days, so an option changed or taken off sale later changes nothing already paid for. The invoice line, the order and payment emails, refund messages and staff pages name it ("Candidate Premium, 3 months").
+- **Granting.** `grantEntitlementForOrder()` takes the days from the snapshot and multiplies the credits by the months (`NON_MULTIPLIABLE_UNITS` stay as they are).
+- **Candidate Premium's days add up** (`services/plan-days.ts`). Bought again while it runs, by one month or three, the new days start when the running ones end; its credits can be used at once. The new entitlement notes what it follows and for how many days (`metadata: { follows, days }`), so a full refund or a revoke of the earlier one moves the later days up (`takeBackDays`). The employer plans are unchanged: bought again, they run side by side.
+- **What the pages say.** The public plan DTO carries `terms` (only those on sale). `frontend/src/lib/plan-terms.ts` works out every length's price, its days, what a month of it comes to and what it saves; the percent is the nearest whole one, so ₹499 against 3 × ₹199 = ₹597 reads "16% off". Nothing types the figure in, so a price changed in the plan editor changes the saving everywhere. One month is chosen first; `?months=3` on the pricing pages and the checkout opens on three. The pieces are in `components/billing/plan-terms/`: `TermPicker` (the lengths side by side, in the plan card, the checkout, the upgrade window and the plan's page), `SavingSeal` and `SavingPill`, `PlanTermBuy`, and `PremiumOffer` with its smaller parts for the sign-in pages, banners and menus.
+- **Staff.** The plan editor's "Longer options" sets the months, days, price and whether each is on sale, and shows the saving as buyers will see it. An option on sale must cost less than the plan bought month by month (`assertTermsFit`, checked again when the plan's own price changes).
 
 **`EMP_FREE` — employer trial.** Features: `feature.job_post` (1), `feature.job_validity` (7), `feature.job_locations` (1), `feature.applications` (50), `feature.basic_dashboard`, `feature.standard_listing`. Resources: `JOB_POST × 1`, `JOB_DAYS_LIVE × 7`, `APPLICATIONS × 50`. This plan is **auto-granted on employer registration** (see §8.4.7).
 
@@ -11827,7 +11798,7 @@ Merging rules: a feature is `true` if **any** active entitlement includes it; re
 
 #### 8.4.3 Granting from a paid order
 
-`grantEntitlementForOrder(orderId)` is idempotent on `(userId, sourceOrderId)` and refuses to run unless the order is `PAID`. Validity is `plan.validityDays`, or for `CUSTOM`-cycle plans the `validityDays` recorded in `order.planSnapshot`, or 30 days as a last resort. The window is `paidAt → paidAt + validityDays × 86 400 000 ms`.
+`grantEntitlementForOrder(orderId)` is idempotent on `(userId, sourceOrderId)` and refuses to run unless the order is `PAID`. Validity is the longer option's days when the order bought one (`termMonths`, §8.2.2), else `plan.validityDays`, or for `CUSTOM`-cycle plans the `validityDays` recorded in `order.planSnapshot`, or 30 days as a last resort. The window is `paidAt → paidAt + validityDays × 86 400 000 ms`; for Candidate Premium bought again while it runs, the days start when the running ones end.
 
 **Same-category supersede.** Before granting, it finds every `ACTIVE` entitlement of a _different_ plan in the same category, and supersedes those that are either the explicit upgrade source (`sourceOrderId === order.upgradeFromOrderId`) or of a tier no higher than the new plan:
 
@@ -12012,7 +11983,7 @@ so a handler that fails after the quota was spent gets the units back via `relea
 `Order` is the immutable record of an intent to buy. Beyond the ten pricing columns it carries:
 
 - `planSnapshot` (JSON) — the plan frozen at order time, so later catalogue edits cannot rewrite history.
-- `quantity` (1–3, default 1).
+- `quantity` (1–3, default 1), and `termMonths`: the longer option it bought, null for the plan's own length.
 - `idempotencyKey` **unique**, `receiptNumber` **unique**, `razorpayOrderId` **unique**.
 - Buyer GST snapshot: `gstNumber`, `legalName`, `placeOfSupplyState`, `buyerEmail`, `buyerPhone`, `buyerCountry`.
 - `upgradeFromOrderId` (unique self-reference — the order this one replaces) and `parentSubscriptionId`.
@@ -12123,7 +12094,7 @@ What multiplies and what does not:
 | Multiplied by quantity                                                                                                   | Not multiplied                                                                                             |
 | ------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
 | `JOB_POST`, `APPLICATIONS`, `CV_UNLOCK`, `SEARCH_RESULT`, `MATCHED_PROFILE_EMAIL`, `BOOST_DAYS`, `VENDOR_LEAD`, `CUSTOM` | `JOB_DAYS_LIVE` (a per-job listing lifetime), `SEAT` (a licence count), `FEATURE_FLAG` (boolean by nature) |
-| The whole price breakdown (`basePricePaise × quantity` before coupon, proration and the GST split)                       | `validityDays` — buying 3× does not give 90 days                                                           |
+| The whole price breakdown (`basePricePaise × quantity` before coupon, proration and the GST split)                       | `validityDays` — buying 3× does not give 90 days (a longer option does: §8.2.2)                            |
 | Carry-forward cap budget on upgrade (`cap × quantity`)                                                                   |                                                                                                            |
 
 The invoice line reflects the quantity honestly. Because `taxableAmountPaise` may not divide evenly by N, the per-unit price is rounded **up** and the leftover paise become a line-level discount, preserving the e-invoice identity `AssAmt = (Qty × UnitPrice) − Discount` that the IRP validates:
@@ -17101,40 +17072,10 @@ writing, matching the backend gate.
 
 ### 11.15 Firebase live counters
 
-`backend/src/services/firestore-counters.service.ts` keeps a single Firestore document,
-`counters/platform`, holding four atomic tallies for the live admin dashboard:
-
-```ts
-export type CounterMetric =
-  | 'activeUsers'
-  | 'jobsPostedToday'
-  | 'applicationsToday'
-  | 'newUsersToday';
-```
-
-| Method                                 | Behaviour                                                                                 |
-| -------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `incrementCounter(metric, amount = 1)` | `docRef.set({ [metric]: FieldValue.increment(amount), updatedAt: ISO }, { merge: true })` |
-| `getCounters()`                        | Reads the doc and returns the four metrics, each defaulting to `0`                        |
-| `resetDailyCounters()`                 | Zeroes `jobsPostedToday`, `applicationsToday`, `newUsersToday` (leaving `activeUsers`)    |
-
-All three are gated on `isFeatureEnabled('enableFirestoreCounters')` and a non-null `firestore`
-client, and every failure is caught and logged at `debug` — counters must never break a request.
-
-Increments are driven fire-and-forget from the Kafka consumer's `incrementFirestoreCounters`, mapped
-from event type:
-
-| Kafka topic             | Counter              |
-| ----------------------- | -------------------- |
-| `USER_REGISTERED`       | `newUsersToday`      |
-| `USER_LOGIN`            | `activeUsers`        |
-| `JOB_POSTED`            | `jobsPostedToday`    |
-| `APPLICATION_SUBMITTED` | `applicationsToday`  |
-| `SEARCH_PERFORMED`      | `searchesToday`      |
-| `COMPANY_VERIFIED`      | `verificationsToday` |
-
-They are read by `GET /api/v1/admin/live-counters`, guarded by
-`requirePermission('analytics.live')`.
+Removed. `firestore-counters.service.ts` kept running totals in one Firestore document, bumped from the Kafka consumer;
+they only ever grew. The counts that followed them (`GET /admin/live-counters`) went with the old analytics page on
+24 Dec 2026. Who is on the site now is on the staff dashboard ("Right now"), and today's figures are on Platform
+Analytics with today as the period.
 
 ### 11.16 Queues, workers and configuration
 
@@ -17199,7 +17140,6 @@ Remote Config outage never silences the platform:
 | `enableWhatsApp`           | WhatsApp transport                                   |
 | `enableFCM`                | `sendFcmNotification`                                |
 | `enablePresence`           | `presenceService.*` and both frontend presence hooks |
-| `enableFirestoreCounters`  | `firestoreCountersService.*`                         |
 
 ---
 
@@ -18419,8 +18359,6 @@ The page (`/admin/audit-logs`) has tabs for entries, dashboard, integrity, expor
 | POST   | `/locks/release`                | none                                                                                                   | —                           |
 | POST   | `/locks/batch`                  | none                                                                                                   | —                           |
 | ALL    | `/queues/*`                     | `superAdminOnly` (`platform.queues`)                                                                   | —                           |
-| GET    | `/stats`                        | `analytics.overview`                                                                                   | —                           |
-| GET    | `/activity`                     | `analytics.overview`                                                                                   | —                           |
 | GET    | `/users`                        | any of `users.candidates.account.view`, `users.employers.account.view`                                 | —                           |
 | GET    | `/users/:id`                    | subject `account.view`                                                                                 | —                           |
 | DELETE | `/users/:id`                    | subject `account.delete`                                                                               | `DELETE_USER`               |
@@ -18431,8 +18369,6 @@ The page (`/admin/audit-logs`) has tabs for entries, dashboard, integrity, expor
 | DELETE | `/jobs/:id`                     | `jobs.moderation.delete`                                                                               | `DELETE_JOB`                |
 | PATCH  | `/jobs/:id/status`              | `jobs.moderation.approve` (+ `.reject` in handler)                                                     | `MODERATE_JOB`              |
 | PATCH  | `/jobs/:id/flag`                | `jobs.moderation.flag`                                                                                 | `FLAG_JOB`                  |
-| GET    | `/stats/comprehensive`          | `analytics.overview`                                                                                   | —                           |
-| GET    | `/stats/daily-active-users`     | `analytics.users`                                                                                      | —                           |
 | GET    | `/analytics`                    | `analytics.overview`                                                                                   | —                           |
 | GET    | `/audit-logs`                   | any of `platform.audit_logs.view`, `users.candidates.activity.audit`, `users.employers.activity.audit` | —                           |
 | GET    | `/email-templates`              | `platform.email_templates.view`                                                                        | —                           |
@@ -18442,7 +18378,6 @@ The page (`/admin/audit-logs`) has tabs for entries, dashboard, integrity, expor
 | GET    | `/kafka-dlq`                    | `superAdminOnly`                                                                                       | —                           |
 | POST   | `/kafka-dlq/:id/replay`         | `superAdminOnly`                                                                                       | —                           |
 | POST   | `/kafka-replay`                 | `superAdminOnly`                                                                                       | —                           |
-| GET    | `/live-counters`                | `analytics.live`                                                                                       | —                           |
 | GET    | `/moderation/keywords`          | `moderation.keywords.view`                                                                             | —                           |
 | POST   | `/moderation/keywords`          | `moderation.keywords.add`                                                                              | `ADD_MODERATION_KEYWORD`    |
 | DELETE | `/moderation/keywords/:keyword` | `moderation.keywords.remove`                                                                           | `REMOVE_MODERATION_KEYWORD` |
@@ -18469,11 +18404,6 @@ Four `superAdminOnly` endpoints backed by `kafka-events.service` and `kafka-repl
 
 | Method                                      | Returns                                                                                                                                                                                                                                   |
 | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `getDashboardStats()`                       | One `$transaction` of six counts: candidates, employers, total jobs, open jobs, applications, pending verifications — shaped into `users`/`jobs`/`applications`/`verifications` blocks                                                    |
-| `getRecentActivity()`                       | Five most recent users, jobs and applications                                                                                                                                                                                             |
-| `getDetailedAnalytics(period)`              | `week` (7d) / `month` (30d) / `quarter` (90d): new registrations, active users, new jobs, applications, applications grouped by status, plus top 20 skills and top 20 locations aggregated from a 1,000-row candidate-profile sample      |
-| `getComprehensiveStats()`                   | 17 parallel counts (users by role, admins, new-this-week/month, jobs total/open/expired, applications total and this week, verifications by status, weekly actives) plus top skills, top locations, and a 30-day daily registration trend |
-| `getDailyActiveUsers(days = 30)`            | Per-day totals split by candidate/employer from `lastActiveAt`                                                                                                                                                                            |
 | `getAllJobs(filters)`                       | Server-side keyword (title or company name), status, companyId and date-range filtering, with company summary and application count                                                                                                       |
 | `getApplications(filters)`                  | Keyword across job title / candidate email / candidate first name, status, jobId, date range; flattened rows                                                                                                                              |
 | `getApplicationStats()`                     | Total, by-status breakdown, and a 30-day daily trend                                                                                                                                                                                      |
@@ -18481,7 +18411,7 @@ Four `superAdminOnly` endpoints backed by `kafka-events.service` and `kafka-repl
 | `getUserJobs(userId, page, limit)`          | One employer's posts with application and save counts                                                                                                                                                                                     |
 | `getUserVerifications(userId, page, limit)` | One account's verification requests                                                                                                                                                                                                       |
 
-Live counters come from `firestoreCountersService.getCounters()`; `getOnlineStats` and `getTrending` use `utils/online-users` and `utils/trending`.
+`getOnlineStats` and `getTrending` use `utils/online-users` and `utils/trending`.
 
 #### 12.9.5 Account lifecycle actions
 
@@ -19204,12 +19134,11 @@ Every service flag defaults **on**; toggle off from the Firebase Console to disa
 | `enableBigQuery`           | `true`  |
 | `enableKafka`              | `true`  |
 | `enablePresence`           | `true`  |
-| `enableFirestoreCounters`  | `true`  |
 | `maxUploadSizeMB`          | `5`     |
 
 #### 12.14.3 The public client subset
 
-`getClientFlags` projects only an explicit allow-list — `maintenanceMode`, `maintenanceMessage`, `maintenanceReturnTime`, `enableBetaFeatures`, `enableElasticsearch`, `enableAIMatching`, `enableCloudTalent`, `enableEmailNotifications`, `enableSMS`, `enableWhatsApp`, `enableFCM`, `enableWebhooks`, `enableDocumentAI`, `enableBigQuery`, `enableKafka`, `enablePresence`, `enableFirestoreCounters`, `maxUploadSizeMB` — and sets no-store headers so no CDN, edge or browser layer can serve a stale maintenance state. `?fresh=true` bypasses the backend cache entirely; the maintenance page's auto-refresh uses it.
+`getClientFlags` projects only an explicit allow-list — `maintenanceMode`, `maintenanceMessage`, `maintenanceReturnTime`, `enableBetaFeatures`, `enableElasticsearch`, `enableAIMatching`, `enableCloudTalent`, `enableEmailNotifications`, `enableSMS`, `enableWhatsApp`, `enableFCM`, `enableWebhooks`, `enableDocumentAI`, `enableBigQuery`, `enableKafka`, `enablePresence`, `maxUploadSizeMB` — and sets no-store headers so no CDN, edge or browser layer can serve a stale maintenance state. `?fresh=true` bypasses the backend cache entirely; the maintenance page's auto-refresh uses it.
 
 #### 12.14.4 Maintenance mode
 
@@ -19847,7 +19776,6 @@ Mounted at `/api/v1/super-admin/vendors`; `protect`, `restrictTo(ADMIN, SUPER_AD
 
 | Method | Path                                              | Permission                       | Audit action           |
 | ------ | ------------------------------------------------- | -------------------------------- | ---------------------- |
-| GET    | `/super-admin/vendors/analytics`                  | `vendors.analytics`              | —                      |
 | GET    | `/super-admin/vendors`                            | `vendors.view`                   | —                      |
 | GET    | `/super-admin/vendors/activity/requests`          | `vendors.view` + `vendors.leads` | —                      |
 | GET    | `/super-admin/vendors/activity/connects`          | `vendors.view` + `vendors.leads` | —                      |
@@ -21300,7 +21228,7 @@ when its credentials are absent, every consumer checks for that `null`, and almo
 fire-and-forget `.catch(() => {})`. A Hire Adda instance with no Google credentials, no Kafka broker and
 no Firebase service account still boots, serves traffic, and posts jobs — it simply loses the enhanced
 behaviour. On top of the credential check sits a second gate: a Firebase Remote Config feature flag
-(`enableBigQuery`, `enableKafka`, `enableFCM`, `enablePresence`, `enableFirestoreCounters`,
+(`enableBigQuery`, `enableKafka`, `enableFCM`, `enablePresence`,
 `enableDocumentAI`, `enableCloudTalent`, `enableWebhooks`), so any integration can be switched off in
 production from the Firebase console without a redeploy.
 
@@ -21932,22 +21860,7 @@ Presence surfaces in `backend/src/controllers/resource-lock.controller.ts` along
 
 #### 14.7.4 Firestore — live counters and entitlement mirror
 
-`backend/src/services/firestore-counters.service.ts` keeps a single document, `counters/platform`, with
-four metrics of type `CounterMetric`: `activeUsers`, `jobsPostedToday`, `applicationsToday`,
-`newUsersToday`. Increments use Firestore's atomic `FieldValue.increment(amount)` with `{ merge: true }`,
-so concurrent writers from multiple pods never lose a count:
-
-```ts
-await docRef.set(
-  { [metric]: FieldValue.increment(amount), updatedAt: new Date().toISOString() },
-  { merge: true },
-);
-```
-
-`getCounters()` reads them back for the admin dashboard (`GET /api/v1/admin/live-counters`, behind
-`requirePermission('analytics.live')`) and `resetDailyCounters()` zeroes the three "today" metrics on the
-daily cron. Everything is gated on `enableFirestoreCounters` and every method degrades to `{}`/no-op when
-Firestore is unconfigured.
+The live counters this section once described are gone (§11.15).
 
 Separately, `backend/src/services/entitlement.service.ts` mirrors each user's live entitlement snapshot
 to `users/{userId}/entitlements/current` (`features`, `resources`, `nextExpiryAt`, `hasAnyActive`,
@@ -21986,7 +21899,6 @@ Defaults (all integration flags default **on**, so toggling in the console is a 
 | `enableBigQuery`           | `true`  | `bigqueryService.insertEvent` + all five queries |
 | `enableKafka`              | `true`  | `startKafkaConsumer`                             |
 | `enablePresence`           | `true`  | `presenceService` + both frontend presence hooks |
-| `enableFirestoreCounters`  | `true`  | `firestoreCountersService`                       |
 | `maxUploadSizeMB`          | `5`     | Config value, not a boolean                      |
 
 ---
@@ -22175,9 +22087,6 @@ fire-and-forget:
   `candidate.profile_updated` from `profile.updated`, `company.profile_updated`, `company.verified`,
   `verification.approved`, `verification.rejected`) and calls `webhookService.dispatch`.
 - `streamToBigQuery()` — the table map from §14.6, with the WhatsApp redaction.
-- `incrementFirestoreCounters()` — `user.registered → newUsersToday`, `user.login → activeUsers`,
-  `job.posted → jobsPostedToday`, `application.submitted → applicationsToday`,
-  `search.performed → searchesToday`, `company.verified → verificationsToday`.
 
 Then the `switch` runs the domain handler:
 
@@ -23872,7 +23781,7 @@ The lock primitives live in `backend/src/utils/distributed-lock.ts`:
 
 `backend/src/server.ts` calls `initializeWorkers()` after `initializeServices()` and before `app.listen()`. `backend/src/jobs/index.ts` then:
 
-1. **Imports all 32 periodic queue modules** — `job-expiration.queue`, `job-engagement-nudge.queue`, `token-cleanup.queue`, `sla-check.queue`, `job-alert.queue`, `job-recommendation-digest.queue`, `recurring-digests.queue`, `profile-reminder.queue`, `scheduled-publish.queue`, `weekly-digest.queue`, `data-export.queue`, `expiration-warning.queue`, `review-reminder.queue`, `stale-profile.queue`, `view-counter-flush.queue`, `billing-reminder.queue`, `invoice-generation.queue`, `entitlement-expiry.queue`, `settlement-sync.queue`, `dispute-sync.queue`, `subscription-renewal.queue`, `payment-status-poll.queue`, `payment-retry.queue`, `webhook-retry-sweep.queue`, `vendor-lead-expiry.queue`, `search-history.queue`, `follower-notify.queue`, `review-cron.queue`, `whatsapp-cron.queue`, `email-cron.queue`, `admin-pbac-cron.queue`. Each import side-effect registers its repeatable job. Registration is idempotent, so it is safe on every replica.
+1. **Imports all 32 periodic queue modules** — `job-expiration.queue`, `job-engagement-nudge.queue`, `token-cleanup.queue`, `sla-check.queue`, `job-alert.queue`, `job-recommendation-digest.queue`, `recurring-digests.queue`, `profile-reminder.queue`, `scheduled-publish.queue`, `weekly-digest.queue`, `data-export.queue`, `expiration-warning.queue`, `review-reminder.queue`, `stale-profile.queue`, `job-visits.queue`, `billing-reminder.queue`, `invoice-generation.queue`, `entitlement-expiry.queue`, `settlement-sync.queue`, `dispute-sync.queue`, `subscription-renewal.queue`, `payment-status-poll.queue`, `payment-retry.queue`, `webhook-retry-sweep.queue`, `vendor-lead-expiry.queue`, `search-history.queue`, `follower-notify.queue`, `review-cron.queue`, `whatsapp-cron.queue`, `email-cron.queue`, `admin-pbac-cron.queue`. Each import side-effect registers its repeatable job. Registration is idempotent, so it is safe on every replica.
 2. **Registers the recurring jobs** — `syncRecurringJobs()` upserts a BullMQ job scheduler per declared job (its id is the job name, so a changed pattern updates it in place) and deletes the jobs listed in `RETIRED_RECURRING_JOBS`. It leaves alone any scheduler it doesn't declare: during a rolling deploy that is usually a job a newer version just added, and older pods used to delete those until a newer pod restarted. (Until Oct 2026 this step deleted every repeatable job after the modules had registered theirs, which left no cron job scheduled from 25 Feb.)
 3. **Runs the election** — `workerLeader.tryBecomeLeader()`, then logs either `This instance is the BullMQ worker leader` or `This instance is in standby mode (another instance is the worker leader)`.
 
@@ -24529,7 +24438,7 @@ Note on time zones: cron patterns are evaluated in the container's clock (UTC in
 | 20  | `send-expiration-warnings`         | `0 9 * * *`       | `handleExpirationWarning`                                     | Warn employers 3 days before a job expires                                                          |
 | 21  | `send-review-reminders`            | `0 10 * * *`      | `handleReviewReminder`                                        | Remind employers about 48h-unreviewed applications                                                  |
 | 22  | `check-stale-profiles`             | `0 10 * * 1`      | `handleStaleProfileCheck`                                     | Nudge active candidates whose profile is 3+ months old                                              |
-| 23  | `flush-view-counters`              | `*/5 * * * *`     | `handleViewCounterFlush`                                      | Flush Redis job-view counters into Postgres                                                         |
+| 23  | `count-job-visits`                 | `*/5 * * * *`     | `handleJobVisits`                                             | Count each job's visits from the visitor records                                                    |
 | 24  | `send-billing-reminders`           | `30 3 * * *`      | `handleBillingReminder`                                       | 7d/3d/1d renewal reminders                                                                          |
 | 25  | `sweep-expired-entitlements`       | `15 * * * *`      | `handleEntitlementExpiry`                                     | `ACTIVE → EXPIRED`, mature scheduled downgrades                                                     |
 | 26  | `sync-settlements`                 | `30 20 * * *`     | `handleSettlementSync`                                        | Pull yesterday's Razorpay settlements                                                               |
@@ -24576,7 +24485,7 @@ Note on time zones: cron patterns are evaluated in the container's clock (UTC in
 | 67  | `community-hourly`                 | `11 * * * *`      | `hourlyUpkeep` (`community/upkeep.ts`)                        | Close and archive ended posts, update Trending, restart stopped Bulk Post batches                   |
 | 68  | `community-nightly`                | `50 20 * * *`     | `nightlyUpkeep`                                               | 02:20 IST: empty Trash, clean up uploads, clear personal details (§13.6.12)                         |
 
-Registration options vary by job: most carry `attempts: 3` with exponential backoff at 5 s; the digests and the recommendation digest use a 60 s backoff; `export-cleanup` uses `attempts: 2` with 5 s backoff; `weekly-digest` uses 10 s; `flush-view-counters` overrides retention to `removeOnComplete: 50, removeOnFail: 100`; the remainder inherit the queue defaults.
+Registration options vary by job: most carry `attempts: 3` with exponential backoff at 5 s; the digests and the recommendation digest use a 60 s backoff; `export-cleanup` uses `attempts: 2` with 5 s backoff; `weekly-digest` uses 10 s; `count-job-visits` overrides retention to `removeOnComplete: 50, removeOnFail: 100`; the remainder inherit the queue defaults.
 
 #### 16.8.1 `check-expired-jobs`
 
@@ -24723,11 +24632,11 @@ Selects up to 500 applications still in `APPLIED` that were submitted 48+ hours 
 
 The filter is deliberately narrow: `CandidateProfile.updatedAt` older than 90 days **and** the user's `lastActiveAt` within the last 30 days, plus `isActive`, not suspended, role `CANDIDATE`. Someone who left entirely is not chased. Capped at 200, sent on `in_app` + `email` only, linking to `/candidate/profile`.
 
-#### 16.8.23 `flush-view-counters`
+#### 16.8.23 `count-job-visits`
 
-**Serves:** employers reading their job's view count; the database, which is spared a write per pageview.
+**Serves:** employers and staff reading a job's visits; the reports, the job comparison and the external jobs' figures that use them.
 
-Job views are counted in Redis at read time. Every 5 minutes this handler `SCAN`s `job:views:*` with `COUNT 100`, and for each key issues an atomic `GETDEL` (Redis 6.2+) so a concurrent increment cannot be lost between read and delete, then applies `prisma.jobPost.update({ where: { id }, data: { views: { increment: count } } })`. A failed update — typically a deleted job — is skipped silently at debug level. It logs only when something was actually flushed.
+Every 5 minutes this handler counts again, from the visitor records, the visits of the jobs opened in the last two days (a visit can prove to be someone's after it opened the job), and writes `JobPost.views` where the number changed. Once a day it counts every job, since a visitor who joins the company later takes their visits with them; the Redis key `job-visits:all-counted` (24 hours) says that day's was done. The rule is `analytics/job-visits.ts` (§6.11). It logs only when a number changed. It replaced `flush-view-counters`, which is in `RETIRED_RECURRING_JOBS`.
 
 #### 16.8.24 `send-billing-reminders`
 
@@ -24737,7 +24646,7 @@ Three windows: 7 days (`REMINDER_7`), 3 days (`REMINDER_3`), 1 day (`REMINDER_1`
 
 Dedup is per channel. For each of `['IN_APP', 'EMAIL', 'WHATSAPP', 'FCM']` it looks up the compound unique `userId_kind_refType_refId_channel` on `BillingNotification` and skips if present, otherwise inserts — with the insert wrapped so a unique-violation race is also treated as "already sent". One `notificationService.send` then dispatches on `in_app`, `email`, `fcm`, `whatsapp`, with copy that switches at 1 day (_Tomorrow your X plan auto-renews…_) and links to `/billing/subscriptions/<id>` or `/billing/orders`. 120-second timeout.
 
-**One-time plans that don't renew** (11 Nov 2026, `services/plan-expiry-notices.ts` `remindOneTimePlansEnding`, run at the end of the same job). Before, a one-time plan without `autoRenew` (CV Lite, CV Pro, an Enterprise offer, a paid job post plan, Candidate Premium, a paid or custom plan staff granted) ran out with nothing said. Now each `ACTIVE` entitlement with `autoRenew: false`, no `sourceSubscriptionId`, a plan that is paid or custom and not Assisted Hiring, ending within 7½ days, gets `REMINDER_7` (plans of 14 days or more), `REMINDER_3` (6 or more) or `REMINDER_1` (2 or more) by the days actually left (rounded), through `sendBillingNotification` (one per kind, deduped on `BillingNotification`). The email (`expiryReminderEmail`) shows those days and, with `oneTime`, says the plan doesn't renew by itself. Skipped when the plan was already bought again (another of it, active, runs on past it; any Enterprise plan for an Enterprise plan). It goes to the holder; for a company's plan, to the owner and the members who look after billing (`teamManagers(..., 'billing.manage')`). The button opens the plan's page (`/billing/plans/<category>/<code>`, "Renew or top up") or, for Enterprise, `/billing/quote`.
+**One-time plans that don't renew** (11 Nov 2026, `services/plan-expiry-notices.ts` `remindOneTimePlansEnding`, run at the end of the same job). Before, a one-time plan without `autoRenew` (CV Lite, CV Pro, an Enterprise offer, a paid job post plan, Candidate Premium, a paid or custom plan staff granted) ran out with nothing said. Now each `ACTIVE` entitlement with `autoRenew: false`, no `sourceSubscriptionId`, a plan that is paid or custom and not Assisted Hiring, ending within 7½ days, gets `REMINDER_7` (plans of 14 days or more), `REMINDER_3` (6 or more) or `REMINDER_1` (2 or more) by the days actually left (rounded), through `sendBillingNotification` (one per kind, deduped on `BillingNotification`). The email (`expiryReminderEmail`) shows those days and, with `oneTime`, says the plan doesn't renew by itself. Skipped when the plan was already bought again (another of it, active, runs on past it; any Enterprise plan for an Enterprise plan). Since 23 Dec 2026 Candidate Premium's reminder and its "has ended" notice also give the longer option ("Take 3 months for ₹499 and save ₹98 (16%)."), and the reminder says that days bought early start when the current ones end. It goes to the holder; for a company's plan, to the owner and the members who look after billing (`teamManagers(..., 'billing.manage')`). The button opens the plan's page (`/billing/plans/<category>/<code>`, "Renew or top up") or, for Enterprise, `/billing/quote`.
 
 #### 16.8.25 `sweep-expired-entitlements`
 
@@ -25732,8 +25641,8 @@ middleware). Every `/me/*` route additionally carries `restrictTo(Role.CANDIDATE
 
 | Method | Path                                           | Role      | Validation             | Controller                           |
 | ------ | ---------------------------------------------- | --------- | ---------------------- | ------------------------------------ |
-| GET    | `/api/v1/candidates/me/analytics`              | CANDIDATE | —                      | `getAnalytics`                       |
-| GET    | `/api/v1/candidates/me/analytics/export`       | CANDIDATE | —                      | `exportAnalytics`                    |
+| GET    | `/api/v1/candidates/me/analytics`, `/dashboard` | CANDIDATE | —                      | `candidateAnalytics`, `candidateDashboardAnalytics` |
+| GET    | `/api/v1/candidates/me/analytics/export`       | CANDIDATE | —                      | `candidateAnalyticsFile`             |
 | GET    | `/api/v1/candidates/me/job-alerts`             | CANDIDATE | —                      | `jobAlertController.getAlerts`       |
 | POST   | `/api/v1/candidates/me/job-alerts`             | CANDIDATE | `createJobAlertSchema` | `jobAlertController.createAlert`     |
 | PUT    | `/api/v1/candidates/me/job-alerts/:id`         | CANDIDATE | `updateJobAlertSchema` | `jobAlertController.updateAlert`     |
@@ -25759,9 +25668,9 @@ Mounted at `/api/v1/employers`. One public route is declared **above** the `prot
 | ------ | -------------------------------------- | --------- | -------- | ----------------------------- | ---------------------------- | ----------------------------------- | ------------------------ |
 | GET    | `/api/v1/employers/:id/public`         | **none**  | —        | `cache({ ttl: 300 })`         | —                            | —                                   | `getPublicCompany`       |
 | GET    | `/api/v1/employers/dashboard`          | `protect` | EMPLOYER | —                             | —                            | —                                   | `getDashboard`           |
-| GET    | `/api/v1/employers/engagement-metrics` | `protect` | EMPLOYER | —                             | —                            | —                                   | `getEngagementMetrics`   |
-| GET    | `/api/v1/employers/analytics`          | `protect` | EMPLOYER | —                             | —                            | —                                   | `getAnalytics`           |
-| GET    | `/api/v1/employers/analytics/export`   | `protect` | EMPLOYER | —                             | —                            | —                                   | `exportAnalytics`        |
+| GET    | `/api/v1/employers/engagement-metrics` | `protect` | EMPLOYER | —                             | —                            | —                                   | `employerHiringMetrics`  |
+| GET    | `/api/v1/employers/analytics`, `/dashboard` | `protect` | EMPLOYER | —                        | —                            | —                                   | `employerAnalytics`, `employerDashboardAnalytics` |
+| GET    | `/api/v1/employers/analytics/export`   | `protect` | EMPLOYER | —                             | —                            | —                                   | `employerAnalyticsFile`  |
 | GET    | `/api/v1/employers/me/completeness`    | `protect` | EMPLOYER | —                             | —                            | —                                   | `getProfileCompleteness` |
 | GET    | `/api/v1/employers/me`                 | `protect` | EMPLOYER | —                             | —                            | —                                   | `getMyCompany`           |
 | PUT    | `/api/v1/employers/me`                 | `protect` | EMPLOYER | —                             | `updateCompanyProfileSchema` | `PROFILE_UPDATE` / `CompanyProfile` | `updateMyCompany`        |
@@ -26714,8 +26623,6 @@ monitors all **17** BullMQ queues:
 
 | Method | Path                               | Permission                                                             | Validation             | Audit                       | Controller                                                                                                                                      |
 | ------ | ---------------------------------- | ---------------------------------------------------------------------- | ---------------------- | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| GET    | `/api/v1/admin/stats`              | `analytics.overview`                                                   | —                      | —                           | `getDashboardStats`                                                                                                                             |
-| GET    | `/api/v1/admin/activity`           | `analytics.overview`                                                   | —                      | —                           | `getRecentActivity`                                                                                                                             |
 | GET    | `/api/v1/admin/users`              | any of `users.candidates.account.view`, `users.employers.account.view` | —                      | —                           | `getUsers` — the controller narrows the result set to subjects the caller actually holds, so a candidates-only admin never sees an employer row |
 | GET    | `/api/v1/admin/users/:id`          | `requireSubjectPermission('account.view')`                             | —                      | —                           | `getUserDetails`                                                                                                                                |
 | DELETE | `/api/v1/admin/users/:id`          | `requireSubjectPermission('account.delete')`                           | —                      | `DELETE_USER` / `User`      | `deleteUser`                                                                                                                                    |
@@ -26738,11 +26645,8 @@ a role can mint an admin, so `/users/:id/role` stays `superAdminOnly` regardless
 
 | Method | Path                                     | Permission                                                                                             | Validation             | Controller                                        |
 | ------ | ---------------------------------------- | ------------------------------------------------------------------------------------------------------ | ---------------------- | ------------------------------------------------- |
-| GET    | `/api/v1/admin/stats/comprehensive`      | `analytics.overview`                                                                                   | —                      | `getComprehensiveStats`                           |
-| GET    | `/api/v1/admin/stats/daily-active-users` | `analytics.users`                                                                                      | —                      | `getDailyActiveUsers`                             |
-| GET    | `/api/v1/admin/analytics`                | `analytics.overview`                                                                                   | `analyticsQuerySchema` | `getDetailedAnalytics`                            |
+| GET    | `/api/v1/admin/analytics`, `/export`     | `analytics.overview`; the export also `reports.exports.analytics`                                      | `analyticsQuerySchema` | `staffAnalytics`, `staffAnalyticsFile` (§17.41) |
 | GET    | `/api/v1/admin/audit-logs`               | any of `platform.audit_logs.view`, `users.candidates.activity.audit`, `users.employers.activity.audit` | `auditLogQuerySchema`  | `getAuditLogs`                                    |
-| GET    | `/api/v1/admin/live-counters`            | `analytics.live`                                                                                       | —                      | inline → `firestoreCountersService.getCounters()` |
 | GET    | `/api/v1/admin/online-stats`             | `analytics.live`                                                                                       | —                      | `getOnlineStats`                                  |
 | GET    | `/api/v1/admin/trending`                 | `analytics.trending`                                                                                   | —                      | `getTrending`                                     |
 
@@ -26785,21 +26689,55 @@ arbitrary time ranges back into it is not a delegable capability.
 
 ---
 
-### 17.41 Advanced platform analytics — `routes/analytics.routes.ts` → `analytics.controller.ts`
+### 17.41 The Analytics pages — `src/analytics` → `analytics-page.controller.ts`
 
-Mounted at `/api/v1/analytics`; `protect` + `restrictTo(ADMIN, SUPER_ADMIN)` + `trackAdminActivity`
-at the router level. Each route uses `requireAnyPermission` rather than a single key, because
-`analytics.overview` is the broad "you may see the analytics dashboards" grant held by the seeded
-Support Agent / Content Moderator / Growth roles, while the narrower keys exist for admins scoped to
-one dataset — either should open the endpoint.
+One engine answers the Analytics pages of candidates, employers and staff (24 Dec 2026). It replaced
+`candidate-analytics.service`, `employer-analytics.service`, `live-counters.service`,
+`analytics.routes`/`analytics.controller` (`/analytics/advanced/*`), `super-admin-insights.controller`
+and the detailed, comprehensive and daily-active figures of `admin.service`.
 
-| Method | Path                                            | Permission (any of)                                          | Controller             |
-| ------ | ----------------------------------------------- | ------------------------------------------------------------ | ---------------------- |
-| GET    | `/api/v1/analytics/advanced/user-growth`        | `analytics.overview`, `analytics.users`                      | `getUserGrowth`        |
-| GET    | `/api/v1/analytics/advanced/application-funnel` | `analytics.overview`, `analytics.applications`               | `getApplicationFunnel` |
-| GET    | `/api/v1/analytics/advanced/popular-skills`     | `analytics.overview`, `analytics.jobs`, `analytics.trending` | `getPopularSkills`     |
-| GET    | `/api/v1/analytics/advanced/salary-trends`      | `analytics.overview`, `analytics.jobs`                       | `getSalaryTrends`      |
-| GET    | `/api/v1/analytics/advanced/job-trends`         | `analytics.overview`, `analytics.jobs`                       | `getJobTrends`         |
+| Method | Path                                    | Guard                                                                  | Answers                                |
+| ------ | --------------------------------------- | ---------------------------------------------------------------------- | -------------------------------------- |
+| GET    | `/api/v1/candidates/me/analytics`           | CANDIDATE                                                              | One tab of the candidate's report      |
+| GET    | `/api/v1/candidates/me/analytics/dashboard` | CANDIDATE                                                              | The dashboard's charts, last 12 weeks  |
+| GET    | `/api/v1/candidates/me/analytics/export`    | CANDIDATE, export limiter                                              | CSV of one tab, or Excel of all        |
+| GET    | `/api/v1/employers/analytics`               | team permission `analytics.view`                                       | One tab of the company's report        |
+| GET    | `/api/v1/employers/analytics/dashboard`     | team permission `analytics.view`                                       | The dashboard's charts, last 12 weeks  |
+| GET    | `/api/v1/employers/engagement-metrics`      | team permission `analytics.view`                                       | The dashboard's hiring metrics         |
+| GET    | `/api/v1/employers/analytics/export`        | team permission `analytics.view`, export limiter                       | CSV or Excel                           |
+| GET    | `/api/v1/admin/analytics`                   | `analytics.overview`; each tab and card by its own permission          | One tab of the platform's report       |
+| GET    | `/api/v1/admin/analytics/export`            | the same and `reports.exports.analytics`, export limiter, audited      | CSV or Excel                           |
+
+**The question** (`period.ts`): `tab`, `range` (`7d`, `30d` by default, `90d`, `6m`, `12m`, `month`,
+`last-month`, `quarter`, `year`, `custom` with `from`/`to`), `compare` (`previous`, `year`, `none`) and `by`
+(`day`, `week`, `month`; left out, whatever fits the length). What isn't known falls back: an address can
+be typed or shared. Days are India's, both ends count, today is included, and the period before ends at
+the same time of its last day.
+
+**The answer**: `{ tab, tabs, period, blocks, at }`. A block says what it is (`tiles`, `trend`, `bars`,
+`columns`, `funnel`, `split`, `hours`, `table`, `steps`, `pay`, `failed`), its title, what it counts, and
+what to say when it is empty (`blocks.ts`). The website draws the blocks and `export.ts` writes the same
+ones to CSV and Excel, so a new figure needs no change on the page.
+
+| Module             | What it does                                                                                                                                                                                                |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `measure.ts`       | Counts several kinds of rows in one query over the period, the one before and each day, week or month of both; `distinct` counts people, not days                                                            |
+| `records.ts`       | When records younger than the site begin (visits, searches, events, leads, agent requests, profile views, first looks): a period before that is "no record", never 0                                        |
+| `pipeline.ts`      | How far applications got, from every stage each has been at (`ApplicationStage`), and how long the first look, shortlist and hire took (the middle one). There is no interview step                          |
+| `visits.ts`        | Visits to a company's jobs and page by someone, the company's own people and our staff left out (`tracking/real-visits.ts`)                                                                                  |
+| `parts.ts`         | At most 6 staff and 8 member cards at once on a pod, 10 seconds each; answers everyone sees alike are kept 2 to 10 minutes in Redis. The staff dashboard uses it too                                        |
+| `run.ts`           | The tabs and cards this person may see; a card that fails is `failed` alone; tiles or tables with one key are put together                                                                                  |
+| `candidate/`       | Overview, Applications, Who sees you, Your market, Your activity, and the dashboard's figures                                                                                                               |
+| `employer/`        | Overview, Jobs, Applicants, CV database, Company page, Team and plan, Services, and the dashboard's figures                                                                                                 |
+| `staff/`           | Overview, Visitors, Candidates, Employers, Jobs, Applications, Search, Features, Messages, Community, Hiring services, Support and checks, Money, AI agents, Collected jobs                                 |
+
+`ApplicationStage` gets a row from a database trigger whenever an application is made or its stage changes.
+`services/application-seen.ts` marks new applications `VIEWED` when someone from the company opens the
+application, the candidate's profile or the resume sent with it; the candidate isn't messaged.
+
+A new feature of the product joins `FEATURES` in `staff/features.ts` with one query of when it was used and
+by whom. `__tests__/reports.test.ts` runs every tab against an empty database and checks that no card fails,
+every link has a page, every permission exists and every column is in the schema.
 
 ---
 
@@ -27035,7 +26973,6 @@ Literal segments (`stats`, `members`, `invitations`) are declared before `/:comp
 
 | Method | Path                                            | Permission               | Audit                                   | Controller                                                       |
 | ------ | ----------------------------------------------- | ------------------------ | --------------------------------------- | ---------------------------------------------------------------- |
-| GET    | `/api/v1/super-admin/vendors/analytics`         | `vendors.analytics`      | —                                       | `analytics` — combined teams + vendors tile for the SA dashboard |
 | GET    | `/api/v1/super-admin/vendors`                   | `vendors.view`           | —                                       | `list`                                                           |
 | DELETE | `/api/v1/super-admin/vendors/reviews/:reviewId` | `vendors.reviews.delete` | `VENDOR_REVIEW_DELETE` / `VendorReview` | `deleteReview`                                                   |
 | GET    | `/api/v1/super-admin/vendors/:id`               | `vendors.view`           | —                                       | `detail`                                                         |
@@ -27658,7 +27595,7 @@ connections, Sent-append via compiled MIME, and a sandboxed-iframe reader on the
 | 1   | `admin-permission.routes.ts`             | `/api/v1/super-admin/admin-control`                         | `protect` + `restrictTo(SUPER_ADMIN)` + `superAdminOnly` + `requireMfaEnabled`            | §17.43    |
 | 2   | `admin.routes.ts`                        | `/api/v1/admin`                                             | `protect` + `restrictTo(ADMIN, SUPER_ADMIN)` + `requireMfaEnabled` + per-route permission | §17.40    |
 | 3   | `alertmanager.routes.ts`                 | `/api/v1/internal/alertmanager`                             | in-cluster callers only (`clusterOnly()`); pre-CSRF                                       | §17.7     |
-| 4   | `analytics.routes.ts`                    | `/api/v1/analytics`                                         | `protect` + `restrictTo(ADMIN, SUPER_ADMIN)` + `requireAnyPermission`                     | §17.41    |
+| 4   | —                                        | —                                                           | removed 24 Dec 2026 (`/api/v1/analytics`)                                                 | §17.41    |
 | 5   | `assisted-hiring.routes.ts`              | `/api/v1/assisted-hiring`                                   | `protect` + `restrictTo(EMPLOYER)`                                                        | §17.35    |
 | 6   | `auth.routes.ts`                         | `/api/v1/auth`                                              | mixed; `authLimiter` below the `/me*` block                                               | §17.11    |
 | 7   | `billing-address.routes.ts`              | `/api/v1/billing/addresses`                                 | `protect`                                                                                 | §17.38.11 |
@@ -27726,7 +27663,7 @@ and infrastructure handlers); everything else is reached through the module name
 | -------------------------------------------- | -------------------------------------------------------------------- | --------------------------------------------- |
 | `admin-permission.controller.ts`             | `admin.routes.ts` (`/me/permissions`), `admin-permission.routes.ts`  | admin, super-admin                            |
 | `admin.controller.ts`                        | `admin.routes.ts`, `super-admin.routes.ts`                           | admin, super-admin                            |
-| `analytics.controller.ts`                    | `analytics.routes.ts`                                                | admin, super-admin                            |
+| `analytics-page.controller.ts`               | `candidate.routes.ts`, `employer.routes.ts`, `admin.routes.ts`       | candidate, employer, admin, super-admin       |
 | `assisted-hiring.controller.ts`              | `assisted-hiring.routes.ts`, `super-admin-assisted-hiring.routes.ts` | employer, admin                               |
 | `auth.controller.ts`                         | `auth.routes.ts`                                                     | all roles                                     |
 | `billing-address.controller.ts`              | `billing-address.routes.ts`                                          | any paying user                               |
@@ -28746,7 +28683,7 @@ The central commercial object. One row per posting, owned by a `CompanyProfile`,
 | `referenceCode`     | `String?`       | —        | Employer's own requisition code; indexed so recruiters can search by it.                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `tags`              | `String[]`      | `[]`     | Free-form tags.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `jobPerks`          | `String[]`      | `[]`     | Structured perk chips.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `views`             | `Int`           | `0`      | View counter.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `views`             | `Int`           | `0`      | Visits to its page over its whole life, as the Analytics pages count them; counted again every five minutes (`analytics/job-visits.ts`).                                                                                                                                                                                                                                                                                                                                                                         |
 
 #### Travel, relocation and additional sites
 
@@ -29676,7 +29613,7 @@ Thirty-seven enums encode the state machines. They are grouped here by the domai
 | `createdById`                          | `String?`                             | → `User` via relation `PlansCreatedBy`, `onDelete: SetNull` — deleting the admin never deletes the product.        |
 | `createdAt` / `updatedAt`              | `DateTime`                            |                                                                                                                    |
 
-Relations: `features PlanFeature[]`, `resources PlanResource[]`, `versions PlanVersion[]`, `orders Order[]`, `subscriptions Subscription[]`, `entitlements Entitlement[]`, `fromUpgrades` / `toUpgrades UpgradeChange[]` (named relations `UpgradeFromPlan` / `UpgradeToPlan`), `customPlanOffers CustomPlanOffer[]`.
+Relations: `features PlanFeature[]`, `resources PlanResource[]`, `terms PlanTerm[]`, `versions PlanVersion[]`, `orders Order[]`, `subscriptions Subscription[]`, `entitlements Entitlement[]`, `fromUpgrades` / `toUpgrades UpgradeChange[]` (named relations `UpgradeFromPlan` / `UpgradeToPlan`), `customPlanOffers CustomPlanOffer[]`.
 
 Indexes: `@@index([category, status])` for the per-audience pricing page, `@@index([status, displayOrder])` for the ordered public list, `@@index([isPublic, status])` for the anonymous catalogue query.
 
@@ -29712,6 +29649,20 @@ Indexes: `@@index([category, status])` for the per-audience pricing page, `@@ind
 | `notes`           | `String?`                |                                                                        |
 
 `@@unique([planId, unit])` — a plan cannot declare `CV_UNLOCK` twice. `@@index([planId])`.
+
+#### `PlanTerm`
+
+**What it is.** The same plan sold for more months at its own price (23 Dec 2026; §8.2.2). Candidate Premium has one: 3 months, 90 days, ₹499.
+
+| Field          | Type                     | Notes                                                              |
+| -------------- | ------------------------ | ------------------------------------------------------------------ |
+| `planId`       | `String`                 | Cascade delete.                                                    |
+| `months`       | `Int`                    | 2 to 24; the plan's credits are given this many times over.        |
+| `validityDays` | `Int`                    | How long it lasts, more than the plan's own days.                  |
+| `pricePaise`   | `Int`                    | Less than the plan's price times the months, or it saves nothing.  |
+| `isActive`     | `Boolean @default(true)` | Off: not sold any more. Orders already made keep what they bought. |
+
+`@@unique([planId, months])`.
 
 #### `PlanVersion`
 
@@ -30400,7 +30351,7 @@ Every default in this chapter comes from `backend/src/config/env.ts`, Zod-valida
 
 ### 19.19 Models documented in this chapter
 
-Billing catalogue: `Plan`, `PlanFeature`, `PlanResource`, `PlanVersion`.
+Billing catalogue: `Plan`, `PlanFeature`, `PlanResource`, `PlanVersion`, `PlanTerm`.
 Buyer identity: `BillingAddress`.
 Orders and payments: `Order`, `Payment`, `PaymentAttempt`.
 Recurring billing: `Subscription`, `SubscriptionEvent`, `Mandate`, `PaymentMethodToken`, `PaymentRetrySchedule`.
@@ -30956,9 +30907,8 @@ Indexes: `@@index([profileUserId, createdAt])`, `@@index([viewerId])`.
 Two FK relations to the same `User` table, disambiguated by relation name. This is
 the "N employers viewed your profile this week" counter on the candidate
 dashboard, and the reverse view for companies. `services/profile-view.service.ts`
-writes it; the counter itself is buffered in Redis and flushed by the
-`flush-view-counters` cron (`*/5 * * * *` on `scheduler-queue`), which is why a
-viral profile does not turn into a write storm. The composite
+writes it, at most once a day for each viewer, and the counts are read from the
+rows. The composite
 `(profileUserId, createdAt)` index is the exact shape of the "views in the last
 7/30 days" query.
 
@@ -32975,7 +32925,7 @@ and dispatched from `jobs/scheduler.worker.ts`:
 | --------------------------- | -------------- | -------------------------------------------------------------------------------- |
 | `cleanup-tokens`            | `0 3 * * *`    | expired `RefreshToken`, `MfaTrustedDevice`                                       |
 | `check-sla-breaches`        | `*/15 * * * *` | `SupportTicket` SLA clocks                                                       |
-| `flush-view-counters`       | `*/5 * * * *`  | `ProfileView` / Redis counters                                                   |
+| `count-job-visits`          | `*/5 * * * *`  | `JobPost.views`, from `PageView`                                                 |
 | `search-history-sweep`      | `*/30 * * * *` | `SearchHistory`                                                                  |
 | `vendor-lead-expiry-sweep`  | `0 * * * *`    | `VendorLead`                                                                     |
 | `vendor-hire-followup`      | `30 4 * * *`   | `VendorLead` (hire follow-up)                                                    |
@@ -35846,6 +35796,15 @@ The last block in the file implements the transparent-header-over-hero treatment
 
 `PublicLayout` pulls `<main>` up by that height with `-mt-20` so the first section starts at `y=0` beneath the still-`sticky` header, and the first section of each public page carries `under-public-header`, which re-adds exactly that height _inside_ the section so content lands where it always did while the section's own background paints the strip behind the header. Net document height is unchanged. A `::before` spacer is used rather than a `pt-*` utility because the offset must be **additive** on top of whatever padding the section already has (`py-16`, `py-24`, …) and because it sits inside the element, so `absolute inset-0` decorations still cover the full box. The `[data-public-chrome]` scope matters because several routes (pricing, company detail, job detail, vendors) render the same page body inside dashboard chrome for logged-in users, where the header is `DashboardHeader` and the offset would be an 80 px hole — scoping makes the class inert there so pages can carry it unconditionally.
 
+**The launch bar (25 Dec 2026, until 31 Jan 2027).** `PublicLayout` draws `components/launch/LaunchBar.tsx` above the header: "Official launch in" ("Launch in" on phones), a clock of days, hours, minutes and (not on phones) seconds to 1 January 2027, 00:00 IST, "Early access is open" and "Sign up free" (`/auth/register`; "Dashboard" for someone signed in). At that moment it turns into "Hire Adda is live!" by itself, and from 1 February it isn't drawn. Its dates and sums are in `lib/launch.ts`.
+
+- **First paint.** A public page can be a copy kept for up to an hour (`lib/page-cache`), so the server sends the clock empty. `LAUNCH_HEAD_SCRIPT`, first in `<head>`, writes each digit into a CSS variable on `<html>`, and `.launch-digit:empty::before` (`globals.css`) shows it until React fills the digit. The phase the server drew comes down through `LaunchProvider`, so taking over the page never mismatches.
+- **Closing.** The × keeps the phase it was closed in (`ha_launch_bar_closed` in local storage). The same script sets `data-launch-bar="off"` on `<html>`, so a closed bar never flashes. Closing the countdown doesn't close "live": it shows once more, on the next visit.
+- **New Year's night.** The bar is dressed as a winter New Year's night in India (`components/launch/NewYear.tsx` and its CSS module): a skyline of landmarks with lights in the windows, fireworks, snow in three depths that settles along the lower edge and on the button, the logo's robot with a muffler and a sparkler, and 2027 in the snow; confetti joins in once it is live. Nothing in it is Christmas. It loads after the bar itself (8 KB compressed), into room already kept for it, and not at all for someone who saves data; a bar without it is whole. All of it moves by `transform` and `opacity` on boxes of its own, so the compositor does the work, and it stands still off screen (`usePauseOffscreen`) and for `prefers-reduced-motion`.
+- **The header.** The bar scrolls away and has no `z-index` (windows cover it). While it is there, the header under it stays clear until the bar has scrolled off, gives up its room for a notch, and its mobile menu leaves the bar's height free (`globals.css`, `Header.tsx`).
+- **Clicks** are counted as `launch_bar_signup`, `launch_bar_dashboard` and `launch_bar_close`, in the place "launch bar".
+- **To remove it:** delete `lib/launch.ts` and `components/launch`, and the lines that name them in `app/layout.tsx`, `PublicLayout.tsx`, `Header.tsx` and `globals.css`.
+
 ---
 
 ### 22.12 PWA, service worker and offline support
@@ -36012,7 +35971,7 @@ Twelve modules cover the commerce surface, all under `/billing/*`.
 
 **`feature-flag.service.ts`**: `getClientFlags()` (public) and `getAllFlags()` (admin).
 
-**`analytics.service.ts`** exports `advancedAnalyticsService` with five methods over `API.ADVANCED_ANALYTICS.*`: `getUserGrowth(startDate?, endDate?)`, `getApplicationFunnel(startDate?, endDate?)`, `getPopularSkills(limit?)`, `getSalaryTrends(industry?, location?)`, `getJobTrends(startDate?, endDate?)`.
+**`analytics-page.service.ts`**: `tab(audience, ask)` and `file(audience, ask, format)` for the Analytics pages of candidates, employers and staff.
 
 **`report.service.ts`** is the super-admin custom report builder: `listDatasets()`, `preview(spec)` (returning a row estimate plus which PII columns are being withheld for that spec), and `generate(spec)` — which requests `responseType: 'blob'`, parses the filename out of `content-disposition`, triggers the download via a temporary `<a download>`, and returns `{ rowCount, truncated }` read from the `x-report-row-count` and `x-report-truncated` response headers so the caller can report the outcome without parsing a binary body.
 
@@ -36022,14 +35981,14 @@ Twelve modules cover the commerce surface, all under `/billing/*`.
 
 | Area                   | Methods                                                                                                                                                                                                                                                                                                                                                                                     |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Dashboard              | `getStats`, `getComprehensiveStats`, `getActivity`, `getOnlineStats`, `getTrending`, `getSystemHealth`, `getHealthReady` (`${API.HEALTH}/ready`)                                                                                                                                                                                                                                            |
+| Dashboard              | `getOnlineStats`, `getTrending`, `getSystemHealth`, `getHealthReady` (`${API.HEALTH}/ready`)                                                                                                                                                                                                                                            |
 | Users                  | `getUsers(filters)`, `getUserDetails(id)`, `createUser`, `updateUserProfile`, `deleteUser`, `suspendUser(id, data)`, `activateUser`, `deactivateUser`, `updateUserRole`, `uploadUserAvatar`, `removeUserAvatar`, `sendPasswordResetOtp(id)`, `resetUserPassword(id, data)`, `getUserSessions(id)`, `revokeUserSessions(id)`, `revokeUserSession(userId, sessionId)`                         |
 | User drill-down        | `getUserApplications(userId, …)`, `getUserJobs(userId, …)`, `getUserVerifications(userId, …)`, `updateVerificationStatus(verificationId, …)`, `updateCandidateProfile(userId, …)`, `updateCompanyProfile(userId, …)`                                                                                                                                                                        |
 | Bulk user ops          | `bulkExportUsers`, `bulkNotifyUsers`, `bulkSuspendUsers`, `bulkActivateUsers(userIds)`, `bulkDeactivateUsers`, `bulkSignOutUsers`, `bulkSendPasswordResetLinks`, `bulkDeleteUsers` → `/super-admin/users/bulk/{export,notify,suspend,activate,deactivate,sign-out,password-reset-link,delete}`                                                                                              |
 | Jobs                   | `getJobs(filters)`, `moderateJob(id, …)`, `flagJob(id, data)`, `deleteAdminJob(id)`                                                                                                                                                                                                                                                                                                         |
 | Applications           | `getApplications(filters)`, `getApplicationStats()`                                                                                                                                                                                                                                                                                                                                         |
 | Moderation             | `getModerationKeywords()`, `addModerationKeyword(keyword)`, `removeModerationKeyword(keyword)`                                                                                                                                                                                                                                                                                              |
-| Audit + analytics      | `getAuditLogs(filters)`, `getAnalytics(filters)`, `getAnalyticsDashboard({ startDate, endDate })`, `getDailyActiveUsers(days?)`                                                                                                                                                                                                                                                             |
+| Audit + analytics      | `getAuditLogs(filters)`                                                                                                                                                                                                                                                             |
 | Admin accounts         | `createAdmin(data)`, `listAdmins()`, `removeAdmin(id)`                                                                                                                                                                                                                                                                                                                                      |
 | Admin account security | `setupAdminMfa`, `enableAdminMfa`, `disableAdminMfa`, `getAdminMfaStatus`, `regenerateAdminBackupCodes`, `getAdminSessions`, `revokeAdminSessions`, plus OTP-gated change flows for email (`initiate`/`confirm`/`resend`), mobile (`initiate`/`confirm`/`resend`/`remove`), WhatsApp (`initiateVerify`/`initiateChange`/`confirmOtp`/`remove`) and password (`initiate`/`confirm`/`resend`) |
 | System config          | `getSystemConfig()`, `updateSystemConfig(key, value)`, `getFeatureFlags()`                                                                                                                                                                                                                                                                                                                  |
@@ -37115,7 +37074,7 @@ Hero: eyebrow "For employers" → `<h1>Hire faster with the right plan</h1>` →
 
 #### 23.10.3 `/pricing/candidate`
 
-Metadata title "Candidate Premium — Verified Badge, Profile Boost & Top Visibility"; description names the Premium feature set (AI Resume, Verified Badge, 7-day Profile Boost, Top Visibility, Priority WhatsApp support). Plans filtered through `coveredPlanCategories(CANDIDATE_PRICING_SECTIONS)`. Hero eyebrow "For candidates" → `<h1>Stand out and get hired faster</h1>` → "…for the price of two coffees a month." FAQ: `<PageFaqSection pageContext="pricing-candidate" audience="candidate" heading="Candidate Premium FAQ" subheading="What you get for ₹199, how billing works, and how to get help." />`, then an `AuthSupportFooter` with `audience="candidate"` and `defaultCategory="BILLING"`.
+Metadata title "Candidate Premium — Verified Badge, Profile Boost & Top Visibility"; description names the Premium feature set (AI Resume, Verified Badge, 7-day Profile Boost, Top Visibility, Priority WhatsApp support). Plans filtered through `coveredPlanCategories(CANDIDATE_PRICING_SECTIONS)`. Hero eyebrow "For candidates" → `<h1>Stand out and get hired faster</h1>` → "…for the price of two coffees a month." FAQ: `<PageFaqSection pageContext="pricing-candidate" audience="candidate" heading="Candidate Premium FAQ" subheading="What you get, for one month or three, how billing works, and how to get help." />`, then an `AuthSupportFooter` with `audience="candidate"` and `defaultCategory="BILLING"`.
 
 Both audience pages carry the same documented decision: the old static `PricingFAQ` Q&A grid is commented out because it duplicated the `PageFaqSection` accordion, and running both would emit **duplicate `FAQPage` JSON-LD**, which confuses Google. `PageFaqSection`'s own docblock states the rule outright: never render it alongside another FAQ block on the same page. That component pulls from the shared corpus filtered by `pageContext` + `audience`, carries the same Fuse.js fuzzy search and locale picker the help modal uses, reveals questions in batches (`DEFAULT_INITIAL_COUNT = 6`) behind a "Load more" button, and emits its own `FAQPage` payload containing only the visible questions — so each landing page earns its own SERP card.
 
@@ -37524,9 +37483,9 @@ Our own version of Cloudflare's "Search for Agents" and "Markdown for Agents", a
 **5. llms.txt, llms-full.txt and ai.txt, made by code (9 Dec 2026).** Until then all three were hand-written files in `public/` that had gone wrong: "Founded 2024" (About says 2026), TechnoTaau as the operator (the legal pages and JSON-LD name Opportunity Makers Group), Elasticsearch, "auto-FX", UI translations that don't exist, "free for candidates" beside a paid Candidate Premium, wrong address patterns and noindex examples, a 404 logo link, "JobPosting on every job page", ten structured-data types no page outputs, a 50,000-per-file sitemap, and almost none of the plans or features. Now:
 
 - **`app/llms.txt/route.ts` and `app/llms-full.txt/route.ts`** (`dynamic = 'force-dynamic'`) call `lib/llms/serve.ts`, which reads the live plans (`fetchPublicPlans`, five minutes, dropped at once by `PLANS_TAG` when a plan changes), the counts (`fetchPublicCounts`, ten minutes) and the community switch (`communityOn`, fifteen seconds), then `lib/llms/build.ts` writes the text. A complete copy is kept an hour (`public, max-age=3600, stale-while-revalidate=86400`); one made without the plans or counts a minute. Without the plans the files still say what's sold and point to `/pricing`, never a price.
-- **What comes from where:** plans, prices and every feature with its description from `GET /plans`, priced as the plan cards price them (`lib/llms/plans.ts`: "Free, for 7 days", "₹199, paid once, for 30 days", "₹499 every 15 days, renewing automatically", "Priced on request"; GST said once); free versus paid from the pricing pages' own comparison tables (`PREMIUM_COMPARISON`, `EMPLOYER_COMPARISONS`); which plans carry webhooks, team accounts and renewals from the plans' feature keys (`feature.webhooks_api`, `feature.multi_seat`) and cycles; the counts as the pages print them (`publicCountText`); the Community Feed's section and feeds only while it's on; the training sentence from `AI_TRAINING_ALLOWED`. The page sections (`PAGE_SECTIONS` in `build.ts`) are written by hand: every example link is a page the sitemap lists, with the address pattern in its note, and a test checks no link is one robots.txt closes. **A new kind of public page is added to `PAGE_SECTIONS`.**
+- **What comes from where:** plans, prices and every feature with its description from `GET /plans`, priced as the plan cards price them (`lib/llms/plans.ts`: "Free, for 7 days", "₹199, paid once, for 30 days, or ₹499 for 90 days (3 months, 16% less, …)", "₹499 every 15 days, renewing automatically", "Priced on request"; GST said once); free versus paid from the pricing pages' own comparison tables (`PREMIUM_COMPARISON`, `EMPLOYER_COMPARISONS`); which plans carry webhooks, team accounts and renewals from the plans' feature keys (`feature.webhooks_api`, `feature.multi_seat`) and cycles; the counts as the pages print them (`publicCountText`); the Community Feed's section and feeds only while it's on; the training sentence from `AI_TRAINING_ALLOWED`. The page sections (`PAGE_SECTIONS` in `build.ts`) are written by hand: every example link is a page the sitemap lists, with the address pattern in its note, and a test checks no link is one robots.txt closes. **A new kind of public page is added to `PAGE_SECTIONS`.**
 - **ai.txt** (`app/ai.txt/route.ts`, `lib/ai-txt.ts`, static at build) is made from `lib/crawl-policy.ts` (§23.6), so its rules always equal robots.txt's.
-- **The search's plan answers** gained `price.days` (backend `services/agent-search/site-pages.ts`, the plan's validity): "Billed" reads "Once, for 30 days", and Vendor Connect "Every 15 days, renewing automatically" where it read "As agreed" (`billedText` in `lib/agent/search/results.ts`; an older API without the days still reads as before).
+- **The search's plan answers** gained `price.days` (backend `services/agent-search/site-pages.ts`, the plan's validity): "Billed" reads "Once, for 30 days", and Vendor Connect "Every 15 days, renewing automatically" where it read "As agreed" (`billedText` in `lib/agent/search/results.ts`; an older API without the days still reads as before). Since 23 Dec 2026 `longerOptions` adds a line for each longer option: "For 3 months: ₹499 for 90 days, 16% less than month by month, with 3 times the credits".
 - Tests: `lib/llms/__tests__/` (plans, build, serve), `app/ai.txt/__tests__/ai-txt.test.ts`, and the agent and community "listed everywhere" tests read the generated text.
 
 **6. The rest of the machine-readable layer (9 Dec 2026).**
@@ -37558,6 +37517,7 @@ Our own version of Cloudflare's "Search for Agents" and "Markdown for Agents", a
 - **`/.well-known/dnt-policy.txt`**: corrected and in our own words, not the EFF's text. Access logs keep the full IP for 7 days, not a /24. The cookies set under DNT are named. Sentry's error reports and sampled replays run whatever DNT says.
 
 **6. The AI agents dashboard (11 Dec 2026; `/super-admin/ai-agents`, permission `analytics.agents`).** It shows what AI agents ask of the four features, each request with how it went. It covers the period chosen, against the period before.
+
 - **Recording** (`lib/agent/traffic.ts`):
   - Each feature notes its own events: the search endpoint (`agentSearchResponse`) and the MCP search tool, `recordSearch` with door `well_known` or `mcp`; `answerAsMarkdown` and `answerMarkdownAddress`, door `accept`, `md_address` or `mcp`; `mcpResponse`, one event a request, read from the message and a copy of the reply; and the discovery files, `recordDiscovery` from `proxy.ts` (catalogs, `tdmrep.json`, MCP server card) and the `llms.txt`, `llms-full.txt` and OpenAPI routes.
   - `ai.txt` (static) and `robots.txt` aren't counted. Browser preflights aren't either.
@@ -38457,8 +38417,7 @@ constants in `frontend/src/constants/api.ts` (`API.CANDIDATES`, `API.CANDIDATES_
 | `CANDIDATES.BOOST_ACTIVATE`              | `POST /candidates/me/boost/activate`                          | `activateBoost(days)`                   |
 | `CANDIDATES_EXTRA.PARSE_RESUME`          | `POST /candidates/me/resume/parse`                            | `parseResume()`                         |
 | `CANDIDATES_EXTRA.PARSED_RESUME`         | `GET /candidates/me/resume/parsed`                            | `getParsedResumeData()`                 |
-| `CANDIDATES_EXTRA.ANALYTICS`             | `GET /candidates/me/analytics`                                | `getAnalytics(filters)`                 |
-| `CANDIDATES_EXTRA.ANALYTICS_EXPORT`      | `GET /candidates/me/analytics/export` (blob)                  | `exportAnalytics(filters)`              |
+| `CANDIDATES.ANALYTICS_DASHBOARD`         | `GET /candidates/me/analytics/dashboard`                      | `getDashboardAnalytics()`               |
 | `CANDIDATES_EXTRA.JOB_ALERTS`            | `GET`/`POST /candidates/me/job-alerts`                        | `getJobAlerts()` / `createJobAlert()`   |
 | `CANDIDATES_EXTRA.JOB_ALERT_DETAIL(id)`  | `PUT`/`DELETE /candidates/me/job-alerts/:id`                  | `updateJobAlert()` / `deleteJobAlert()` |
 | `CANDIDATES_EXTRA.JOB_ALERT_MATCHES(id)` | `GET /candidates/me/job-alerts/:id/matches?page&limit`        | `getJobAlertMatches()`                  |
@@ -38523,7 +38482,8 @@ profileLoading || needsOnboarding`, the page renders a bare centred spinner on
    job searches as clickable chips; renders nothing when the history is empty.
 4. **Premium upsell banner** — hidden when `hasFeature('feature.candidate_top_visibility')`,
    `feature.candidate_verified_badge` or `feature.candidate_ai_resume_premium` is true. Copy:
-   "Unlock Candidate Premium — ₹199/month … Verified Badge · AI Resume Premium (5 templates) ·
+   "Unlock Candidate Premium" with `PremiumPriceLine` ("₹199 for 30 days, or ₹499 for 3 months" and
+   "16% off", from the live plan) … "Verified Badge · AI Resume Premium (5 templates) ·
    7-day Profile Boost · Top visibility in recruiter searches · Priority WhatsApp support."
    Clicking calls `upgrade.open({ feature: 'feature.candidate_verified_badge' })` from
    `useUpgradeModal()`.
@@ -38678,7 +38638,7 @@ on the right card. Switching sections rewrites `?section=` with
 The header carries the `h1` "My Profile", a `<VerifiedBadge isOwnProfile size="md" />`, a
 "Preview as Employer" outline button linking to `ROUTES.CANDIDATE.PROFILE_PREVIEW`, and the Save
 button. Above the two-column body, `<CandidateProfilePremiumBanner />` renders an amber gradient
-upsell ("Stand out with Candidate Premium … just ₹199/month") unless the user already holds
+upsell ("Stand out with Candidate Premium", with both prices) unless the user already holds
 `feature.candidate_ai_resume_premium`, `feature.candidate_verified_badge` or
 `feature.candidate_top_visibility`. Below it, when `completeness.score < 100`, a compact card shows
 "Profile Completeness: N%", the same tri-colour `ProgressBar`, and a "Missing: …" line naming the
@@ -39249,85 +39209,22 @@ Boosted profiles get 4× more recruiter views" for anyone without
 
 **Who it serves:** the candidate measuring their own job search.
 
-`app/candidate/analytics/page.tsx` (843 lines) queries
-`GET /candidates/me/analytics?startDate&endDate&groupBy`. The control bar offers five date
-presets — Last 7 Days (`7d`), Last 30 Days (`30d`), Last 90 Days (`90d`), This Quarter
-(calendar-quarter start), This Year (January 1) — plus explicit Start Date / End Date pickers and
-a Group By select (Day / Week / Month, default Week). An **Export CSV** button calls
-`GET /candidates/me/analytics/export` as a blob and triggers a client-side download named
-`analytics.csv`.
+`app/candidate/analytics/page.tsx` is a title and `<AnalyticsPage audience="candidate" />`. The three Analytics pages
+(candidate, employer, staff) share `components/analytics-page/`:
 
-Seven summary tiles come from `analytics.summary`: Total Applications, Active Applications, Offer
-Rate (%), Profile Views, Profile Score (%), Saved Jobs and Avg Response (days, or `N/A`). Total
-Applications and Profile Views carry a period-over-period delta computed against
-`analytics.previousPeriodSummary` by `computeDelta(current, previous)`.
+- `AnalyticsPage.tsx`: the tabs, the period and the downloads. `tab`, `range`, `from`, `to`, `compare` and `by` live in
+  the address. While another tab or period is worked out, the page as it was stays, dimmed.
+- `PeriodBar.tsx`: the ready-made periods, own dates, what to compare with and how charts are grouped, with the days in
+  words underneath.
+- `Blocks.tsx`: draws whatever blocks the server answers with. A card without a partner takes the whole row; tables sort
+  and show twelve rows until asked for all; an empty card says why and what would fill it; a failed one offers to try
+  again.
+- `words.ts`: numbers, changes and dates in words. Changes say what the number was, never a percentage.
 
-The **Application Funnel** renders five proportional bars — Applied `#3B82F6`, Viewed `#8B5CF6`,
-Shortlisted `#F59E0B`, Offered `#10B981`, Hired `#059669` — each scaled against
-`funnel.applied` and annotated with the step-to-step conversion, followed by the Rejected and
-Withdrawn counts.
+Links come from the server as addresses: `?tab=…` opens another tab and keeps the dates, a page the person can't open
+isn't linked. The answer's type is in `types/analytics-page.ts`, the calls in `services/analytics-page.service.ts`.
 
-The four-chart grid holds:
-
-- **Application Trends** — `AreaChart` over `analytics.trends` keyed on `period`.
-- **Status Distribution** — donut `PieChart` (height 280, `innerRadius={55}`) coloured by
-  `STATUS_COLORS` (`APPLIED #3B82F6`, `VIEWED #8B5CF6`, `SHORTLISTED #F59E0B`, `OFFERED #10B981`,
-  `HIRED #059669`, `REJECTED #EF4444`, `WITHDRAWN #6B7280`).
-- **Application Sources** — `BarChart` over `sourceDistribution`, one `count` series in `#3B82F6`.
-- **Skills in Demand** — `BarChart` over `topSkillsInDemand`, split "you have" / "missing", with
-  skill labels truncated at 12 characters.
-
-**Salary Insights** is a three-tile card: Your Expected (or "Not set"), Applied Jobs Avg (or
-"N/A") and Offered Avg (or "No offers yet"), all formatted in lakhs/thousands by `formatSalary`.
-
-The advanced grid adds four more charts, each rendered only when the backend returned data:
-**Applications by Day of Week** (`BarChart`, `#6366F1`), **Employer Response Time** (donut over
-`responseTimeDistribution` with the fixed palette Same Day `#10B981`, 1-3 Days `#3B82F6`,
-4-7 Days `#F59E0B`, 1-2 Weeks `#F97316`, 2+ Weeks `#EF4444`), **Source Effectiveness** (from
-`sourceEffectiveness`, which carries `total`, `interviews`, `offers`, `hires` and `interviewRate`
-per source), and **Applications by Location** (`BarChart`, `#EC4899`, labels truncated at 15
-characters). A **Recent Activity** table closes the page, with an empty state when the candidate
-has no activity yet.
-
-The full analytics contract is typed in `frontend/src/types/candidate.ts` as `CandidateAnalytics`:
-
-```ts
-export interface CandidateAnalytics {
-  summary: {
-    totalApplications: number;
-    activeApplications: number;
-    interviewRate: number;
-    offerRate: number;
-    profileViews: number;
-    profileScore: number;
-    savedJobs: number;
-    avgResponseDays: number | null;
-  };
-  previousPeriodSummary?: { totalApplications: number; profileViews: number } | null;
-  funnel: Record<string, number>;
-  trends: Array<{ period: string; applications: number; profileViews: number }>;
-  statusDistribution: Array<{ status: string; count: number }>;
-  sourceDistribution: Array<{ source: string; count: number }>;
-  topSkillsInDemand: Array<{ skill: string; count: number; youHave: boolean }>;
-  salaryInsights: {
-    yourExpected: { min: number; max: number };
-    appliedJobsAvg: { min: number; max: number };
-    offeredAvg: number | null;
-  };
-  recentActivity: Array<{ jobTitle: string; companyName: string; status: string; date: string }>;
-  dayOfWeekDistribution?: Array<{ day: string; count: number }>;
-  responseTimeDistribution?: Array<{ bucket: string; count: number }>;
-  sourceEffectiveness?: Array<{
-    source: string;
-    total: number;
-    interviews: number;
-    offers: number;
-    hires: number;
-    interviewRate: number;
-  }>;
-  locationDistribution?: Array<{ location: string; count: number }>;
-}
-```
+---
 
 ### 25.13 Settings — `/candidate/settings`
 
@@ -40038,7 +39935,7 @@ it."
 
 ### 25.24 Premium surfaces inside the candidate app
 
-Candidate Premium (`CAND_PREMIUM`, ₹199/month) is fulfilled and upsold through
+Candidate Premium (`CAND_PREMIUM`, ₹199 for 30 days or ₹499 for 3 months) is fulfilled and upsold through
 entitlement-gated components rather than hard paywalls; every one of them self-hides for users who
 already hold the feature.
 
@@ -40060,7 +39957,7 @@ The boost widget reads `GET /candidates/me/boost` into a `ProfileBoostStatus` an
 three states:
 
 1. **Not eligible** — a quiet card ("Get featured at the top of recruiter searches for 24 hours at
-   a time. Candidate Premium includes 7 boost days.") with an "Unlock with Premium" button opening
+   a time. Candidate Premium includes 7 boost days a month, 21 when you take 3 months.") with an "Unlock with Premium" button opening
    the upgrade modal on `feature.candidate_profile_boost`. It is deliberately quiet rather than a
    hard block, because the dashboard already carries a louder banner above it.
 2. **Eligible with days left** — an emerald card showing "`N` of `M` boost days remaining · `K`
@@ -40352,8 +40249,7 @@ come from `API.EMPLOYERS` in `frontend/src/constants/api.ts`.
 | `getSavedCandidates(page, limit)`              | GET    | `/saved-candidates`                                    |
 | `updateSavedCandidateNotes(id, notes)`         | PATCH  | `/saved-candidates/{id}/notes`                         |
 | `getEngagementMetrics()`                       | GET    | `/employers/engagement-metrics`                        |
-| `getAnalytics(filters)`                        | GET    | `/employers/analytics`                                 |
-| `exportAnalytics(filters)`                     | GET    | `/employers/analytics/export` (`responseType: 'blob'`) |
+| `getDashboardAnalytics()`                      | GET    | `/employers/analytics/dashboard`                       |
 | `shortlistCandidateForJob(cid, jobId)`         | POST   | `/employers/candidates/{cid}/shortlist`                |
 | `selectCandidateForJob(cid, jobId)`            | POST   | `/employers/candidates/{cid}/select`                   |
 | `bulkExportCandidates({candidateIds, format})` | POST   | `/employers/candidates/bulk-export`                    |
@@ -40389,7 +40285,6 @@ fires five queries on mount:
 | `QUERY_KEYS.EMPLOYERS.COMPANY`                     | `employerService.getCompany()` (`retry: false`)  |
 | `QUERY_KEYS.EMPLOYERS.COMPLETENESS`                | `employerService.getCompleteness()`              |
 | `['employers','engagement-metrics']`               | `employerService.getEngagementMetrics()`         |
-| `QUERY_KEYS.EMPLOYERS.ANALYTICS({groupBy:'week'})` | `employerService.getAnalytics({groupBy:'week'})` |
 
 plus `useNotifications({ limit: 5 })` for the notification preview card.
 
@@ -40455,35 +40350,36 @@ link:
 | Active Jobs        | `stats.activeJobsCount`             | `MY_JOBS` |
 | Total Applications | `stats.totalApplications`           | `MY_JOBS` |
 | Shortlisted        | `stats.shortlistedCount`            | `MY_JOBS` |
-| Profile Views      | `stats.profileViews`                | `PROFILE` |
+| Company Page Visits | `stats.profileViews`               | `PROFILE` |
 | Total Jobs Posted  | `analytics.summary.totalJobsPosted` | `MY_JOBS` |
 
-Total Applications and Profile Views additionally carry a week-over-week delta and a 60×20 SVG
-sparkline. `weekDeltas` compares the last two entries of `analytics.trends`
-(`p > 0 ? Math.round(((c - p) / p) * 100) : c > 0 ? 100 : 0`); the sparkline plots the last six
-periods, normalised against the series maximum. Applications draw in `#10B981`, views in `#3B82F6`.
+Total Applications and Company Page Visits additionally carry the last 7 days beside the 7
+before (`analytics.lastWeek`, worded by `LastWeekSaid`) and a 60×20 SVG sparkline, which plots the
+last six entries of `analytics.trends`, normalised against the series maximum. Applications draw in
+`#10B981`, visits in `#3B82F6`.
 
 #### Charts and derived insight
 
 - **Top Performing Job** — `analytics.jobPerformance` sorted by `conversionRate` descending; the
-  winner gets a trophy card with Views / Applications / Hired / Conversion and a progress bar.
+  winner gets a trophy card with Visits / Shares / Applications / Hired / Conversion and a progress
+  bar. All five are over the job's whole life.
 - **Hiring Trends** — `AreaChart` over `analytics.trends`, `xKey="period"`, two series
   (`applications` in `#3B82F6`, `profileViews` in `#8B5CF6`), height 280.
 - **Application Sources** — donut `PieChart` (height 250, `innerRadius` 45) over
-  `analytics.sourceDistribution` with fixed colours: `SEARCH #3B82F6`, `RECOMMENDATION #10B981`,
-  `DIRECT #F59E0B`, `JOB_ALERT #8B5CF6`, `REFERRAL #EC4899`.
+  `analytics.sourceDistribution` with fixed colours: "They applied" `#3B82F6`, "Added by you"
+  `#F59E0B`.
 - **Status Distribution** — donut over `analytics.statusDistribution`: `APPLIED #3B82F6`,
-  `VIEWED #8B5CF6`, `SHORTLISTED #F59E0B`, `OFFERED #10B981`, `HIRED #059669`, `REJECTED #EF4444`,
-  `WITHDRAWN #6B7280`.
+  `VIEWED #8B5CF6`, `SHORTLISTED #F59E0B`, `SELECTED #06B6D4`, `OFFERED #10B981`, `HIRED #059669`,
+  `REJECTED #EF4444`, `WITHDRAWN #6B7280`.
 - **Top Skills in Your Jobs** — `BarChart` over the first 10 of `analytics.topSkillsInDemand`,
   labels truncated at 15 characters.
 - **Salary Competitiveness** — your average offered range vs the platform average
   (`formatSalaryRange`), plus a ratio bar: midpoint-to-midpoint percentage, green `#10B981` at
   ≥ 100 %, amber `#F59E0B` below.
-- **Job Performance Chart** — `BarChart` of views (`#6366F1`) vs applications (`#1E5CAF`) per job,
-  titles truncated at 20 characters, height 300.
-- **Hiring Performance by Job** — a table of the top 10 jobs (Title / Views / Applications / Hired /
-  Conversion) where the conversion pill is green ≥ 10 %, amber ≥ 5 %, neutral below.
+- **Job Performance Chart** — `BarChart` of visits (`#6366F1`), shares (`#D97706`) and applications
+  (`#1E5CAF`) per job, titles truncated at 20 characters, height 300.
+- **Hiring Performance by Job** — a table of the top 10 jobs (Title / Visits / Shares / Applications
+  / Hired / Visits that applied), over each job's whole life, where the last one's pill is green ≥ 10 %, amber ≥ 5 %, neutral below.
 - **Hiring Metrics** — three tiles (Avg. Time to Hire in days, Overall Hire Rate %, Hiring Velocity
   per month) over a five-stage funnel bar chart: Applied → Viewed → Shortlisted → Offered → Hired,
   each bar width `max(value / applied × 100, 2)` percent with its stage conversion rate printed at
@@ -40876,7 +40772,7 @@ above the fold telling the employer all openings are filled and offering a **Clo
 
 #### Stats and pipeline
 
-Five stat cards — Total Views, Applications (from `applicationsPagination.total`, falling back to
+Six stat cards — Visits, Shares, Applications (from `applicationsPagination.total`, falling back to
 `job._applicationCount`), Shortlisted, Selected, Rejected. Counts prefer the API's `statusCounts`
 map and fall back to counting the visible page. Below them an **Application Pipeline** strip renders
 five clickable stages, each linking to `/employer/jobs/{id}/applications?status=<STATUS>`:
@@ -41541,58 +41437,12 @@ vendor's reply.
 
 ### 26.15 Analytics (`/employer/analytics`)
 
-**Who it serves:** the employer. **Trigger:** the Analytics quick action or sidebar item.
+**Who it serves:** the employer and its team. **Trigger:** the Analytics quick action or sidebar item.
 
-`frontend/src/app/employer/analytics/page.tsx` (934 lines) is the full reporting surface behind
-`employerService.getAnalytics({ startDate, endDate, groupBy })`, keyed
-`QUERY_KEYS.EMPLOYERS.ANALYTICS(filters)`.
+`frontend/src/app/employer/analytics/page.tsx` is a title and `<AnalyticsPage audience="employer" />` (§25.12). The server
+decides which of the seven tabs a team member sees, and leaves out links to pages their role doesn't open.
 
-**Date control.** Five presets computed by `getDatePresetRange` — Last 7 Days, Last 30 Days, Last 90
-Days, This Quarter (from the first day of the current calendar quarter), This Year (from 1 January) —
-plus explicit Start Date / End Date pickers (choosing a date clears the active preset) and a Clear
-button. `groupBy` switches the trend granularity between Day, Week (default) and Month.
-
-**Export.** "Export CSV" calls `employerService.exportAnalytics({ startDate, endDate })`, which
-requests `/employers/analytics/export` as a blob, then creates an object URL and triggers a download
-named `employer-analytics.csv`.
-
-**Summary cards** (eight, with period-over-period deltas computed from
-`analytics.previousPeriodSummary` by `computeDelta`, which returns 100 % when the previous value was
-zero and the current is not):
-
-| Card               | Field                                          | Delta |
-| ------------------ | ---------------------------------------------- | ----- |
-| Total Jobs Posted  | `summary.totalJobsPosted`                      | yes   |
-| Active Jobs        | `summary.activeJobs`                           | —     |
-| Total Applications | `summary.totalApplications`                    | yes   |
-| Avg. Time to Hire  | `summary.avgTimeToHireDays` (`Nd`, else `N/A`) | —     |
-| Hire Rate          | `summary.overallHireRate` %                    | —     |
-| Profile Views      | `summary.profileViews`                         | yes   |
-| Saved Candidates   | `summary.savedCandidates`                      | —     |
-| Hiring Velocity    | `summary.hiringVelocity`/mo                    | —     |
-
-**Charts and tables**, in order down the page:
-
-| Section                     | Visual                   | Notes                                                                                                                                          |
-| --------------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| Hiring Funnel               | staged bars              | Applied `#3B82F6` → Viewed `#8B5CF6` → Shortlisted `#F59E0B` → Offered `#10B981` → Hired `#059669`                                             |
-| Application Trends          | `AreaChart`              | over `analytics.trends`, granularity from `groupBy`                                                                                            |
-| Status Distribution         | `PieChart`               | colours from `STATUS_COLORS`, labels from `STATUS_LABELS`                                                                                      |
-| Application Sources         | `BarChart`               | `sourceDistribution`                                                                                                                           |
-| Top Skills in Demand        | `BarChart`               | skill labels truncated at 12 characters                                                                                                        |
-| Salary Competitiveness      | comparison               | your average vs the platform average                                                                                                           |
-| Job Performance             | table                    | per-job views, applications, hires, conversion                                                                                                 |
-| Applications by Day of Week | `BarChart` `#6366F1`     | `dayOfWeekDistribution`                                                                                                                        |
-| Your Response Time          | donut (`innerRadius` 55) | buckets Same Day `#10B981`, 1-3 Days `#3B82F6`, 4-7 Days `#F59E0B`, 1-2 Weeks `#F97316`, 2+ Weeks `#EF4444`                                    |
-| Source Effectiveness        | stacked `BarChart`       | Applied `#3B82F6` / Offers `#F59E0B` / Hires `#10B981`, computed as `total − offers`, `offers − hires`, `hires` so the stack sums to the total |
-| Applications by Location    | `BarChart` `#EC4899`     | location labels truncated at 15 characters                                                                                                     |
-| Time-to-Hire Distribution   | `BarChart` `#8B5CF6`     | buckets `< 1 Week`, `1-2 Weeks`, `2-4 Weeks`, `1-2 Months`, `2-3 Months`, `3+ Months`                                                          |
-| Recent Activity             | table                    | latest pipeline movements                                                                                                                      |
-
-Helper formatters keep the numbers readable: `formatNumber` abbreviates to `K`/`M`, and
-`formatSalary` renders `₹1.2L` above a lakh and `₹80K` above a thousand. Empty datasets render an
-`EmptyState` per card rather than a blank chart, and zero-count buckets are filtered out of the
-response-time and time-to-hire visuals before rendering.
+---
 
 ### 26.16 Assisted hiring (`/employer/assisted-hiring`)
 
@@ -42421,6 +42271,7 @@ plan. Anonymous visitors get no snapshot, so no badge appears on the marketing p
 | Free plan, otherwise                                       | `/auth/register/employer`  | "Start Free"                                                                              |
 | Holds another paid plan in this category, or `upgradeMode` | `/billing/upgrade/<code>`  | "Upgrade to \<name\>" or "Downgrade to \<name\>"                                          |
 | Default                                                    | `/billing/checkout/<code>` | "Buy \<name\>"                                                                            |
+| Sold for several months (Candidate Premium; 23 Dec 2026)   | the same, `?months=3`      | "Get 3 months for ₹499", or "Add 3 months for ₹499" for a holder                          |
 
 The upgrade route is entered automatically when `sameCategoryActive` contains another
 plan with `planPricePaise > 0` — buying at full price would silently forfeit remaining
@@ -42434,7 +42285,9 @@ label reads "Downgrade to …".
 `formatPaise`. The cycle suffix comes from `PLAN_BILLING_LABELS`. The validity chip reads
 "Auto-renewed monthly" for `MONTHLY`, "\<n\> days validity" when `validityDays` is set,
 otherwise "Custom validity"; paid plans also carry an emerald "GST inclusive" chip and
-quote plans an amber "Quote-based" chip.
+quote plans an amber "Quote-based" chip. A plan sold for several months has the lengths side
+by side under its price (`TermPicker`): the price, days, boost days and button follow the
+picked one, with the price it replaces struck through and the saving in an orange seal.
 
 **Selection visuals.** A card that is either recommended (`plan.highlight` or
 `forceHighlight`) or the user's current plan is "selected" and always wears brand primary
@@ -42494,8 +42347,8 @@ graph.
 Hero: "Stand out and get hired faster", pitching Premium at "the price of two coffees a
 month", with the tax/payment line "All prices include 18% GST · Pay via UPI, cards,
 netbanking, wallets or EMI". FAQ context is `pricing-candidate`
-(`jsonld-faq-pricing-candidate`), subheaded "What you get for ₹199, how billing works, and
-how to get help." Same commented-out `PricingFAQ`.
+(`jsonld-faq-pricing-candidate`), subheaded "What you get, for one month or three, how billing
+works, and how to get help." Same commented-out `PricingFAQ`.
 
 #### `/pricing/[slug]` — per-plan marketing page
 
@@ -42503,7 +42356,8 @@ Metadata is generated from the fetched plan: title `"<name> — Plan Details"`, 
 falling back to `"Get the <name> plan from Hire Adda. <price> for <validityDays> days."`.
 The hero is a rounded-2xl card carrying the same `PlanVisualBand` + accent-bar treatment
 as the pricing cards, a category chip from `PLAN_CATEGORY_LABELS`, a 4xl/5xl price, a
-`/ <validityDays> days` suffix, and a "GST inclusive" marker when `plan.gstInclusive`. The
+`/ <validityDays> days` suffix, and a "GST inclusive" marker when `plan.gstInclusive` (a plan
+sold for several months has `PlanTermBuy` there instead: the lengths, price and button). The
 CTA is `Request a Custom Quote` → `/billing/quote` for quote plans, else `Subscribe Now` →
 `/billing/checkout/<encoded code>`.
 
@@ -42572,6 +42426,11 @@ razorpay_payment_id, razorpay_signature })` → `POST /billing/orders/<id>/verif
    `status === 'PAID'` the page replaces the route with
    `/billing/orders/<id>?from=checkout`; any other status surfaces "Payment verification
    returned status \<X\>".
+
+**Length.** A plan sold for several months shows `TermPicker` above the summary; the choice
+lives in the address (`?months=3`), goes to the order as `months`, and the summary shows the
+plan bought month by month, what the longer option saves, and for a holder when the new days
+start. Changing it clears a coupon worked out for the other price.
 
 **Quantity.** `canMultiQty` is true only when `isMultiQuantityPlan(plan.code)` _and_
 `plan.billingCycle === 'ONE_TIME'`. The stepper clamps to `[1, MAX_PLAN_PURCHASE_QUANTITY]`
@@ -43351,10 +43210,10 @@ gets context-tailored marketing instead of a generic "go to /pricing":
 
 | Feature key                           | Plan pushed       | Price label      | Modal title                            |
 | ------------------------------------- | ----------------- | ---------------- | -------------------------------------- |
-| `feature.candidate_ai_resume_premium` | `CAND_PREMIUM`    | ₹199 / month     | Unlock 4 premium resume templates      |
-| `feature.candidate_verified_badge`    | `CAND_PREMIUM`    | ₹199 / month     | Get the Verified Badge                 |
-| `feature.candidate_profile_boost`     | `CAND_PREMIUM`    | ₹199 / month     | Boost your profile to the top          |
-| `feature.candidate_top_visibility`    | `CAND_PREMIUM`    | ₹199 / month     | Reach recruiters first                 |
+| `feature.candidate_ai_resume_premium` | `CAND_PREMIUM`    | ₹199 for 30 days | Unlock 4 premium resume templates      |
+| `feature.candidate_verified_badge`    | `CAND_PREMIUM`    | ₹199 for 30 days | Get the Verified Badge                 |
+| `feature.candidate_profile_boost`     | `CAND_PREMIUM`    | ₹199 for 30 days | Boost your profile to the top          |
+| `feature.candidate_top_visibility`    | `CAND_PREMIUM`    | ₹199 for 30 days | Reach recruiters first                 |
 | `feature.urgent_hiring_badge`         | `EMP_PREMIUM`     | ₹999 / 30 days   | Mark jobs as Urgent Hiring             |
 | `feature.top_listing_boost`           | `EMP_STANDARD`    | ₹499 / 15 days   | Boost your job to the top              |
 | `feature.top_search_visibility`       | `EMP_PREMIUM`     | ₹999 / 30 days   | Top of every search                    |
@@ -43365,10 +43224,11 @@ gets context-tailored marketing instead of a generic "go to /pricing":
 | `feature.bulk_download`               | `CVDB_ENTERPRISE` | Custom pricing   | Bulk-download candidate CVs            |
 | `feature.multi_seat`                  | `CVDB_ENTERPRISE` | Custom pricing   | Add team members to your account       |
 | `feature.assisted_hiring`             | `ASSIST_HIRING`   | ₹1 499 one-time  | Let our team find matching CVs for you |
-| `feature.whatsapp_priority`           | `CAND_PREMIUM`    | ₹199 / month     | Get priority WhatsApp support          |
+| `feature.whatsapp_priority`           | `CAND_PREMIUM`    | ₹199 for 30 days | Get priority WhatsApp support          |
 | `feature.priority_support`            | `CVDB_PRO`        | ₹3 999 / 30 days | Get priority recruiter support         |
 
-Each preset also carries a subtitle and five benefit bullets. An unmapped key falls back to
+For Candidate Premium the window shows one month and three side by side at the live prices
+(`TermPicker`) in place of the label. Each preset also carries a subtitle and five benefit bullets. An unmapped key falls back to
 a generic preset pushing `CAND_PREMIUM` with the title "Upgrade to unlock this feature" and
 the reassurance "your unused credit carries forward when you upgrade later."
 
@@ -44043,107 +43903,19 @@ not an access claim.
 
 ### 28.3 The super-admin dashboard — `/super-admin`
 
-**Who it serves:** super-admin. **What it is:** the operational front page of the platform —
-ten headline counters with sparklines, growth and pipeline diagnostics, eleven charts, live
-Firestore counters, trending jobs and searches, a Kafka event feed, a system-health panel
-with consumer lag, a dead-letter-queue viewer with per-message replay, a time-range event
-replay tool, and eleven quick-action tiles.
+**Who it serves:** super-admins and admins; both land on the same component (`components/staff-dashboard/StaffDashboard`,
+24 Dec 2026), each seeing the parts whose page they may open.
 
-`frontend/src/app/super-admin/page.tsx` is gated `requiredRole={['SUPER_ADMIN']}` and issues
-twelve parallel queries:
+| Part                       | Source                                       | Refetch                               |
+| -------------------------- | -------------------------------------------- | ------------------------------------- |
+| Quick actions              | the menu and the permission to make the thing | —                                     |
+| Needs you now              | the menu's own counters                      | every minute, soon after a notification |
+| Right now, figures, cards  | `GET /admin/dashboard?days=1\|7\|30`          | every minute; kept a minute for all staff |
+| Latest                     | `GET /admin/dashboard/latest`                | when the page opens (audited)         |
 
-| Query key                                    | Source                                                               | Refetch    |
-| -------------------------------------------- | -------------------------------------------------------------------- | ---------- |
-| `['super-admin','comprehensive-stats']`      | `GET /admin/stats/comprehensive`                                     | on mount   |
-| `QUERY_KEYS.ADMIN.APPLICATION_STATS`         | `GET /admin/applications/stats`                                      | on mount   |
-| `[...DAILY_ACTIVE_USERS, 30]`                | `GET /admin/stats/daily-active-users?days=30`                        | on mount   |
-| `QUERY_KEYS.ADMIN.ACTIVITY`                  | `GET /admin/activity`                                                | on mount   |
-| `['admin','live-counters']`                  | `GET /admin/live-counters`                                           | every 30 s |
-| `['admin','kafka-events']`                   | `GET /admin/kafka-events?limit=10`                                   | every 15 s |
-| `['super-admin','analytics-trend']`          | `GET /admin/analytics?startDate&endDate&groupBy=day` (30-day window) | on mount   |
-| `['admin','system-health']`                  | `GET /health`                                                        | every 60 s |
-| `['admin','online-stats']`                   | `GET /admin/online-stats`                                            | every 30 s |
-| `['admin','trending']`                       | `GET /admin/trending`                                                | every 60 s |
-| `['admin','kafka-dlq', page, filter, limit]` | `GET /admin/kafka-dlq`                                               | on change  |
-| `['admin','health-ready']`                   | `GET /health/ready`                                                  | every 60 s |
-
-**Header strip.** A time-of-day greeting (`getGreeting(user.firstName)`), a live
-"_n_ online" pill fed by `onlineStats.onlineUsers`, a clickable amber "_n_ pending" chip that
-deep-links to `/admin/verifications` when `pendingVerifications > 0`, and a
-registrations delta chip computed client-side by `computeDelta()` — the trend array is split
-in half and the second half compared with the first.
-
-**Ten stat cards** (5-up grid, each with a `StatsChart` sparkline where series data exists):
-Total Users (spark = DAU total, delta = registrations), Total Candidates (DAU candidates),
-Total Employers (DAU employers), Total Jobs, Active Jobs, Total Applications (delta =
-applications), New Today, New This Week, New This Month, Pending Verifications.
-
-**`<TeamsVendorsWidget />`** sits directly beneath — the cross-link into the teams and
-vendors surfaces described later in this chapter.
-
-**Four KPI cards:** Active This Week ("Users active in last 7 days", 7-day sparkline),
-Expired Jobs ("Jobs past their deadline"), Admin Users ("Admin & super-admin accounts"),
-Apps/Job Ratio ("Applications per job posted").
-
-**Pipeline bottleneck detection.** `bottleneck` walks the pipeline
-`PENDING → REVIEWING → SHORTLISTED → INTERVIEW → OFFERED → HIRED` over
-`appStats.byStatus`, computes stage-to-stage conversion, and surfaces the worst transition as
-an amber alert card: "Lowest conversion: _Reviewing_ → _Shortlisted_ at _n_% conversion rate".
-
-**Growth velocity row (4 cards).** `growthVelocity` compares the last seven DAU days against
-the previous seven: week-over-week growth %, user engagement rate
-(`activeThisWeek / totalUsers`) with a progress bar, active-jobs rate
-(`activeJobs / totalJobs`) with a progress bar, and average DAU over 7 days.
-
-**Applications by day of week.** `dayOfWeekData` buckets `appStats.dailyTrend` by
-`new Date(d.date).getDay()` into Sun–Sat and renders the per-day average as a `BarChart`.
-
-**Live counters (Firestore).** A card with a pulsing green dot and the caption
-"Auto-refreshes every 30s", showing `activeUsers` (highlighted), `newUsersToday`,
-`jobsPostedToday` and `applicationsToday` from `GET /admin/live-counters`.
-
-**Trending.** Two side-by-side cards captioned "Last 24h": Trending Jobs (top 8, rank, title,
-`company.companyName · location`, view count) and Trending Searches (top 10, rank, query,
-rounded score).
-
-**Charts.** Platform Trends (30 days — registrations and applications as a dual-series
-`AreaChart`); Daily Application Volume; User Distribution (candidates vs employers donut);
-Application Status Distribution (donut with a fixed colour map — PENDING `#F59E0B`,
-REVIEWING `#3B82F6`, SHORTLISTED `#8B5CF6`, INTERVIEW `#06B6D4`, OFFERED `#10B981`,
-HIRED `#059669`, REJECTED `#EF4444`, WITHDRAWN `#6B7280`); Top Skills in Demand (top 10 bar);
-Top Candidate Locations (top 10 bar); Registration Trends (30 days); Verification Pipeline
-(pending/approved/rejected as percentage bars); Platform Overview (users, candidates,
-employers, active jobs, applications); Daily Active Users (30 days, total + candidates).
-
-**Recent Activity + System Events.** The left card interleaves new users ("New _role_
-registered"), new jobs ("New job by _company_") and applications (with a coloured status
-chip) from `GET /admin/activity`, each with a relative timestamp (`Just now`, `12m ago`,
-`3h ago`, then a date). The right card lists the last ten Kafka events with a colour-coded
-event-type chip (JOB\* amber, APPLICATION\* blue, USER\* primary, PROFILE\* green) and the topic.
-
-**System Health.** Five tiles (total jobs, total applications, apps this week, active users
-this week, health status "Healthy"/"Check" from `GET /health`), then a Kafka consumer-lag
-sub-panel from `GET /health/ready`: a Healthy/Unhealthy pill, a Disconnected pill when the
-client is down, per-topic lag values coloured green ≤10, amber 11–100, red >100, and a Total
-Lag tile coloured green ≤50, amber 51–500, red >500.
-
-**Dead Letter Queue.** A paginated viewer over `GET /admin/kafka-dlq` with an All / Pending /
-Replayed filter (the filter maps to `replayed=true|false`, or is omitted for All), showing per
-message the original topic, `P{partition}:O{offset}`, replay state, timestamp, the truncated
-error string, and — for un-replayed messages only — a **Replay** button firing
-`POST /admin/kafka-dlq/:id/replay`. Page size is operator-selectable through the shared
-`Pagination` control.
-
-**Event Replay.** A start `datetime` picker, an end `datetime` picker, an optional
-comma-separated event-type list (placeholder `e.g. JOB_CREATED, USER_REGISTERED`) and a
-**Replay Events** button that posts `{ startTime, endTime, eventTypes[] }` to
-`POST /admin/kafka-replay`, then reports "Successfully replayed _n_ events" or a failure
-banner.
-
-**Quick Actions (11 tiles).** Manage Admins, System Config, User Management, Platform
-Analytics, Feature Flags, Ticket Analytics, Audit Logs, Security Settings, Email Templates,
-View Reports, and Queue Monitor — the last pointing at
-`${NEXT_PUBLIC_API_URL}/admin/queues`, the backend's BullMQ board.
+Every figure stands beside the same length of time before it; one that can't be counted is `null` and shows a dash. A
+new queue shows by its menu counter, a new console by a card in `staff-dashboard/consoles.ts`. The event feed, the
+dead-letter queue, replay, queues and health are on `/super-admin/system` (super-admins only).
 
 ### 28.4 User management — `/super-admin/users`
 
@@ -44770,11 +44542,7 @@ viewing that needs the vendor leads permission" — because without them an unde
 operator would read "No leads received", a factual claim about the business that happens to
 be false.
 
-A companion endpoint, `GET /super-admin/vendors/analytics`, backs the dashboard's
-`<TeamsVendorsWidget />`: team counts (total companies, companies with multi-seat, active
-seats, pending invites, top consumers) alongside vendor counts (total, verified, public,
-active subscriptions, average rating, review count, total lead reveals, leads by status and
-the top vendors by lead volume).
+How agencies and teams do as a whole is on Platform Analytics, under Hiring services (§28.16).
 
 ### 28.15 Assisted hiring — `/super-admin/assisted-hiring`
 
@@ -44803,62 +44571,15 @@ the top vendors by lead volume).
 
 ### 28.16 Platform analytics — `/super-admin/analytics`
 
-**Who it serves:** super-admin and admins with `analytics.overview`. **What it is:** the
-deepest reporting surface in the console — four tabs, roughly thirty charts and panels, and
-three one-click exports. It is described in its own subtitle as "Enterprise-grade analytics,
-real-time intelligence, and BigQuery-powered insights."
+**Who it serves:** super-admins, and admins with `analytics.overview` at `/admin/analytics`; one component
+(`StaffAnalyticsPage.tsx`) for both. **What it is:** every part of the platform for any dates, in fifteen tabs:
+Overview, Visitors, Candidates, Employers, Jobs, Applications, Search, Features, Messages, Community, Hiring services,
+Support and checks, Money, AI agents and Collected jobs. Each tab, and each card on it, goes by the permission of the page
+it is about: Money by `billing.dashboard`, Visitors by `analytics.conversions`, a check by that check's own.
 
-**Global controls, shared by all four tabs.** Five date presets — Last 7 Days, Last 30 Days,
-Last 90 Days, This Quarter (from the first day of the current calendar quarter), This Year
-(from 1 January) — plus explicit Start Date and End Date pickers and a Group By select of
-Day / Week / Month (default Week). Choosing a preset fills both dates; typing a date clears
-the preset highlight; a **Clear** link appears once either date is set. Three export buttons
-sit in the header (Analytics, Users, Jobs); each calls `adminService.exportReport({ type })`,
-builds an object URL from the returned blob and triggers a `<a download>` of
-`<type>-report.csv`.
-
-**Tab 1 — Platform Overview.**
-Ten summary cards, each with a sparkline and a period-over-period delta where one is
-computable: Total Users, Candidates, Employers, Active Jobs, Total Applications, New This
-Week, New This Month, Active This Week, Pending Verifications, Apps/Job Ratio. Values are
-abbreviated by `formatNumber` (1.2K, 3.4M). Deltas come from `computeDelta`, which splits the
-analytics series in half and compares the halves. Below them: Real-Time Counters (Firestore,
-30-second refetch, pulsing live dot), Registrations & Applications, Activity Breakdown,
-Application Status Distribution, User Distribution (candidates / employers / admins), Top
-Skills in Demand, Top Candidate Locations, Registration Trends (30 Days), Daily Application
-Volume, Verification Pipeline, Daily Active Users (Last 30 Days), Application Day-of-Week
-Pattern, Registration Day-of-Week Pattern and Period Breakdown. The same bottleneck detector
-and growth-velocity block as the dashboard run here too, the velocity block additionally
-exposing `appsPerJob`.
-
-**Tab 2 — Applications & Hiring.** Four KPIs (Total Applications, Applications This Week,
-Apps/Job Ratio, Expired Jobs) over Daily Application Volume, Status Distribution, Platform
-Hiring Funnel, Funnel Bar Chart and Status Breakdown. The funnel is drawn from
-`GET /analytics/advanced/application-funnel`, normalised so the first stage is 100% and each
-later stage is a proportion of it; the Status Breakdown table sorts every status by count and
-shows each as a percentage of the total.
-
-**Tab 3 — Advanced Intelligence (BigQuery).** Five lazily-loaded queries, fired only when
-the tab is opened:
-
-| Panel                      | Endpoint                                                       |
-| -------------------------- | -------------------------------------------------------------- |
-| Top Skills in Demand       | `GET /analytics/advanced/popular-skills?limit=20`              |
-| Application Funnel (Chart) | `GET /analytics/advanced/application-funnel?startDate&endDate` |
-| User Growth                | `GET /analytics/advanced/user-growth?startDate&endDate`        |
-| Job Posting Trends         | `GET /analytics/advanced/job-trends?startDate&endDate`         |
-| Salary Trends              | `GET /analytics/advanced/salary-trends`                        |
-
-**Tab 4 — System & Events.** System Health (from `GET /health`, 60-second refetch),
-Verification Pipeline (from `GET /verifications/stats`, broken down by status and by type),
-Firestore Live Counters, Recent Activity (from `GET /admin/activity`), Recent Kafka Events
-(the last 15, refetched every 15 seconds with the same event-type colour coding as the
-dashboard), Platform Summary and User Composition.
-
-Colour is consistent across every chart through two shared maps: `STATUS_COLORS` (APPLIED
-`#3B82F6`, VIEWED `#8B5CF6`, SHORTLISTED `#F59E0B`, OFFERED `#10B981`, HIRED `#059669`,
-REJECTED `#EF4444`, WITHDRAWN `#6B7280`, PENDING `#F59E0B`, REVIEWING `#3B82F6`, INTERVIEW
-`#06B6D4`) and an eight-step `FUNNEL_COLORS` ramp.
+The page and its controls are §25.12, the engine §17.41. Links are led through the viewer's own menu (`staffWay`): a page
+an admin has at another address opens there, one that isn't in their menu isn't linked. Downloads need
+`reports.exports.analytics`; "Choose your own list" goes on to the report builder (§28.18).
 
 ### 28.17 Ticket analytics — `/super-admin/tickets`
 
@@ -45659,8 +45380,10 @@ table (key, label, kind, limit/value — `COUNTABLE` shows `countableLimit` or `
 `AdminConfirmModal` that spells out the consequence — archiving removes the plan from the
 public catalogue while existing entitlements stay valid until expiry.
 
-`/super-admin/billing/plans/[id]/edit` is the one place where pricing is changed, and it is
-protected twice over:
+`/super-admin/billing/plans/[id]/edit` is the one place where pricing is changed. For a one-time
+plan with a price it also has **Longer options** (`PlanTermsEditor`, 23 Dec 2026): the same plan
+for several months, each with its days, price and an "On sale" tick, and the saving as buyers
+will read it. The page is protected twice over:
 
 - **A resource lock.** `useResourceLock('Plan', id)` claims an exclusive edit hold on the first
   real keystroke via a single `onFocusCapture` handler on the form wrapper, and `LockBanner`
@@ -46871,23 +46594,11 @@ matching runs parent→child and a grant on the leaf does not satisfy the root.
 
 #### 30.2.7 Query-level gating
 
-Gating the panel is not enough when the panel has a `refetchInterval`. The admin dashboard attaches
-`enabled:` to every query so a narrowly-scoped admin does not generate a 403 every 15–30 seconds
-forever:
+Gating the panel is not enough when the panel has a `refetchInterval`: a query is `enabled` only for those who may ask it, so
+a narrowly-scoped admin doesn't generate a 403 every minute. The staff dashboard and Platform Analytics go one step
+further: they ask one endpoint, and the server leaves out what the person may not see.
 
-| Query                              | `enabled`                           | Refetch   |
-| ---------------------------------- | ----------------------------------- | --------- |
-| `getComprehensiveStats()`          | `can(PERM.ANALYTICS_OVERVIEW)`      | —         |
-| `getApplicationStats()`            | `can(PERM.JOBS_APPLICATIONS_STATS)` | —         |
-| `getDailyActiveUsers(14)`          | `can(PERM.ANALYTICS_USERS)`         | —         |
-| `getActivity()`                    | `can(PERM.ANALYTICS_OVERVIEW)`      | —         |
-| `GET /admin/live-counters`         | `can(PERM.ANALYTICS_LIVE)`          | 30 000 ms |
-| `GET /admin/kafka-events?limit=10` | `isSuperAdmin`                      | 15 000 ms |
-| `getSystemHealth()`                | always                              | 60 000 ms |
-
-Ticket stats do the same: `/tickets/stats` is fetched only when `can(PERM.SUPPORT_ANALYTICS)`, and
-the whole four-card row is dropped when it is not — otherwise the page spent a 403 on every load and
-left four permanently-empty cards on screen.
+Ticket stats are fetched only when `can(PERM.SUPPORT_ANALYTICS)`, and their row is dropped when it isn't.
 
 #### 30.2.8 The sidebar filter
 
@@ -46925,99 +46636,9 @@ because that is where MFA and sessions live and every admin needs it.
 
 ### 30.3 The admin dashboard — `/admin`
 
-**Who:** any `ADMIN` or `SUPER_ADMIN`. **File:** `frontend/src/app/admin/page.tsx` (1 188 lines).
-**Guard:** `requiredRole={['ADMIN','SUPER_ADMIN']}` with no page-level permission — every panel gates
-itself instead, so a narrowly-scoped admin still gets a working landing page.
-
-The header greets by first name via `getGreeting(user?.firstName)` with a role-appropriate subtitle
-from `getDashboardSubtitle(user?.role)`, and — when `stats.pendingVerifications > 0` — renders an
-amber alert chip linking straight to `ROUTES.ADMIN.VERIFICATIONS` with correct singular/plural.
-
-While `isLoading || permissionsLoading` the whole page is skeletoned (a 60 px header bar, ten 100 px
-stat cards, two 300 px chart blocks). `permissionsLoading` is included on purpose: `can()` fails
-closed, so without it a fully-privileged admin would see an empty Quick Actions grid flash.
-
-**Ten stat cards** in a five-column grid, each with a sparkline (`StatsChart`, 40 px) where trend
-data exists:
-
-| Card                  | Source field                      | Sparkline series                                                           |
-| --------------------- | --------------------------------- | -------------------------------------------------------------------------- |
-| Total Users           | `stats.totalUsers`                | DAU `total`, `#1E5CAF`                                                     |
-| Total Candidates      | `stats.totalCandidates`           | DAU `candidates`, `#0EA5E9`                                                |
-| Total Employers       | `stats.totalEmployers`            | DAU `employers`, `#F5880A`                                                 |
-| Active Jobs           | `stats.activeJobs`                | Application daily trend, `#10B981`                                         |
-| Total Applications    | `stats.totalApplications`         | Application daily trend, `#0EA5E9`                                         |
-| New Today             | `stats.newUsersToday`             | Registration trends, `#1E5CAF`, plus a ± delta vs the weekly daily average |
-| New This Week         | `stats.newUsersThisWeek`          | Last 7 registration points, `#10B981`                                      |
-| New This Month        | `stats.newUsersThisMonth`         | Registration trends, `#F5880A`                                             |
-| Pending Verifications | `stats.pendingVerifications`      | —                                                                          |
-| Apps/Job Ratio        | `stats.applicationConversionRate` | —                                                                          |
-
-**Four KPI insight cards:** Active This Week (7-day DAU sparkline), Expired Jobs, New Jobs This Week,
-Verifications Approved.
-
-**Pipeline bottleneck detection.** A `useMemo` walks `PIPELINE_STAGES` —
-`PENDING → REVIEWING → SHORTLISTED → INTERVIEW → OFFERED → HIRED` — computing `counts[i]/counts[i-1]`
-for each hop and surfacing the worst as an amber banner: "Lowest conversion: _Shortlisted_ →
-_Interview_ at 12% conversion rate".
-
-**Growth velocity row (four cards).** Week-over-week growth compares the mean of the last 7 DAU
-points against the previous 7; User Engagement Rate is `activeThisWeek / totalUsers` with a progress
-bar; Active Jobs Rate is `activeJobs / totalJobs` with a bar; Avg Daily Active Users (7d) is the
-rounded `last7Avg`.
-
-**Applications by Day of Week.** `appStats.dailyTrend` is bucketed by `new Date(d.date).getDay()`
-into Sun–Sat and averaged per weekday, rendered as a `BarChart` in `#8B5CF6`.
-
-**Live Counters** (`analytics.live`, 30 s refresh, pulsing green dot, "Auto-refreshes every 30s"):
-four Firestore-backed counters — `activeUsers` (highlighted), `newUsersToday`, `jobsPostedToday`,
-`applicationsToday`.
-
-**Four chart rows:**
-
-- Registration Trends (30 days) — `AreaChart`, `#1E5CAF`; and Daily Application Volume — `AreaChart`,
-  `#8B5CF6`. Both fall back to a "No … data available" 280 px panel.
-- User Distribution — donut `PieChart` (`innerRadius={50}`), candidates `#1E5CAF` vs employers
-  `#F59E0B`; and Application Status Distribution — donut with a fixed per-status palette
-  (`PENDING #F59E0B`, `REVIEWING #3B82F6`, `SHORTLISTED #8B5CF6`, `INTERVIEW #06B6D4`,
-  `OFFERED #10B981`, `HIRED #059669`, `REJECTED #EF4444`, `WITHDRAWN #6B7280`).
-- Top Skills in Demand (top 10, `#1E5CAF`) and Top Candidate Locations (top 10, `#10B981`).
-- Platform Overview bar (Users / Candidates / Employers / Active Jobs / Applications) and a
-  Verification Pipeline breakdown rendering Pending / Approved / Rejected as percentage bars of their
-  combined total.
-
-**Recent Activity + System Events.** The activity card (gated on `analytics.overview`) merges three
-streams from `GET /admin/activity` into one timeline: new user registrations, new job posts with
-their company name, and applications with a coloured status chip. The System Events card is
-super-admin-only and shows the last ten Kafka events with a topic label and a type-derived colour
-(`getEventColor` tints `JOB` amber, `APPLICATION` blue, `USER` primary, `PROFILE` green).
-
-**System Health.** Five tiles — Total Jobs, Total Applications, Apps This Week, Active Users (Week),
-and a Health Status reading from `GET /health` (`status === 'ok'` → "Healthy", otherwise "Check"),
-refreshed every 60 s.
-
-**Quick Actions.** Ten cards, each carrying the permission its destination requires, filtered by
-`can()` so a Quick Action never leads to a permission wall:
-
-| Card            | Destination                  | Permission                      |
-| --------------- | ---------------------------- | ------------------------------- |
-| Manage Users    | `ROUTES.ADMIN.USERS`         | `users.candidates.account.view` |
-| Moderate Jobs   | `ROUTES.ADMIN.JOBS`          | `jobs.listing.view`             |
-| View Analytics  | `ROUTES.ADMIN.ANALYTICS`     | `analytics.overview`            |
-| Audit Logs      | `ROUTES.ADMIN.AUDIT_LOGS`    | `platform.audit_logs.view`      |
-| Verifications   | `ROUTES.ADMIN.VERIFICATIONS` | `verifications.candidate.view`  |
-| Applications    | `ROUTES.ADMIN.APPLICATIONS`  | `jobs.applications.view`        |
-| Support Tickets | `ROUTES.ADMIN.TICKETS`       | `support.tickets.view`          |
-| Reports         | `ROUTES.ADMIN.REPORTS`       | `reports.view`                  |
-| Email Templates | `/admin/email-templates`     | `platform.email_templates.view` |
-| Moderation      | `ROUTES.ADMIN.MODERATION`    | `moderation.keywords.view`      |
-
-Stat data arrives through `adminService.getComprehensiveStats()` →
-`GET /admin/stats/comprehensive`, normalised by `transformStats()` in
-`frontend/src/services/admin.service.ts`, which accepts either the nested shape
-(`{ users: { total, candidates, employers, admins, newThisWeek, newThisMonth, activeThisWeek },
-jobs: {…}, applications: {…}, verifications: {…} }`) or a flat one, so the same page works against
-both `/admin/stats` and `/admin/stats/comprehensive`.
+**Who:** any `ADMIN` or `SUPER_ADMIN`. **File:** `frontend/src/app/admin/page.tsx`. **Guard:**
+`requiredRole={['ADMIN','SUPER_ADMIN']}` with no page-level permission: the page is the staff dashboard of §28.3, whose
+parts gate themselves, so a narrowly-scoped admin still gets a working landing page.
 
 ### 30.4 User management — `/admin/users`
 
@@ -59106,7 +58727,7 @@ Every distinct key family in the backend, with its owner and lifetime:
 | `token:valid:<hashedToken>`                                                                                                                | `services/session.service.ts`                     | —                                           | Refresh-token validity cache                                                                                                                                                                                           |
 | `online:user:<userId>`                                                                                                                     | `utils/online-users.ts`                           | `ONLINE_TTL` = 300 s                        | TTL-based presence marker                                                                                                                                                                                              |
 | `online:users`                                                                                                                             | `utils/online-users.ts`                           | set, swept                                  | Set of online user ids, used for `SCARD` counting                                                                                                                                                                      |
-| `job:views:<jobId>`                                                                                                                        | `services/job.service.ts` (`redis.incr`)          | until flushed                               | Buffered job view counter                                                                                                                                                                                              |
+| `job-visits:all-counted`                                                                                                                   | `jobs/job-visits.worker.ts`                       | 24 h                                        | Set once every job's visits were counted that day                                                                                                                                                                      |
 | `trending:jobs:daily`                                                                                                                      | `utils/trending.ts`                               | `TRENDING_TTL` = 86 400 s                   | Sorted set of job views                                                                                                                                                                                                |
 | `trending:searches:daily`                                                                                                                  | `utils/trending.ts`                               | 86 400 s                                    | Sorted set of search queries                                                                                                                                                                                           |
 | `search:history:<userId>`                                                                                                                  | `services/search.service.ts`                      | list capped at `SEARCH_HISTORY_MAX` = 20    | Per-user search history                                                                                                                                                                                                |
@@ -59277,27 +58898,14 @@ per name (idempotent on every replica), so a changed cron expression updates in 
 deletes the jobs listed in `RETIRED_RECURRING_JOBS`. Schedulers it doesn't declare are left
 alone, so an older pod mid-deploy can't delete a job a newer version just added.
 
-#### 35.3.11 View counters and the flush cycle
+#### 35.3.11 Job visits
 
-Job detail reads in `services/job.service.ts` run, immediately after the job row loads,
-`redis.incr('job:views:' + id).catch(() => {})` — a fire-and-forget counter that never
-touches Postgres on the hot path — followed by `trackJobView(id).catch(() => {})`, which
-feeds the `trending:jobs:daily` sorted set.
-
-`jobs/view-counter-flush.queue.ts` registers a repeatable scheduler job:
-
-```ts
-scheduleRecurring('flush-view-counters', '*/5 * * * *', {
-  removeOnComplete: 50,
-  removeOnFail: 100,
-});
-```
-
-`handleViewCounterFlush` then scans with `redis.scan(cursor, 'MATCH', 'job:views:*', 'COUNT', 100)`
-and, per key, issues `GETDEL` (Redis 6.2+) to atomically read and clear the counter before
-applying `prisma.jobPost.update({ where: { id }, data: { views: { increment: count } } })`.
-A deleted job makes the update throw; that is caught, logged at debug and skipped. The
-handler returns `{ flushed }` and logs a summary when non-zero.
+Job detail reads in `services/job.service.ts` run `trackJobView(id).catch(() => {})`, which
+feeds the trending jobs' sorted set, and count nothing else. A job's visits
+(`JobPost.views`) are counted from the visitor records in Postgres (§6.11):
+`jobs/job-visits.queue.ts` registers `count-job-visits` every five minutes, and the only
+thing it keeps in Redis is `job-visits:all-counted`, a 24-hour mark that every job was
+counted that day.
 
 #### 35.3.12 Presence and trending
 
@@ -59609,18 +59217,8 @@ Any throw in that body is caught, published to the DLQ with topic/partition/offs
 value/error/stack, and the offset is still committed — the design decision is that a
 poison message must not block a partition forever; it is captured in the DLQ instead.
 
-`routeByEventType` first fans out three fire-and-forget dispatchers for **every** event —
-`dispatchWebhook`, `streamToBigQuery` and `incrementFirestoreCounters` — and then
-switches on the event type for handler work. The Firestore counter map is:
-
-| Event type              | Firestore counter    |
-| ----------------------- | -------------------- |
-| `user.registered`       | `newUsersToday`      |
-| `user.login`            | `activeUsers`        |
-| `job.posted`            | `jobsPostedToday`    |
-| `application.submitted` | `applicationsToday`  |
-| `search.performed`      | `searchesToday`      |
-| `company.verified`      | `verificationsToday` |
+`routeByEventType` first fans out two fire-and-forget dispatchers for **every** event —
+`dispatchWebhook` and `streamToBigQuery` — and then switches on the event type for handler work.
 
 Dedicated handlers exist for `user.registered`, `user.login`, `job.posted`, `job.updated`,
 `job.closed`, `application.submitted`, `application.status_changed` and
@@ -62775,17 +62373,17 @@ Every layer of Hire Adda's persistence has an independent, automated escape rout
 
 Backups are deliberately layered. Velero protects the _shape_ of the cluster (manifests, secrets, PVC contents); the CronJobs protect the _contents_ of each datastore in its own native, restorable format; the backend's BullMQ job is a platform-independent third copy that works even off Kubernetes. Everything lands in one Cloudflare R2 bucket, `hire-adda-velero-backups`, at account endpoint `https://a8b640d2139e475f3b205abffe656faf.r2.cloudflarestorage.com`, region `auto`, S3 path-style addressing.
 
-| Layer                                      | Mechanism                                    | Cadence (UTC) | Destination                                                  | Retention                                |
-| ------------------------------------------ | -------------------------------------------- | ------------- | ------------------------------------------------------------ | ---------------------------------------- |
-| Whole `hire-adda` namespace + PV file data | Velero `Schedule/daily-full-backup`          | `0 3 * * *`   | R2 via Kopia                                                 | 168 h (7 d)                              |
-| Whole `hire-adda` namespace + PV file data | Velero `Schedule/weekly-full-archive`        | `0 5 * * 0`   | R2 via Kopia                                                 | 720 h (30 d)                             |
-| Config-only, 6 namespaces                  | Velero `Schedule/weekly-config-backup`       | `0 4 * * 0`   | R2 via Kopia                                                 | 2160 h (90 d)                            |
-| PostgreSQL logical dump                    | CronJob `db-backup`                          | `0 2 * * *`   | `backups-pvc` + `s3://hire-adda-velero-backups/backups/db/`  | 30 d in R2 (self-pruning), 30 d on PVC   |
-| Redis RDB                                  | CronJob `redis-backup`                       | `30 2 * * *`  | `backups-pvc` + `s3://…/backups/redis/`                      | 30 d in R2 (self-pruning)                |
-| OpenSearch indices                         | CronJob `opensearch-snapshot`                | `0 3 * * *`   | S3 repo `hireadda_snapshots`, base path `backups/opensearch` | 30 d (self-pruning)                      |
-| Local backup-PVC hygiene                   | CronJob `backup-cleanup`                     | `0 4 * * 0`   | deletes from `backups-pvc`                                   | 30 d                                     |
-| PostgreSQL logical dump (app-side)         | BullMQ `db-backup` (retired 18 Dec 2026)     | —             | was `backups/db/` in the public app bucket                   | —                                        |
-| App-side R2 pruning                        | BullMQ `backup-cleanup` (retired)            | —             | —                                                            | —                                        |
+| Layer                                      | Mechanism                                | Cadence (UTC) | Destination                                                  | Retention                              |
+| ------------------------------------------ | ---------------------------------------- | ------------- | ------------------------------------------------------------ | -------------------------------------- |
+| Whole `hire-adda` namespace + PV file data | Velero `Schedule/daily-full-backup`      | `0 3 * * *`   | R2 via Kopia                                                 | 168 h (7 d)                            |
+| Whole `hire-adda` namespace + PV file data | Velero `Schedule/weekly-full-archive`    | `0 5 * * 0`   | R2 via Kopia                                                 | 720 h (30 d)                           |
+| Config-only, 6 namespaces                  | Velero `Schedule/weekly-config-backup`   | `0 4 * * 0`   | R2 via Kopia                                                 | 2160 h (90 d)                          |
+| PostgreSQL logical dump                    | CronJob `db-backup`                      | `0 2 * * *`   | `backups-pvc` + `s3://hire-adda-velero-backups/backups/db/`  | 30 d in R2 (self-pruning), 30 d on PVC |
+| Redis RDB                                  | CronJob `redis-backup`                   | `30 2 * * *`  | `backups-pvc` + `s3://…/backups/redis/`                      | 30 d in R2 (self-pruning)              |
+| OpenSearch indices                         | CronJob `opensearch-snapshot`            | `0 3 * * *`   | S3 repo `hireadda_snapshots`, base path `backups/opensearch` | 30 d (self-pruning)                    |
+| Local backup-PVC hygiene                   | CronJob `backup-cleanup`                 | `0 4 * * 0`   | deletes from `backups-pvc`                                   | 30 d                                   |
+| PostgreSQL logical dump (app-side)         | BullMQ `db-backup` (retired 18 Dec 2026) | —             | was `backups/db/` in the public app bucket                   | —                                      |
+| App-side R2 pruning                        | BullMQ `backup-cleanup` (retired)        | —             | —                                                            | —                                      |
 
 Until 18 Dec 2026 a second, app-side dump ran beside the CronJob, meant as a redundant copy. It did not write to the private bucket: it wrote to `backups/db/` of the app's own bucket (`R2_BUCKET_NAME`), which `assets.hireadda.in` serves publicly, so every night's full dump had a public, predictable address. It was retired and its copies deleted (§37.4). The CronJob is now the database's only nightly dump, beside Velero's daily backup of the volumes.
 

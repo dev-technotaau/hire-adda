@@ -2,12 +2,12 @@
 
 <!-- Generated from backend/src/audit/registry-actions.ts by `npm run audit:catalogue` (in backend/). Do not edit by hand: a test fails when this is out of date. -->
 
-Every action Hire Adda writes to its audit trail: 1033 in all. Each one's category decides how long its entries are kept (by default; the audit log settings can change it, and a legal hold keeps entries longer), and its severity how the audit page and the alerts treat it. How the trail works: [infra/AUDIT-RUNBOOK.md](../infra/AUDIT-RUNBOOK.md).
+Every action Hire Adda writes to its audit trail: 1039 in all. Each one's category decides how long its entries are kept (by default; the audit log settings can change it, and a legal hold keeps entries longer), and its severity how the audit page and the alerts treat it. How the trail works: [infra/AUDIT-RUNBOOK.md](../infra/AUDIT-RUNBOOK.md).
 
 | Category     | Kept    | Actions |
 | ------------ | ------- | ------: |
-| Security     | 8 years |     178 |
-| Admin        | 8 years |     637 |
+| Security     | 8 years |     181 |
+| Admin        | 8 years |     640 |
 | Finance      | 8 years |      86 |
 | User actions | 3 years |     114 |
 | Data access  | 1 year  |      18 |
@@ -18,7 +18,9 @@ Kept 8 years (LONG).
 
 | Action                                      | What it records                                      | Severity |
 | ------------------------------------------- | ---------------------------------------------------- | -------- |
-| `ACCOUNT_DATA_EXPORT`                       | Account data downloaded by its owner                 | NOTICE   |
+| `ACCOUNT_DATA_DOWNLOAD`                     | Account data downloaded by its owner                 | NOTICE   |
+| `ACCOUNT_DATA_EXPORT`                       | Copy of account data asked for by its owner          | NOTICE   |
+| `ACCOUNT_DELETED_ON_REQUEST`                | Account deleted at its owner’s request               | WARNING  |
 | `ACTIVATE_USER`                             | Activate User                                        | INFO     |
 | `ADMIN_EMAIL_CHANGED`                       | Admin email changed                                  | NOTICE   |
 | `ADMIN_EMAIL_CHANGE_INITIATED`              | Admin email change initiated                         | NOTICE   |
@@ -110,6 +112,7 @@ Kept 8 years (LONG).
 | `EMAIL_ACCOUNT_UPDATE`                      | Email account update                                 | NOTICE   |
 | `EMAIL_UNSUBSCRIBE`                         | Unsubscribed from email (one click)                  | NOTICE   |
 | `FRAUD_SIGNAL_HISTORY`                      | Fraud signal                                         | WARNING  |
+| `KEEP_ACCOUNT`                              | Account kept: its deletion request taken back        | WARNING  |
 | `MFA_BACKUP_CODES_REGENERATED`              | Mfa backup codes regenerated                         | INFO     |
 | `MFA_BACKUP_CODE_USED`                      | Mfa backup code used                                 | INFO     |
 | `MFA_DISABLED`                              | Mfa disabled                                         | CRITICAL |
@@ -220,6 +223,7 @@ Kept 8 years (LONG).
 | `ADMIN_REPORT_REQUESTED`                 | Admin report requested                                                                                                                                             | INFO     |
 | `ANALYTICS_ALERT_UPDATED`                | Analytics alert acknowledged, snoozed, resolved or reopened                                                                                                        | INFO     |
 | `ANALYTICS_CHECK_RUN`                    | Analytics alerts checked on request                                                                                                                                | INFO     |
+| `ANALYTICS_EXPORTED`                     | Platform analytics exported                                                                                                                                        | INFO     |
 | `ASSISTED_HIRING_ASSIGNED`               | Assisted Hiring: Assigned                                                                                                                                          | INFO     |
 | `ASSISTED_HIRING_BRIEF_UPDATED`          | Assisted Hiring: Brief Edited                                                                                                                                      | NOTICE   |
 | `ASSISTED_HIRING_CALL_HELD`              | Assisted Hiring: Call Held                                                                                                                                         | INFO     |
@@ -571,6 +575,7 @@ Kept 8 years (LONG).
 | `JOB_SOURCE_RESUME`                      | Job source resume                                                                                                                                                  | NOTICE   |
 | `JOB_SOURCE_RUN`                         | Job source run                                                                                                                                                     | INFO     |
 | `JOB_SOURCE_UPDATE`                      | Job source update                                                                                                                                                  | NOTICE   |
+| `KAFKA_DLQ_DISMISS`                      | Failed event dismissed                                                                                                                                             | WARNING  |
 | `KAFKA_DLQ_REPLAY`                       | Failed event replayed                                                                                                                                              | CRITICAL |
 | `KAFKA_REPLAY`                           | Events replayed                                                                                                                                                    | CRITICAL |
 | `MODERATE_COMPANY_REVIEW_APPROVE`        | Moderate company review approve                                                                                                                                    | NOTICE   |
@@ -579,6 +584,7 @@ Kept 8 years (LONG).
 | `MODERATE_COMPANY_REVIEW_REJECT`         | Moderate company review reject                                                                                                                                     | WARNING  |
 | `MODERATE_JOB`                           | Moderate Job                                                                                                                                                       | INFO     |
 | `PARTNER_JOBS_PUSH`                      | Partner pushed jobs                                                                                                                                                | INFO     |
+| `QUEUE_JOB_RETRY`                        | Failed job run again                                                                                                                                               | WARNING  |
 | `REMOVE_MODERATION_KEYWORD`              | Remove moderation keyword                                                                                                                                          | WARNING  |
 | `REMOVE_USER_AVATAR`                     | Remove Avatar                                                                                                                                                      | WARNING  |
 | `REPLAY_WEBHOOK_EVENT`                   | Replay webhook event                                                                                                                                               | INFO     |

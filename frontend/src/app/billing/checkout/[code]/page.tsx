@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import {
@@ -41,6 +41,11 @@ import EmployerFeatureGroups from '@/components/billing/employer-premium/Employe
 import { lineOfCategory } from '@/components/billing/employer-premium/catalog';
 import { analytics } from '@/lib/analytics/track';
 import { formFailed, formSucceeded, trackFunnelStep } from '@/lib/analytics/funnel';
+import TermPicker from '@/components/billing/plan-terms/TermPicker';
+import { useUrlNumber } from '@/hooks/use-url-state';
+import { useEntitlements } from '@/hooks/use-entitlements';
+import { fmtDate } from '@/components/billing/plan-detail-parts';
+import { creditLines, featureForTerm, monthsLabel, optionFor, termOptions } from '@/lib/plan-terms';
 
 type CheckoutPhase =
   | 'loading'
@@ -54,18 +59,22 @@ type CheckoutPhase =
 export default function CheckoutPage() {
   const params = useParams();
   const router = useRouter();
-  const { user } = useAuth();
+  const { user, isLoading: checkingSignIn } = useAuth();
   const code = decodeURIComponent(String(params?.code ?? ''));
   const pricingHref = usePricingHref();
 
   const [plan, setPlan] = useState<Plan | null>(null);
   const [phase, setPhase] = useState<CheckoutPhase>('loading');
   const [error, setError] = useState<string | null>(null);
-  // The coupon is tagged with the quantity it was validated against —
-  // an in-flight validation resolving AFTER a quantity change would
-  // otherwise re-apply a discount computed for the old amount.
-  const [coupon, setCoupon] = useState<(ValidatedCouponDTO & { forQuantity: number }) | null>(null);
+  // The coupon is tagged with the amount it was validated against — an
+  // in-flight validation resolving AFTER the quantity or the length changed
+  // would otherwise re-apply a discount computed for the old amount.
+  const [coupon, setCoupon] = useState<(ValidatedCouponDTO & { forPaise: number }) | null>(null);
   const [quantity, setQuantity] = useState(1);
+  // One month or several (`?months=3`), for a plan sold for both. In the
+  // address, so signing in or a reload comes back to the length picked
+  const [months, setMonths] = useUrlNumber('months', 1);
+  const { snapshot } = useEntitlements();
   // "Get a GST invoice" (23 Nov 2026): a saved address with the company's
   // GSTIN, so the invoice (and a subscription's renewal invoices) carry it
   // and the business can claim input tax credit
@@ -78,8 +87,12 @@ export default function CheckoutPage() {
   // never be read before initialization.
   const canMultiQty = !!plan && isMultiQuantityPlan(plan.code) && plan.billingCycle === 'ONE_TIME';
 
-  // A coupon only counts if it was validated for the current quantity.
-  const activeCoupon = coupon && coupon.forQuantity === quantity ? coupon : null;
+  const options = plan ? termOptions(plan) : [];
+  const picked = plan ? optionFor(plan, months) : null;
+  const total = (picked?.pricePaise ?? 0) * (canMultiQty ? quantity : 1);
+
+  // A coupon only counts if it was validated for the current amount.
+  const activeCoupon = coupon && coupon.forPaise === total ? coupon : null;
 
   // Changing quantity changes the order amount, so any coupon validated
   // against the old amount must be re-applied.
@@ -123,17 +136,6 @@ export default function CheckoutPage() {
         }
         setPlan(p);
         setPhase('ready');
-        // Conversion tracking: the checkout page shown for this plan
-        trackFunnelStep('checkout', 'checkout', { props: { plan: p.code } });
-        analytics.track(
-          { name: 'begin_checkout', props: { planCode: p.code, valueInr: p.basePricePaise / 100 } },
-          {
-            subject: p.code,
-            value: p.basePricePaise / 100,
-            currency: 'INR',
-            items: [{ id: p.code, name: p.name, price: p.basePricePaise / 100, quantity: 1 }],
-          },
-        );
       } catch (err) {
         const apiErr = err as unknown as ApiError;
         setError(apiErr?.message ?? 'Failed to load plan');
@@ -144,6 +146,29 @@ export default function CheckoutPage() {
       active = false;
     };
   }, [code, router]);
+
+  // Conversion tracking: the checkout page shown for this plan, at the price of
+  // the length it opened on. Only to someone signed in: the page sends the rest
+  // to sign in, and the robots that open its address were most of the checkouts
+  // counted (39 of 55 to 23 Dec 2026)
+  const shownFor = useRef('');
+  const signedIn = Boolean(user) && !checkingSignIn;
+  useEffect(() => {
+    if (!plan || !signedIn || shownFor.current === plan.code) return;
+    shownFor.current = plan.code;
+    trackFunnelStep('checkout', 'checkout', { props: { plan: plan.code } });
+    const opened = new URLSearchParams(window.location.search).get('months');
+    const valueInr = optionFor(plan, Number(opened)).pricePaise / 100;
+    analytics.track(
+      { name: 'begin_checkout', props: { planCode: plan.code, valueInr } },
+      {
+        subject: plan.code,
+        value: valueInr,
+        currency: 'INR',
+        items: [{ id: plan.code, name: plan.name, price: valueInr, quantity: 1 }],
+      },
+    );
+  }, [plan, signedIn]);
 
   async function startCheckout() {
     if (!plan || !user) return;
@@ -171,7 +196,7 @@ export default function CheckoutPage() {
           trackFunnelStep('checkout', 'payment', {
             props: { plan: plan.code, subscription: true },
           });
-          window.location.href = subResponse.razorpay.shortUrl;
+          window.location.assign(subResponse.razorpay.shortUrl);
           return;
         }
         // Fallback — redirect to subscription detail (mandate auth in-app)
@@ -190,6 +215,7 @@ export default function CheckoutPage() {
       response = await orderService.create({
         planCode: plan.code,
         quantity: canMultiQty ? quantity : undefined,
+        months: picked && picked.months > 1 ? picked.months : undefined,
         buyerEmail: user.email,
         buyerStateCode: undefined, // backend will fall back to default state
         // With a GSTIN: the invoice carries it, taxed in its state
@@ -219,7 +245,8 @@ export default function CheckoutPage() {
         amount: response.razorpay.amount,
         currency: response.razorpay.currency,
         name: 'Hire Adda',
-        description: `${plan.name} — ${plan.shortDescription ?? ''}`.trim(),
+        description:
+          `${plan.name}${picked && picked.months > 1 ? `, ${monthsLabel(picked.months)}` : ''} — ${plan.shortDescription ?? ''}`.trim(),
         order_id: response.razorpay.orderId,
         prefill: {
           name: [user.firstName, user.lastName].filter(Boolean).join(' ').trim() || undefined,
@@ -308,7 +335,7 @@ export default function CheckoutPage() {
     );
   }
 
-  if (!plan) {
+  if (!plan || !picked) {
     return (
       <DashboardLayout>
         <div className="space-y-6">
@@ -330,7 +357,6 @@ export default function CheckoutPage() {
   // on the pricing page, rather than the generic category treatment.
   const planTier = getPlanTier(plan);
   const planVisual = getPlanTierVisual(plan.category, planTier).theme;
-  const total = plan.basePricePaise * (canMultiQty ? quantity : 1);
   // GST added on top (a custom enterprise offer priced "+ GST", 23 Nov 2026):
   // charged on the price after any coupon, as the API's pricing does
   const gstOnTop = plan.gstInclusive === false;
@@ -339,6 +365,17 @@ export default function CheckoutPage() {
   const payablePaise = afterCoupon + gstAddedPaise;
   // "Auto-renews every 15 days" etc.; null for a one-time plan
   const renewal = renewalLabel(plan);
+  const hasTerms = options.length > 1;
+  const features = plan.features.map((f) => featureForTerm(f, picked.months));
+  // Candidate Premium bought again while it runs: the new days follow the
+  // running ones (backend services/plan-days.ts)
+  const runsUntil =
+    plan.category === 'CANDIDATE_PREMIUM'
+      ? (snapshot?.entitlements ?? [])
+          .filter((e) => e.status === 'ACTIVE' && e.planCode === plan.code)
+          .map((e) => new Date(e.validUntil).getTime())
+          .sort((a, b) => b - a)[0]
+      : undefined;
   const inProgress =
     phase === 'creating' || phase === 'opening' || phase === 'verifying' || phase === 'success';
 
@@ -369,7 +406,7 @@ export default function CheckoutPage() {
               )}
               {plan.category === 'CANDIDATE_PREMIUM' ? (
                 // Candidate Premium: its features as the four things it does
-                <PremiumFeatureGroups className="mt-5" features={plan.features} />
+                <PremiumFeatureGroups className="mt-5" features={features} />
               ) : lineOfCategory(plan.category) ? (
                 // A job or CV plan (20 Nov 2026): its features as what they do for hiring
                 <EmployerFeatureGroups className="mt-5" features={plan.features} />
@@ -401,6 +438,40 @@ export default function CheckoutPage() {
                 reads as a column header, but the VALUE bumps to
                 `text-[var(--text)]` so the price the user is being
                 asked to pay is the most legible thing on the row. */}
+            {hasTerms && (
+              <div className="mb-4">
+                <TermPicker
+                  options={options}
+                  months={picked.months}
+                  onChange={(next) => {
+                    setMonths(next);
+                    // Validated against the other amount
+                    setCoupon(null);
+                  }}
+                  planName={plan.name}
+                  currency={plan.currency}
+                  disabled={inProgress}
+                />
+                <p className="mt-2.5 text-xs leading-relaxed text-[var(--text-secondary)]">
+                  {[
+                    picked.days ? `${picked.days} days of Premium` : null,
+                    ...creditLines(plan, picked.months),
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </p>
+                {runsUntil && picked.days ? (
+                  <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-secondary)]">
+                    Your Premium runs to {fmtDate(new Date(runsUntil).toISOString())}. These days
+                    start after it, to{' '}
+                    <strong className="font-semibold text-[var(--text)]">
+                      {fmtDate(new Date(runsUntil + picked.days * 86_400_000).toISOString())}
+                    </strong>
+                    .
+                  </p>
+                ) : null}
+              </div>
+            )}
             {canMultiQty && (
               <>
                 <div className="mb-3 flex items-center justify-between text-sm">
@@ -436,6 +507,25 @@ export default function CheckoutPage() {
                 </p>
               </>
             )}
+            {picked.savingPaise > 0 && (
+              // What the longer option saves, before the amount it is charged at
+              <>
+                <div className="mb-1 flex items-center justify-between text-sm">
+                  <span className="text-[var(--text-secondary)]">
+                    {picked.months} × {formatPaise(plan.basePricePaise, plan.currency)}
+                  </span>
+                  <span className="text-[var(--text-secondary)]">
+                    {formatPaise(picked.monthByMonthPaise, plan.currency)}
+                  </span>
+                </div>
+                <div className="mb-1 flex items-center justify-between text-sm font-medium text-green-700">
+                  <span>
+                    {monthsLabel(picked.months)} saving ({picked.savingPercent}%)
+                  </span>
+                  <span>- {formatPaise(picked.savingPaise, plan.currency)}</span>
+                </div>
+              </>
+            )}
             <div className="flex items-center justify-between text-sm">
               <span className="text-[var(--text-secondary)]">
                 Subtotal{canMultiQty && quantity > 1 ? ` (×${quantity})` : ''}
@@ -467,7 +557,7 @@ export default function CheckoutPage() {
                   orderAmountPaise={total}
                   currency={plan.currency}
                   applied={activeCoupon}
-                  onApply={(c) => setCoupon({ ...c, forQuantity: quantity })}
+                  onApply={(c) => setCoupon({ ...c, forPaise: total })}
                   onRemove={() => setCoupon(null)}
                   disabled={inProgress}
                 />

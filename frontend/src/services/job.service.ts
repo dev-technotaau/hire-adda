@@ -14,6 +14,11 @@ import type {
 } from '@/types/job';
 import { analytics } from '@/lib/analytics/track';
 
+/** A page of a job's applicants, with how many of all of them stand at each stage */
+type JobApplicationsPage = PaginatedResponse<JobApplication> & {
+  data: { statusCounts?: Record<string, number> };
+};
+
 export const jobService = {
   async searchJobs(filters: JobSearchFilters): Promise<PaginatedResponse<Job>> {
     const qs = buildQueryString(filters as Record<string, string | undefined>);
@@ -70,12 +75,19 @@ export const jobService = {
     return { ...body, data: body.data?.application ?? body.data };
   },
 
-  async toggleSaveJob(id: string): Promise<ApiResponse<{ saved: boolean }>> {
-    const res = await api.post(API.JOBS.SAVE(id));
+  /** Save a job (`saved` true) or take it off the saved list; asking twice changes nothing. */
+  async setJobSaved(id: string, saved: boolean): Promise<ApiResponse<{ saved: boolean }>> {
+    const res = await api.post(API.JOBS.SAVE(id), { saved });
     if ((res.data as ApiResponse<{ saved: boolean }>)?.data?.saved) {
       analytics.track({ name: 'job_save', props: { jobId: id } });
     }
     return res.data;
+  },
+
+  /** Every job the candidate has saved (the list endpoint pages at 100). */
+  async getSavedJobIds(): Promise<string[]> {
+    const res = await api.get(API.JOBS.SAVED_IDS);
+    return res.data?.data?.saved ?? [];
   },
 
   /**
@@ -133,7 +145,7 @@ export const jobService = {
     status?: string,
     /** newest (default), oldest, or match: the best match first (20 Nov 2026) */
     sortBy?: 'newest' | 'oldest' | 'match',
-  ): Promise<PaginatedResponse<JobApplication>> {
+  ): Promise<JobApplicationsPage> {
     const qs = buildQueryString({
       page,
       limit,

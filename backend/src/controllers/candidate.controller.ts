@@ -2,7 +2,6 @@ import type { Request, Response, NextFunction } from 'express';
 import path from 'path';
 import { Role } from '@prisma/client';
 import { candidateService } from '../services/candidate.service';
-import { candidateAnalyticsService } from '../services/candidate-analytics.service';
 import { AppError } from '../middleware/error';
 import { assertPermission, hasPermission } from '../middleware/require-permission';
 import { startResumeFlow } from '../jobs/resume-flow';
@@ -490,14 +489,6 @@ export const getCandidateProfile = async (
         : undefined,
     });
 
-    // Track profile view
-    try {
-      const { profileViewService } = await import('../services/profile-view.service');
-      await profileViewService.trackView(req.user.id, candidateUserId, 'CANDIDATE_PROFILE');
-    } catch {
-      /* non-critical */
-    }
-
     res.status(200).json({ status: 'success', data: profile });
   } catch (error) {
     next(error);
@@ -800,53 +791,6 @@ export const getResumeParseQuota = async (
 };
 
 /**
- * GET /api/v1/candidates/me/analytics
- * Get candidate analytics & insights.
- */
-export const getAnalytics = async (
-  req: Request,
-  res: Response,
-  next: NextFunction
-): Promise<void> => {
-  try {
-    if (!req.user) throw new AppError('Not authorized', 401);
-    const { startDate, endDate, groupBy } = req.query as Record<string, string>;
-    const data = await candidateAnalyticsService.getAnalytics(req.user.id, {
-      startDate,
-      endDate,
-      groupBy: groupBy as 'day' | 'week' | 'month',
-    });
-    res.status(200).json({ status: 'success', data });
-  } catch (error) {
-    next(error);
-  }
-};
-
-/**
- * GET /api/v1/candidates/me/analytics/export
- * Export candidate analytics as CSV.
- */
-export const exportAnalytics = async (
-  req: Request,
-  res: Response,
-  next: NextFunction
-): Promise<void> => {
-  try {
-    if (!req.user) throw new AppError('Not authorized', 401);
-    const { startDate, endDate } = req.query as Record<string, string>;
-    const csv = await candidateAnalyticsService.exportAnalyticsCsv(req.user.id, {
-      startDate,
-      endDate,
-    });
-    res.setHeader('Content-Type', 'text/csv');
-    res.setHeader('Content-Disposition', 'attachment; filename="analytics.csv"');
-    res.send(csv);
-  } catch (error) {
-    next(error);
-  }
-};
-
-/**
  * GET /api/v1/candidates/me/resume/parsed
  * Get parsed resume data.
  */
@@ -875,15 +819,20 @@ export const getParsedResumeData = async (
 };
 
 /**
- * The resume a caller may have of a candidate (`:id`, a user or profile id),
- * and the application it came with (`?applicationId=`): the checks shared by
- * the link and the file below.
+ * The resume a caller may have of a candidate (`:id`, a user or profile id):
+ * the checks shared by the link and the file below. An employer gets the one
+ * sent with `?applicationId=`, else the newest the candidate sent its
+ * company, else the profile's; `?version=current` asks for the profile's
+ * where the company may open it (services/sent-resume.ts). Staff and the
+ * candidate get the profile's, or the one an application was sent with.
  */
 async function resumeFor(req: Request): Promise<{
   candidateUserId: string;
   isSelf: boolean;
   applicationId: string | undefined;
   resumeUrl: string;
+  /** The profile's resume as it is now, not one sent with an application */
+  isCurrent: boolean;
 }> {
   if (!req.user) throw new AppError('Not authorized', 401);
 
@@ -950,30 +899,39 @@ async function resumeFor(req: Request): Promise<{
     }
   }
 
-  // Determine which resume URL to use — query param `snapshot` for application resume
-  const applicationId = req.query.applicationId as string | undefined;
-  let resumeUrl: string | null = null;
+  const applicationId =
+    typeof req.query.applicationId === 'string' ? req.query.applicationId : undefined;
 
+  if (!isSelf && req.user.role === Role.EMPLOYER) {
+    const { resumeForEmployer } = await import('../services/sent-resume');
+    const resume = await resumeForEmployer({
+      employerUserId: req.user.id,
+      candidateUserId,
+      applicationId,
+      version: req.query.version === 'current' ? 'current' : undefined,
+    });
+    return {
+      candidateUserId,
+      isSelf,
+      applicationId: resume.applicationId ?? undefined,
+      resumeUrl: resume.url,
+      isCurrent: resume.isCurrent,
+    };
+  }
+
+  let resumeUrl: string | null = null;
+  let isCurrent = true;
   if (applicationId) {
-    // The resume sent with an application: one of this candidate's, and
-    // for an employer one to its own company's job. (Before 9 Nov 2026 any
-    // application id was taken, so someone else's resume could be fetched
-    // through a candidate the caller could open.)
-    const { companyAccessWhere } = await import('../services/employer-context.service');
+    // The resume sent with an application: one of this candidate's
     const application = await prisma.jobApplication.findFirst({
-      where: {
-        id: applicationId,
-        candidate: { userId: candidateUserId },
-        ...(req.user.role === Role.EMPLOYER
-          ? { job: { company: companyAccessWhere(req.user.id) } }
-          : {}),
-      },
+      where: { id: applicationId, candidate: { userId: candidateUserId } },
       select: { resumeSnapshot: true, candidate: { select: { resume: true } } },
     });
     if (!application) {
       throw new AppError('Application not found', 404, 'APPLICATION_NOT_FOUND');
     }
     resumeUrl = application.resumeSnapshot || application.candidate?.resume || null;
+    isCurrent = !application.resumeSnapshot;
   } else {
     const profile = await prisma.candidateProfile.findFirst({
       where: { userId: candidateUserId },
@@ -985,7 +943,7 @@ async function resumeFor(req: Request): Promise<{
   if (!resumeUrl) {
     throw new AppError('No resume found', 404);
   }
-  return { candidateUserId, isSelf, applicationId, resumeUrl };
+  return { candidateUserId, isSelf, applicationId, resumeUrl, isCurrent };
 }
 
 /**
@@ -1017,7 +975,12 @@ export const getResumeDownloadUrl = async (
     }
 
     if (req.user!.role === Role.EMPLOYER) {
-      const qs = applicationId ? `?applicationId=${encodeURIComponent(applicationId)}` : '';
+      const qs =
+        req.query.version === 'current'
+          ? '?version=current'
+          : applicationId
+            ? `?applicationId=${encodeURIComponent(applicationId)}`
+            : '';
       res.status(200).json({
         status: 'success',
         data: {
@@ -1073,7 +1036,7 @@ export const getResumeFile = async (
     if (req.user.role !== Role.EMPLOYER) {
       throw new AppError('This download is for employers', 403, 'FORBIDDEN');
     }
-    const { candidateUserId, applicationId, resumeUrl } = await resumeFor(req);
+    const { candidateUserId, applicationId, resumeUrl, isCurrent } = await resumeFor(req);
     const [{ handOutCv, companyOf }, candidate] = await Promise.all([
       import('../services/cv-trace.service'),
       prisma.user.findUnique({
@@ -1085,16 +1048,32 @@ export const getResumeFile = async (
         },
       }),
     ]);
-    const file = await handOutCv({
-      url: resumeUrl,
-      company: await companyOf(req.user.id),
-      userId: req.user.id,
-      candidateUserId,
-      candidateName:
-        [candidate?.firstName, candidate?.lastName].filter(Boolean).join(' ') || 'Candidate',
-      originalName: candidate?.candidateProfile?.resumeOriginalName ?? null,
-      applicationId: applicationId ?? null,
-      channel: 'dashboard',
+    const company = await companyOf(req.user.id);
+    const handOut = (from: { url: string; applicationId: string | null; isCurrent: boolean }) =>
+      handOutCv({
+        url: from.url,
+        company,
+        userId: req.user!.id,
+        candidateUserId,
+        candidateName:
+          [candidate?.firstName, candidate?.lastName].filter(Boolean).join(' ') || 'Candidate',
+        // The profile keeps the name of its own resume only
+        originalName: from.isCurrent
+          ? (candidate?.candidateProfile?.resumeOriginalName ?? null)
+          : null,
+        applicationId: from.applicationId,
+        channel: 'dashboard',
+      });
+    const resume = { url: resumeUrl, applicationId: applicationId ?? null, isCurrent };
+    const file = await handOut(resume).catch(async (err: unknown) => {
+      // The newest one they sent is no longer stored: their profile's, where
+      // the company may open it. Not when one application's was asked for
+      const gone = err instanceof AppError && err.code === 'RESUME_FILE_MISSING';
+      if (!gone || isCurrent || req.query.applicationId) throw err;
+      const { insteadOfMissing } = await import('../services/sent-resume');
+      const instead = await insteadOfMissing(req.user!.id, candidateUserId, resumeUrl);
+      if (!instead) throw err;
+      return handOut({ ...instead, applicationId: null });
     });
     res.setHeader('X-CV-Reference', file.reference);
     const { sendDocument } = await import('../utils/send-document');

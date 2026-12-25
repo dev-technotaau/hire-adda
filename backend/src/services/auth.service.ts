@@ -691,6 +691,8 @@ export const login = async (
     mfaEnabled: boolean;
     createdAt: Date;
     lastLoginAt: Date | null;
+    /** They asked for the account to be deleted: the first page offers to keep it */
+    deletionRequestedAt?: Date | null;
     companyProfile?: { logo: string | null; coverImage: string | null; companyName: string } | null;
   };
   accessToken: string;
@@ -867,6 +869,7 @@ export const login = async (
       mfaEnabled: user.mfaEnabled,
       createdAt: user.createdAt,
       lastLoginAt: user.lastLoginAt,
+      deletionRequestedAt: user.deletionRequestedAt,
       companyProfile: user.companyProfile,
     },
     accessToken,
@@ -1668,6 +1671,8 @@ export const getCurrentUser = async (userId: string) => {
       lastLoginAt: true,
       createdAt: true,
       updatedAt: true,
+      // When they asked for the account to be deleted: every page offers to keep it
+      deletionRequestedAt: true,
       // Include company profile basics so the header can display logo immediately
       companyProfile: {
         select: {
@@ -2414,45 +2419,4 @@ export const resendChangeMobileOtp = async (userId: string): Promise<void> => {
   });
 
   logger.info(`Resent mobile change OTP for user ${userId}`);
-};
-
-// ===============================
-// Account Deletion
-// ===============================
-export const requestAccountDeletion = async (
-  userId: string,
-  currentSessionId?: string
-): Promise<void> => {
-  const user = await prisma.user.findUnique({ where: { id: userId } });
-  if (!user) throw new AppError('User not found', 404, 'USER_NOT_FOUND');
-
-  // An employer's team seats end now; an owner with a team hands the
-  // company over first (refused with OWNER_HAS_TEAM)
-  if (user.role === 'EMPLOYER') {
-    const { releaseSeatsForDeletedAccount } = await import('./team.service');
-    await releaseSeatsForDeletedAccount(userId);
-  }
-
-  await prisma.user.update({
-    where: { id: userId },
-    data: { deletionRequestedAt: new Date() },
-  });
-
-  // Revoke all tokens and sessions
-  await revokeAllUserTokens(userId);
-  const ended = await sessionService.revokeAllSessions(userId);
-  // This browser is signing out already; tell the others now.
-  void sessionService.announceEnded(
-    { sessionIds: ended.filter((id) => id !== currentSessionId) },
-    'revoked'
-  );
-
-  // Notify user (email + in-app)
-  void import('./notification.service')
-    .then(({ notificationService }) => {
-      return notificationService.notifyAccountDeletionRequested(userId);
-    })
-    .catch(() => {});
-
-  logger.info(`Account deletion requested for user ${userId}`);
 };

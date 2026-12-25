@@ -349,7 +349,7 @@ An invoice whose PDF was never made is made when its customer opens it, as befor
   - Plain same-origin links to the API routes where the file is ours and may be large: invoices, the Resume Builder's "Your resume is ready" dialog (it linked the stored address), and the export download. The browser downloads these itself, with no 30-second limit, and the proxy streams file answers instead of holding them whole.
 - **`openDocumentInNewTab` shows only PDFs, raster images, text and MP4/WebM video.** A `blob:` address runs with the site's origin, so any other file is saved under its own name instead, never opened. A fetched file now keeps the name the API sent.
 - **The proxy passes a file's own policy on** (the website's middleware no longer puts the page policy on `/api/proxy/`, which would have won), and after a token refresh it passes the same safe headers as any other answer (it used to drop the file name).
-- **The personal data export** (the JSON emailed to a person) says where to download their résumé and PDFs instead of listing the stored addresses, which are no longer served.
+- **The personal data export** (the JSON emailed to a person) says where to download their résumé and PDFs instead of listing the stored addresses, which are no longer served. *(Replaced on 23 Dec 2026: "Download my data" now makes a ZIP with the data and the person's own files, kept privately at `account-exports/<userId>/<exportId>/` for 7 days and downloaded signed in, `GET /auth/me/data-export/:id/file`. The daily export clean-up deletes it, and so does deleting the account.)*
 - **`connect-src`** allows every bucket host of the account. The live `NEXT_PUBLIC_R2_UPLOAD_ORIGIN` is the public bucket's host, and a signed upload to the private bucket would otherwise be blocked.
 - **Exports (R-D6).** A finished export is kept at `exports/<userId>/<exportId>/<file>` or `resume-exports/…`. The email, the in-app notice and the WhatsApp button link `/employer/exports/<exportId>`, a signed-in page that downloads it for that employer only, for 7 days (deleted after 8). Exports made before the deploy keep their emailed links until those expire.
 
@@ -400,7 +400,7 @@ The owner's steps:
 
 1. **The private bucket's CORS rule**, the same as the public bucket's: `[{"AllowedOrigins":["https://hireadda.in","https://www.hireadda.in"],"AllowedMethods":["PUT"],"AllowedHeaders":["content-type"],"MaxAgeSeconds":3600}]`. **Done by the owner, 21 Dec 2026** (read back from a pod: identical to the public bucket's). It is all the browser needs. The only direct browser-to-bucket call for a private file is the WhatsApp console's large-attachment upload: a signed `PUT` with just `Content-Type`, no cookies, and no response headers read. Downloads come through the API, and signed download links open as page navigations, which CORS doesn't cover.
 2. **Its lifecycle rules** (R-D4):
-   - `exports/` and `resume-exports/`: 8 days;
+   - `exports/` and `resume-exports/`: 8 days (`account-exports/`, new on 23 Dec 2026, too: the app deletes these after 7 days, the rule is a safety net);
    - `wa-uploads/`: 1 day;
    - `ingest/`: 30 days;
    - `support-attachments/` and `email-inbound/`: 730 days;

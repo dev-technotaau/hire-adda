@@ -67,7 +67,7 @@ import {
 } from './catalog';
 import { firstPartyPageView, flushFirstParty, sendFirstParty } from './first-party';
 import { isHeatmapPreview, isNoTrackPath } from './no-track-path';
-import { pageShown } from './page-tracker';
+import { keepVisit, pageShown } from './page-tracker';
 import {
   loadTrackingConfig,
   tagEnabled,
@@ -742,6 +742,7 @@ function consentChanged(prefs?: Pick<ConsentPrefs, 'analytics' | 'marketing'>): 
   safe(() => {
     if (!choice.analytics && !choice.marketing) clearTrackingStorage();
     else touchVisit(window.location.pathname);
+    keepVisit();
   });
   safe(() =>
     sendFirstParty({

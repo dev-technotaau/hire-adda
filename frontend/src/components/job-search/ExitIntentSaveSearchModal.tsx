@@ -20,6 +20,9 @@ import Link from 'next/link';
 import { X, Bell } from 'lucide-react';
 import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
+import { ROUTES } from '@/constants/routes';
+import { continueAddress } from '@/lib/auth-intent';
+import { withRedirect } from '@/lib/safe-redirect';
 import { useAuthStore } from '@/store/auth.store';
 
 const STORAGE_KEY = 'ha_exit_intent_shown_at';
@@ -27,14 +30,14 @@ const COOLDOWN_DAYS = 30;
 
 interface Props {
   /**
-   * Optional payload describing the current search. Persisted to
-   * localStorage when the user clicks "Save this search" — picked up
-   * after sign-up to materialise the saved search server-side.
+   * Where the search is saved after signing up or in (InlineSignupCard's
+   * `saveSearchAt`). It was put in the browser's storage before, which no
+   * page read.
    */
-  searchSnapshot?: { type: 'JOB' | 'COMPANY'; filters: Record<string, unknown> };
+  saveSearchAt: string;
 }
 
-export default function ExitIntentSaveSearchModal({ searchSnapshot }: Props) {
+export default function ExitIntentSaveSearchModal({ saveSearchAt }: Props) {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const [open, setOpen] = useState(false);
 
@@ -73,18 +76,10 @@ export default function ExitIntentSaveSearchModal({ searchSnapshot }: Props) {
 
   if (isAuthenticated) return null;
 
+  const saveHere = continueAddress(saveSearchAt, 'save_search');
   const onSaveAndSignup = () => {
-    try {
-      if (searchSnapshot) {
-        localStorage.setItem('ha_pending_saved_search', JSON.stringify(searchSnapshot));
-      }
-    } catch {
-      // ignore
-    }
     setOpen(false);
-    // Redirect to register; the candidate page consumes
-    // `ha_pending_saved_search` after auth and creates the SavedSearch.
-    window.location.href = '/auth/register/candidate?action=save_search';
+    window.location.href = withRedirect(ROUTES.AUTH.REGISTER_CANDIDATE, saveHere);
   };
 
   return (
@@ -111,7 +106,7 @@ export default function ExitIntentSaveSearchModal({ searchSnapshot }: Props) {
         <p className="text-center text-xs text-[var(--text-muted)]">
           Already have an account?{' '}
           <Link
-            href="/auth/login/candidate?action=save_search"
+            href={withRedirect(ROUTES.AUTH.LOGIN_CANDIDATE, saveHere)}
             className="text-primary font-medium hover:underline"
           >
             Login to save

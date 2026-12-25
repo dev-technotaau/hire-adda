@@ -108,7 +108,14 @@ interface DigestPrefs {
 export interface DigestDecision {
   ok: boolean;
   /** Machine-readable reason, for logging and for the ops dashboard. */
-  reason?: 'opted_out' | 'not_due' | 'quiet_hours' | 'rate_capped' | 'no_profile';
+  reason?:
+    | 'opted_out'
+    | 'not_due'
+    | 'quiet_hours'
+    | 'rate_capped'
+    | 'no_profile'
+    /** They asked for the account to be deleted: only what concerns that reaches them */
+    | 'account_closing';
   /**
    * When a held send could go instead: when the cadence makes it due, when
    * quiet hours end, or when the daily budget frees a slot. Event-triggered
@@ -127,8 +134,13 @@ function quietWindowEnds(prefs: DigestPrefs, now: Date): Date {
 }
 
 /** Read the digest block out of the role-appropriate profile. */
-async function loadPrefs(userId: string): Promise<{ prefs: DigestPrefs; role: string } | null> {
-  const user = await prisma.user.findUnique({ where: { id: userId }, select: { role: true } });
+async function loadPrefs(
+  userId: string
+): Promise<{ prefs: DigestPrefs; role: string; closing: boolean } | null> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { role: true, deletionRequestedAt: true },
+  });
   if (!user) return null;
 
   let raw: unknown = null;
@@ -143,7 +155,11 @@ async function loadPrefs(userId: string): Promise<{ prefs: DigestPrefs; role: st
     const { employerNotificationPreferences } = await import('./employer-context.service');
     raw = await employerNotificationPreferences(userId);
   }
-  return { prefs: (raw as DigestPrefs) ?? {}, role: user.role };
+  return {
+    prefs: (raw as DigestPrefs) ?? {},
+    role: user.role,
+    closing: Boolean(user.deletionRequestedAt),
+  };
 }
 
 /** The cadence this user has chosen for a category, or its documented default. */
@@ -216,6 +232,7 @@ export async function canSend(
   try {
     const loaded = await loadPrefs(userId);
     if (!loaded) return { ok: false, reason: 'no_profile' };
+    if (loaded.closing) return { ok: false, reason: 'account_closing' };
 
     const cadence = resolveCadence(loaded.prefs, category);
     if (cadence === 'OFF') return { ok: false, reason: 'opted_out' };

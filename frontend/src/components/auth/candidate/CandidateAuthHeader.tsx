@@ -25,6 +25,7 @@ import {
 import { cn } from '@/lib/utils';
 import Logo from '@/components/common/Logo';
 import { ROUTES } from '@/constants/routes';
+import { PremiumSavingNote } from '@/components/billing/plan-terms/PremiumOffer';
 import { WHATSAPP_AVAILABILITY, WHATSAPP_SUPPORT } from '@/constants/support';
 import BrandIcon from '@/components/common/BrandIcon';
 import ContactModal from '@/components/support/ContactModal';
@@ -277,6 +278,7 @@ export default function CandidateAuthHeader({ mode }: { mode: 'login' | 'registe
                 >
                   <Tag className="h-3.5 w-3.5" />
                   See candidate plans
+                  <PremiumSavingNote className="ml-auto" />
                 </Link>
               </div>
             )}
@@ -376,6 +378,12 @@ export default function CandidateAuthHeader({ mode }: { mode: 'login' | 'registe
                         <Icon className="h-4 w-4" />
                       </div>
                       <span className="text-sm font-medium text-[var(--text)]">{item.label}</span>
+                      {item.badge === 'Premium' && (
+                        <PremiumSavingNote
+                          short
+                          className="ml-auto text-xs text-[var(--text-secondary)]"
+                        />
+                      )}
                     </Link>
                   </li>
                 );

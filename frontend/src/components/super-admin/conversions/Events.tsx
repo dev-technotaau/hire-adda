@@ -1,11 +1,14 @@
 'use client';
 
+import { useContext } from 'react';
 import { BarChart } from '@/components/charts';
 import Select from '@/components/ui/Select';
 import { fmtNum } from '@/components/super-admin/resume-insights/Overview';
 import { Panel } from '@/components/super-admin/search-insights/Overview';
+import { AD_PLATFORM_LABEL, DEVICE_LABEL } from '@/components/super-admin/visits/labels';
+import { Comparable } from '@/components/super-admin/visits/viz';
 import type { AttributionReport, AttributionRow, EventsReport } from '@/types/conversions';
-import { Change, dayLabel, fmtInr, td, th } from './Overview';
+import { Change, Converted, dayLabel, fmtInr, td, th } from './Overview';
 import Tooltip from '@/components/ui/Tooltip';
 
 const CATEGORY_LABEL: Record<string, string> = {
@@ -25,12 +28,13 @@ export function Events({
   name: string;
   onName: (name: string) => void;
 }) {
+  const comparable = useContext(Comparable);
   const names = [...new Map(data.totals.map((t) => [t.name, t.label])).entries()];
   return (
     <div className="space-y-6">
       <Panel
         title="Every event"
-        note="All events Hire Adda kept in the period: API = recorded by the server, Browser = sent by the page."
+        note="All events Hire Adda kept in the period, but for what staff did: API = recorded by the server, Browser = sent by the page. The small print is the event's name in the code."
       >
         <div className="-mx-4 max-h-[28rem] overflow-auto sm:mx-0">
           <table className="w-full min-w-[560px]">
@@ -40,7 +44,7 @@ export function Events({
                 <th className={th}>Kind</th>
                 <th className={th}>From</th>
                 <th className={`${th} text-right`}>Count</th>
-                <th className={th}>Change</th>
+                {comparable && <th className={th}>Change</th>}
               </tr>
             </thead>
             <tbody>
@@ -61,9 +65,11 @@ export function Events({
                   <td className={`${td} text-xs`}>{CATEGORY_LABEL[t.category] ?? t.category}</td>
                   <td className={`${td} text-xs`}>{t.source === 'SERVER' ? 'API' : 'Browser'}</td>
                   <td className={`${td} text-right tabular-nums`}>{fmtNum(t.count)}</td>
-                  <td className={`${td} text-xs`}>
-                    <Change now={t.count} before={t.previous} />
-                  </td>
+                  {comparable && (
+                    <td className={`${td} text-xs`}>
+                      <Change now={t.count} before={t.previous} />
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -75,7 +81,7 @@ export function Events({
         <Select
           options={[
             { value: '', label: 'Choose an event' },
-            ...names.map(([value, label]) => ({ value, label: `${label} (${value})` })),
+            ...names.map(([value, label]) => ({ value, label })),
           ]}
           value={name}
           onChange={onName}
@@ -105,7 +111,7 @@ export function Events({
 
       <Panel
         title="Latest events"
-        note="The last 100, newest first: for checking that tracking works. No names, emails or ids: who sent them isn't shown."
+        note="The last 100, newest first, staff's own among them: for checking that tracking works. No names, emails or ids: who sent them isn't shown."
       >
         <div className="-mx-4 max-h-[32rem] overflow-auto sm:mx-0">
           <table className="w-full min-w-[820px]">
@@ -134,13 +140,20 @@ export function Events({
                       second: '2-digit',
                     })}
                   </td>
-                  <td className={`${td} font-mono text-xs`}>{r.name}</td>
+                  <td className={`${td} text-xs`}>
+                    {r.label}
+                    {r.byStaff && <span className="text-[var(--text-muted)]"> (by staff)</span>}
+                  </td>
                   <td className={`${td} text-xs`}>
                     {[r.subject, r.step].filter(Boolean).join(' › ') || '—'}
                   </td>
                   <td className={`${td} text-xs`}>{r.source === 'SERVER' ? 'API' : 'Browser'}</td>
-                  <td className={`${td} text-xs`}>{r.role?.toLowerCase() ?? '—'}</td>
-                  <td className={`${td} text-xs capitalize`}>{r.device ?? '—'}</td>
+                  <td className={`${td} text-xs`}>
+                    {r.role?.toLowerCase().replace(/_/g, ' ') ?? '—'}
+                  </td>
+                  <td className={`${td} text-xs`}>
+                    {r.device ? (DEVICE_LABEL[r.device] ?? r.device) : '—'}
+                  </td>
                   <td className={`${td} text-xs`}>{r.trafficSource}</td>
                   <td className={`${td} max-w-[220px] truncate font-mono text-xs`}>
                     <Tooltip content={r.path ?? ''}>
@@ -160,28 +173,13 @@ export function Events({
   );
 }
 
-const CLICK_LABEL: Record<string, string> = {
-  gclid: 'Google Ads',
-  gbraid: 'Google Ads (iOS app)',
-  wbraid: 'Google Ads (iOS web)',
-  fbclid: 'Meta (Facebook, Instagram)',
-  msclkid: 'Microsoft Advertising',
-  ttclid: 'TikTok',
-  li_fat_id: 'LinkedIn',
-  twclid: 'X',
-  rdt_cid: 'Reddit',
-  ScCid: 'Snapchat',
-  epik: 'Pinterest',
-  qclid: 'Quora',
-};
-
 /** Where visits and conversions came from: sources, campaigns, landing pages, ad clicks */
 export function Attribution({ data }: { data: AttributionReport }) {
   return (
     <div className="space-y-6">
       <Panel
         title="Ad clicks"
-        note="Visits that arrived from an ad (the ad platform's click id was in the address; only its kind is kept), and what they led to."
+        note="Visits from an ad, known by the tag its platform adds to the address (only its kind is kept), and what they led to. Facebook, Instagram and Pinterest tag ordinary links too, so theirs count here only when the link says it was paid for, such as utm_medium=paid_social. The rest are under Sources."
       >
         {data.paidClicks.length ? (
           <div className="-mx-4 overflow-x-auto sm:mx-0">
@@ -197,7 +195,7 @@ export function Attribution({ data }: { data: AttributionReport }) {
                 {data.paidClicks.map((p) => (
                   <tr key={p.type} className="border-t border-[var(--border)]">
                     <td className={td}>
-                      {CLICK_LABEL[p.type] ?? p.type}{' '}
+                      {AD_PLATFORM_LABEL[p.type] ?? p.type}{' '}
                       <span className="font-mono text-[11px] text-[var(--text-muted)]">
                         {p.type}
                       </span>
@@ -217,7 +215,7 @@ export function Attribution({ data }: { data: AttributionReport }) {
       </Panel>
       <AttributionTable
         title="Sources"
-        note="utm_source / utm_medium, else the referring site / referral, else (direct) / (none)."
+        note="The link's utm_source / utm_medium. Without them: the ad platform, else the referring site / referral, else (direct) / (none). “facebook or instagram” is a link clicked there when the browser didn't say which site; “pwa / app” is Hire Adda opened from its icon."
         rows={data.sources}
         conversions={data.conversions}
         keyLabel="Source / medium"
@@ -256,8 +254,10 @@ function AttributionTable({
   keyLabel: string;
   mono?: boolean;
 }) {
-  // Only the conversions any row has
+  // Only the conversions any row has. One visit can make several, so they can outnumber the visits
   const shown = conversions.filter((c) => rows.some((r) => r.conversions[c.name]));
+  // The API records some for visitors without cookies: it can't see where they landed
+  const nameOf = (key: string) => (key === '(not set)' ? 'Not known (no cookies)' : key);
   return (
     <Panel title={title} note={note}>
       {rows.length ? (
@@ -267,33 +267,37 @@ function AttributionTable({
               <tr>
                 <th className={th}>{keyLabel}</th>
                 <th className={`${th} text-right`}>Visits</th>
+                <th className={`${th} text-right`}>Converted</th>
+                <th className={`${th} text-right`}>All conversions</th>
+                <th className={`${th} text-right`}>Revenue</th>
                 {shown.map((c) => (
                   <th key={c.name} className={`${th} text-right`}>
                     {c.label}
                   </th>
                 ))}
-                <th className={`${th} text-right`}>All</th>
-                <th className={`${th} text-right`}>Revenue</th>
               </tr>
             </thead>
             <tbody>
               {rows.map((r) => (
                 <tr key={r.key} className="border-t border-[var(--border)]">
                   <td className={`${td} ${mono ? 'font-mono text-xs' : ''} max-w-[260px] truncate`}>
-                    <Tooltip content={r.key}>
-                      <span className="block truncate">{r.key}</span>
+                    <Tooltip content={nameOf(r.key)}>
+                      <span className="block truncate">{nameOf(r.key)}</span>
                     </Tooltip>
                   </td>
                   <td className={`${td} text-right tabular-nums`}>{fmtNum(r.visits)}</td>
+                  <td className={`${td} text-right whitespace-nowrap tabular-nums`}>
+                    <Converted visits={r.visits} converting={r.converting} />
+                  </td>
+                  <td className={`${td} text-right font-medium tabular-nums`}>{fmtNum(r.total)}</td>
+                  <td className={`${td} text-right tabular-nums`}>
+                    {r.revenue ? fmtInr(r.revenue) : '—'}
+                  </td>
                   {shown.map((c) => (
                     <td key={c.name} className={`${td} text-right tabular-nums`}>
                       {fmtNum(r.conversions[c.name] ?? 0)}
                     </td>
                   ))}
-                  <td className={`${td} text-right font-medium tabular-nums`}>{fmtNum(r.total)}</td>
-                  <td className={`${td} text-right tabular-nums`}>
-                    {r.revenue ? fmtInr(r.revenue) : '—'}
-                  </td>
                 </tr>
               ))}
             </tbody>

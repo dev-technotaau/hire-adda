@@ -382,6 +382,41 @@ function fileNameFor(candidateName: string, mimeType: string, originalName?: str
   return `${base}_CV${ext}`;
 }
 
+/** A stored resume's file. 404 RESUME_FILE_MISSING when it is gone. */
+export async function readResume(url: string, applicationId?: string | null): Promise<Buffer> {
+  const { fetchResumeBuffer } = await import('./resume-watermark.service');
+  const { StorageFileMissingError, extractR2KeyFromUrl } = await import('./storage.service');
+  // Only our storage, or Cloudinary for resumes from before it: the server
+  // fetches this address, so never one from anywhere else (only our uploads
+  // set it, and this keeps it that way)
+  if (!extractR2KeyFromUrl(url)) {
+    let host = '';
+    try {
+      const u = new URL(url);
+      host = u.protocol === 'https:' ? u.hostname : '';
+    } catch {
+      host = '';
+    }
+    if (!/(^|\.)cloudinary\.com$/.test(host)) {
+      throw new AppError('This resume can’t be downloaded.', 404, 'RESUME_FILE_MISSING');
+    }
+  }
+  try {
+    return await fetchResumeBuffer(url);
+  } catch (err) {
+    if (err instanceof StorageFileMissingError) {
+      throw new AppError(
+        applicationId
+          ? 'The resume sent with this application is no longer available.'
+          : "This candidate's resume is no longer available: they may have replaced it.",
+        404,
+        'RESUME_FILE_MISSING'
+      );
+    }
+    throw err;
+  }
+}
+
 /**
  * The CV an employer takes out: fetched, stamped and recorded under a new
  * reference. 404 when the file is gone; the record is written before the
@@ -394,39 +429,7 @@ export async function handOutCv(h: CvHandout): Promise<{
   reference: string;
   stamped: boolean;
 }> {
-  const { fetchResumeBuffer } = await import('./resume-watermark.service');
-  const { StorageFileMissingError, extractR2KeyFromUrl } = await import('./storage.service');
-  // Only our storage, or Cloudinary for resumes from before it: the server
-  // fetches this address, so never one from anywhere else (only our uploads
-  // set it, and this keeps it that way)
-  if (!extractR2KeyFromUrl(h.url)) {
-    let host = '';
-    try {
-      const u = new URL(h.url);
-      host = u.protocol === 'https:' ? u.hostname : '';
-    } catch {
-      host = '';
-    }
-    if (!/(^|\.)cloudinary\.com$/.test(host)) {
-      throw new AppError('This resume can’t be downloaded.', 404, 'RESUME_FILE_MISSING');
-    }
-  }
-  let original: Buffer;
-  try {
-    original = await fetchResumeBuffer(h.url);
-  } catch (err) {
-    if (err instanceof StorageFileMissingError) {
-      throw new AppError(
-        h.applicationId
-          ? 'The resume sent with this application is no longer available.'
-          : "This candidate's resume is no longer available: they may have replaced it.",
-        404,
-        'RESUME_FILE_MISSING'
-      );
-    }
-    throw err;
-  }
-  return stampAndRecord(original, h);
+  return stampAndRecord(await readResume(h.url, h.applicationId), h);
 }
 
 /** The same for a file already in hand (the bulk export reads its own). */
@@ -455,6 +458,11 @@ export async function stampAndRecord(
       createdAt: now,
     },
   });
+  // Reading the resume sent with an application is looking at it
+  if (h.company && h.applicationId) {
+    const { markApplicationsSeen } = await import('./application-seen');
+    await markApplicationsSeen(h.company.id, { applicationId: h.applicationId });
+  }
   const mimeType = stamped.mimeType ?? 'application/octet-stream';
   return {
     buffer: stamped.buffer,

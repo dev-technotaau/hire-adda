@@ -195,7 +195,7 @@ class ReportService {
       'Salary Range',
       'Experience',
       'Applications',
-      'Views',
+      'Visits',
       'Created At',
       'Expires At',
     ];

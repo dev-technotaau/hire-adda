@@ -34,6 +34,7 @@ import {
   type RefundRequest,
 } from '@prisma/client';
 import { initiateRefund, REFUNDABLE_PAYMENT_STATUSES } from './refund.service';
+import { planNameOf } from './plan-terms';
 import { settleWorkItem, workItem } from './staff-work-items';
 import { env } from '../config/env';
 import { BadRequestError, ConflictError, NotFoundError } from '../exceptions';
@@ -281,6 +282,7 @@ export interface RefundRequestWithContext extends RefundRequest {
     currency: string;
     status: OrderStatus;
     paidAt: Date | null;
+    termMonths: number | null;
     plan: { code: string; name: string; category: string };
   };
   refund: {
@@ -300,6 +302,7 @@ const REQUEST_CONTEXT_INCLUDE = {
       currency: true,
       status: true,
       paidAt: true,
+      termMonths: true,
       plan: { select: { code: true, name: true, category: true } },
       // An Assisted Hiring order: how far the work got (reviewers weigh it;
       // the refund policy excludes a fully delivered shortlist)
@@ -621,7 +624,7 @@ async function notifySuperAdminsOfRequest(id: string): Promise<void> {
   // The email it listed and never sent (11 Nov 2026)
   const email = refundRequestStaffEmail({
     customerName: who,
-    planName: request.order.plan.name,
+    planName: planNameOf(request.order),
     amountPaise: request.amountPaise,
     receiptNumber: request.order.receiptNumber,
     reason: request.userReason,
@@ -633,7 +636,7 @@ async function notifySuperAdminsOfRequest(id: string): Promise<void> {
     await notificationService
       .send({
         userId: admin.id,
-        title: `Refund request: ${formatINR(request.amountPaise)} — ${request.order.plan.name}`,
+        title: `Refund request: ${formatINR(request.amountPaise)} — ${planNameOf(request.order)}`,
         message: `${who} requested a refund on order ${request.order.receiptNumber}.${
           request.withinWindow ? '' : ' OUTSIDE the refund window (goodwill decision).'
         } Reason: ${request.userReason}`,
@@ -679,17 +682,17 @@ async function notifyRequester(id: string, kind: BillingNotificationKind): Promi
     refId: request.id,
     title: isReject ? 'Refund request declined' : 'Refund request received',
     message: isReject
-      ? `Your refund request of ${formatINR(request.amountPaise)} for ${request.order.plan.name} was not approved.${
+      ? `Your refund request of ${formatINR(request.amountPaise)} for ${planNameOf(request.order)} was not approved.${
           request.reviewNotes ? ` Reason: ${request.reviewNotes}` : ''
         }`
-      : `We've received your refund request of ${formatINR(request.amountPaise)} for ${request.order.plan.name}. Our team reviews requests within 2 business days.`,
+      : `We've received your refund request of ${formatINR(request.amountPaise)} for ${planNameOf(request.order)}. Our team reviews requests within 2 business days.`,
     link: `/billing/orders/${request.orderId}`,
     metadata: {
       orderId: request.orderId,
       planCode: request.order.plan.code,
       // `planName` / `receiptNumber` / `reviewNotes` are read by the email
       // templates in billing-notification.service — keep them in sync there.
-      planName: request.order.plan.name,
+      planName: planNameOf(request.order),
       receiptNumber: request.order.receiptNumber,
       reviewNotes: request.reviewNotes,
       amountPaise: request.amountPaise,

@@ -16,6 +16,7 @@ import { entryPointsReport } from '../tracking/visits/ctas';
 import { geoReport } from '../tracking/visits/geo';
 import { heatmapReport } from '../tracking/visits/heatmap';
 import { problemsReport } from '../tracking/visits/problems';
+import { periodReport } from '../tracking/visits/period';
 import { listSessions, sessionTimeline } from '../tracking/visits/sessions';
 import {
   actOnAlert,
@@ -52,6 +53,8 @@ const send =
     }
   };
 
+/** GET /visits/period — how many visits are left out, and whether there is a period before to compare */
+export const period = send((req) => periodReport(scope(req)));
 /** GET /visits/traffic */
 export const traffic = send((req) => trafficReport(scope(req)));
 /** GET /visits/pages */

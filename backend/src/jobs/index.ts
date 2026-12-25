@@ -22,7 +22,7 @@ import './stale-profile.queue';
 import './untouched-profile.queue';
 import './employer-onboarding-reminder.queue';
 import './contact-verification-reminder.queue';
-import './view-counter-flush.queue';
+import './job-visits.queue';
 import './kafka-event-retention.queue';
 import './job-match-retention.queue';
 import './company-claim-maintenance.queue';
@@ -53,6 +53,7 @@ import './admin-pbac-cron.queue';
 import './search-upkeep.queue';
 import './visitor-analytics.queue';
 import './community.queue';
+import './account-deletion.queue';
 import './agent-traffic.queue';
 
 // Registers the recurring jobs the queue files above declared

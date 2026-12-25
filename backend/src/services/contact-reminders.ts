@@ -121,6 +121,7 @@ async function dueAccounts(limit: number): Promise<DueAccount[]> {
     FROM "User" u
     WHERE u.role IN ('CANDIDATE', 'EMPLOYER')
       AND u."isActive" AND NOT u."isSuspended" AND u."isEmailVerified"
+      AND u."deletionRequestedAt" IS NULL
       AND u."createdAt" <= now() - interval '1 day'
       AND u."createdAt" > now() - interval '8 days'
       AND (NOT u."isMobileVerified" OR NOT u."isWhatsappVerified")

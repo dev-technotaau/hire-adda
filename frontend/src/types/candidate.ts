@@ -10,6 +10,7 @@ import type {
   DrivingLicenseType,
 } from './job';
 import type { ImageVariants } from './admin';
+import type { LastWeek } from './analytics-page';
 import type { MatchSummary } from './match';
 
 export type Gender = 'MALE' | 'FEMALE' | 'NON_BINARY' | 'PREFER_NOT_TO_SAY' | 'OTHER';
@@ -71,6 +72,13 @@ export type CandidateEmployerViewPreview = CandidateProfile & {
     anonymousToEmployers?: boolean;
   };
 };
+
+/** A resume a candidate sent a company with an application (backend services/sent-resume.ts) */
+export interface SentResume {
+  applicationId: string;
+  jobTitle: string;
+  sentAt: string;
+}
 
 export interface CandidateProfile {
   /**
@@ -143,6 +151,22 @@ export interface CandidateProfile {
   category: ReservationCategory | null;
   bio: string | null;
   resume: string | null;
+  /**
+   * An employer's page of the candidate (22 Dec 2026): the resumes they sent
+   * this company with their applications, the newest first
+   */
+  sentResumes?: SentResume[];
+  /**
+   * With `sentResumes`: their profile's resume now. SAME: the newest one they
+   * sent; OPEN: another, which this company may open too; NOT_SHARED:
+   * another, which it may not (applying shares the one sent); null: none
+   */
+  currentResume?: 'SAME' | 'OPEN' | 'NOT_SHARED' | null;
+  /**
+   * Candidate cards (search, saved list): when the resume the card's button
+   * opens was sent to this company. Absent: it's their profile's
+   */
+  resumeSentAt?: string | null;
   resumeOriginalName: string | null;
   resumeSize: number | null;
   resumeMimeType: string | null;
@@ -634,22 +658,15 @@ export interface CandidateDashboard {
   }>;
 }
 
-export interface CandidateAnalytics {
-  summary: {
-    totalApplications: number;
-    activeApplications: number;
-    interviewRate: number;
-    offerRate: number;
-    profileViews: number;
-    profileScore: number;
-    savedJobs: number;
-    avgResponseDays: number | null;
-  };
-  previousPeriodSummary?: { totalApplications: number; profileViews: number } | null;
+/** The dashboard's charts, the last 12 weeks (backend analytics/candidate/dashboard.ts) */
+export interface CandidateDashboardAnalytics {
+  summary: { offerRate: number; avgResponseDays: number | null };
   funnel: Record<string, number>;
+  /** Each week; none when nothing happened in all of them */
   trends: Array<{ period: string; applications: number; profileViews: number }>;
+  /** Absent while a release is on its way and the server is still the one before */
+  lastWeek?: { applications: LastWeek; profileViews: LastWeek };
   statusDistribution: Array<{ status: string; count: number }>;
-  sourceDistribution: Array<{ source: string; count: number }>;
   topSkillsInDemand: Array<{ skill: string; count: number; youHave: boolean }>;
   salaryInsights: {
     yourExpected: { min: number; max: number };
@@ -662,17 +679,6 @@ export interface CandidateAnalytics {
     status: string;
     date: string;
   }>;
-  dayOfWeekDistribution?: Array<{ day: string; count: number }>;
-  responseTimeDistribution?: Array<{ bucket: string; count: number }>;
-  sourceEffectiveness?: Array<{
-    source: string;
-    total: number;
-    interviews: number;
-    offers: number;
-    hires: number;
-    interviewRate: number;
-  }>;
-  locationDistribution?: Array<{ location: string; count: number }>;
 }
 
 export type AlertFrequency = 'INSTANT' | 'DAILY' | 'WEEKLY' | 'OFF';

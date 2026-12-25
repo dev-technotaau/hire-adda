@@ -1,15 +1,22 @@
 'use client';
 
+import { useContext } from 'react';
 import { Loader2, TrendingDown } from 'lucide-react';
 import { fmtNum, fmtPct } from '@/components/super-admin/resume-insights/Overview';
 import { Panel } from '@/components/super-admin/search-insights/Overview';
+import { DEVICE_LABEL } from '@/components/super-admin/visits/labels';
+import { Comparable, fmtCount } from '@/components/super-admin/visits/viz';
 import { cn } from '@/lib/utils';
 import type { FunnelReport, FunnelSummary } from '@/types/conversions';
 import { td, th } from './Overview';
 
-const BAR = '#2a78d6';
+/** A step's bar: those who went on (the length of the next bar), those who left, those who put it off */
+const WENT_ON = '#2a78d6';
+const LEFT = '#efa7a0';
+const PUT_OFF = '#b8b7b0';
 
-function fmtDuration(seconds: number | null): string {
+/** "28s", "4m", "1.5h", "2d" */
+export function fmtDuration(seconds: number | null): string {
   if (seconds === null) return '—';
   if (seconds < 60) return `${seconds}s`;
   if (seconds < 3600) return `${Math.round(seconds / 60)}m`;
@@ -27,6 +34,7 @@ export function FunnelList({
   selected: string;
   onSelect: (id: string) => void;
 }) {
+  const comparable = useContext(Comparable);
   return (
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
       {funnels.map((f) => (
@@ -48,12 +56,17 @@ export function FunnelList({
           </p>
           <p className="text-xs text-[var(--text-secondary)]">
             {fmtNum(f.completed)} of {fmtNum(f.started)} finished
-            {f.previousRate !== null && ` · was ${fmtPct(f.previousRate)}`}
+            {comparable &&
+              f.previousRate !== null &&
+              ` · ${fmtPct(f.previousRate)} in the period before`}
           </p>
-          {f.biggestDropStep && (
-            <p className="text-error mt-2 inline-flex items-center gap-1 text-xs">
-              <TrendingDown className="h-3 w-3" aria-hidden="true" />
-              Most leave before: {f.biggestDropStep}
+          {f.biggestDrop && (
+            <p className="text-error mt-2 flex items-start gap-1 text-xs">
+              <TrendingDown className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
+              <span>
+                Most leave at: {f.biggestDrop.step} ({fmtNum(f.biggestDrop.left)} of{' '}
+                {fmtNum(f.biggestDrop.of)})
+              </span>
             </p>
           )}
         </button>
@@ -62,7 +75,16 @@ export function FunnelList({
   );
 }
 
-/** One funnel, step by step: how many reached each, where they left, how long it took */
+function Key({ colour, children }: { colour: string; children: string }) {
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <span className="h-2.5 w-2.5 rounded-sm" style={{ background: colour }} aria-hidden="true" />
+      {children}
+    </span>
+  );
+}
+
+/** One funnel, step by step: how many got there, how many left there and how many went on */
 export function FunnelDetail({ report, loading }: { report?: FunnelReport; loading: boolean }) {
   if (loading && !report) {
     return (
@@ -72,69 +94,125 @@ export function FunnelDetail({ report, loading }: { report?: FunnelReport; loadi
     );
   }
   if (!report) return null;
-  const max = Math.max(1, report.started);
+  const { steps, started } = report;
+  const part = (n: number) => ({ width: `${n ? Math.max(0.5, (n / started) * 100) : 0}%` });
 
   return (
     <div className="space-y-6">
       <Panel
         title={`${report.label}: step by step`}
-        note={`${report.description} A journey is a visit (one page load without consent); each step counts the journeys that reached it. Optional steps aren't shown to everyone.`}
+        note={`${report.description} ${report.byPerson ? 'Each person counts once, even over several visits.' : 'Each visit counts once.'}`}
       >
-        {report.started === 0 ? (
+        {started === 0 ? (
           <p className="py-8 text-center text-sm text-[var(--text-muted)]">
             Nobody started this in the period.
           </p>
         ) : (
-          <ol className="space-y-3">
-            {report.steps.map((s, i) => (
-              <li key={s.key}>
-                <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
-                  <span className="font-medium text-[var(--text)]">
-                    {i + 1}. {s.label}
-                    {s.optional && (
-                      <span className="ml-1.5 text-xs font-normal text-[var(--text-muted)]">
-                        (optional)
+          <>
+            <div className="mb-4 space-y-2 rounded-lg bg-[var(--bg-secondary)] p-3 text-xs text-[var(--text-secondary)]">
+              <p>
+                Each row is everyone who got at least that far. Take away those who stopped there,
+                and you have the next row.
+              </p>
+              <p className="flex flex-wrap gap-x-4 gap-y-1">
+                <Key colour={WENT_ON}>Went on</Key>
+                <Key colour={LEFT}>Left at this step</Key>
+                {steps.some((s) => s.skippedHere > 0) && (
+                  <Key colour={PUT_OFF}>Chose “Skip for now”</Key>
+                )}
+              </p>
+            </div>
+            <ol className="space-y-4">
+              {steps.map((s, i) => {
+                const next = steps[i + 1];
+                const wentOn = next ? next.journeys : s.journeys;
+                return (
+                  <li key={s.key}>
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
+                      <span className="font-medium text-[var(--text)]">
+                        {i + 1}. {s.label}
+                        {s.optional && (
+                          <span className="ml-1.5 text-xs font-normal text-[var(--text-muted)]">
+                            (optional)
+                          </span>
+                        )}
                       </span>
-                    )}
-                  </span>
-                  <span className="text-xs text-[var(--text-secondary)] tabular-nums">
-                    {fmtNum(s.journeys)} · {fmtPct(s.fromStart)} of starts
-                    {i > 0 &&
-                      s.fromPrevious !== null &&
-                      ` · ${fmtPct(s.fromPrevious)} of the step before`}
-                    {i > 0 && ` · after ${fmtDuration(s.medianSeconds)}`}
-                  </span>
-                </div>
-                <div className="mt-1 h-3 overflow-hidden rounded-r bg-[var(--bg-tertiary)]">
-                  <div
-                    className="h-full rounded-r"
-                    style={{
-                      width: `${Math.max(s.journeys ? 1 : 0, (s.journeys / max) * 100)}%`,
-                      background: BAR,
-                      opacity: s.optional ? 0.55 : 1,
-                    }}
-                  />
-                </div>
-                {s.leftHere > 0 && (
-                  <p className="text-error mt-1 inline-flex items-center gap-1 text-xs">
-                    <TrendingDown className="h-3 w-3" aria-hidden="true" />
-                    {fmtNum(s.leftHere)} left at this step
+                      <span className="text-xs text-[var(--text-secondary)] tabular-nums">
+                        <span className="text-sm font-semibold text-[var(--text)]">
+                          {fmtNum(s.journeys)}
+                        </span>{' '}
+                        {next ? 'got here' : 'finished'} · {fmtPct(s.fromStart)}
+                      </span>
+                    </div>
+                    <div
+                      className="mt-1 flex h-3 gap-0.5 overflow-hidden rounded-r bg-[var(--bg-tertiary)]"
+                      aria-hidden="true"
+                    >
+                      <div style={{ ...part(wentOn), background: WENT_ON }} />
+                      {s.leftHere > 0 && <div style={{ ...part(s.leftHere), background: LEFT }} />}
+                      {s.skippedHere > 0 && (
+                        <div style={{ ...part(s.skippedHere), background: PUT_OFF }} />
+                      )}
+                    </div>
+                    <p className="mt-1 flex flex-wrap gap-x-3 text-xs text-[var(--text-secondary)] tabular-nums">
+                      {s.leftHere > 0 && (
+                        <span className="text-error inline-flex items-center gap-1 font-medium">
+                          <TrendingDown className="h-3 w-3" aria-hidden="true" />
+                          {fmtNum(s.leftHere)} left here
+                        </span>
+                      )}
+                      {s.skippedHere > 0 && (
+                        <span>{fmtNum(s.skippedHere)} chose “Skip for now”</span>
+                      )}
+                      {next && <span>{fmtNum(wentOn)} went on</span>}
+                      {i > 0 && s.medianSeconds !== null && (
+                        <span className="text-[var(--text-muted)]">
+                          usually {fmtDuration(s.medianSeconds)} after starting
+                        </span>
+                      )}
+                      {s.optional && s.shownTo < s.journeys && (
+                        <span className="text-[var(--text-muted)]">
+                          {s.shownTo
+                            ? `shown to ${fmtNum(s.shownTo)} of them, the others go straight past it`
+                            : 'nobody needed this step'}
+                        </span>
+                      )}
+                    </p>
+                  </li>
+                );
+              })}
+            </ol>
+            {(report.idleVisits > 0 || report.byPerson) && (
+              <div className="mt-4 space-y-1 border-t border-[var(--border)] pt-3 text-xs text-[var(--text-muted)]">
+                {report.idleVisits > 0 && (
+                  <p>
+                    Not counted: {fmtCount(report.idleVisits, 'automated visit')}, in which nobody
+                    clicked, typed or moved the mouse.
                   </p>
                 )}
-              </li>
-            ))}
-          </ol>
+                {report.byPerson && (
+                  <p>
+                    Someone who declined cookies can’t be recognised on their next visit, so they
+                    may count more than once.
+                  </p>
+                )}
+              </div>
+            )}
+          </>
         )}
       </Panel>
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Panel title="By device" note="Started and finished, by the device of the visit.">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <Panel title="By device" note="Started and finished, by the device they began on.">
           <BreakdownTable
-            rows={report.byDevice.map((r) => ({ ...r, key: r.device }))}
+            rows={report.byDevice.map((r) => ({
+              ...r,
+              key: DEVICE_LABEL[r.device] ?? r.device,
+            }))}
             label="Device"
           />
         </Panel>
-        <Panel title="By source" note="Started and finished, by where the visit came from.">
+        <Panel title="By source" note="Started and finished, by where they came from.">
           <BreakdownTable
             rows={report.bySource.map((r) => ({ ...r, key: r.source }))}
             label="Source"
@@ -144,10 +222,13 @@ export function FunnelDetail({ report, loading }: { report?: FunnelReport; loadi
         {report.byStage && report.byStage.length > 0 && (
           <Panel
             title="By career stage"
-            note="Started and finished, by the stage the candidate chose (“not chosen”: left before choosing)."
+            note="Started and finished, by the stage the candidate chose (“Not chosen”: left before choosing)."
           >
             <BreakdownTable
-              rows={report.byStage.map((r) => ({ ...r, key: r.stage }))}
+              rows={report.byStage.map((r) => ({
+                ...r,
+                key: r.stage.charAt(0).toUpperCase() + r.stage.slice(1),
+              }))}
               label="Stage"
             />
           </Panel>
@@ -181,7 +262,7 @@ function BreakdownTable({
         <tbody>
           {rows.map((r) => (
             <tr key={r.key} className="border-t border-[var(--border)]">
-              <td className={`${td} capitalize`}>{r.key}</td>
+              <td className={td}>{r.key}</td>
               <td className={`${td} text-right tabular-nums`}>{fmtNum(r.started)}</td>
               <td className={`${td} text-right tabular-nums`}>{fmtNum(r.completed)}</td>
               <td className={`${td} text-right tabular-nums`}>

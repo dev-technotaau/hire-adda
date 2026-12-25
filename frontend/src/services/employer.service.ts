@@ -8,7 +8,7 @@ import type {
   EmployerDashboard,
   UpdateCompanyRequest,
   EngagementMetrics,
-  EmployerAnalytics,
+  EmployerDashboardAnalytics,
   OfficePhotoList,
   OfficePhotoText,
 } from '@/types/employer';
@@ -247,21 +247,9 @@ export const employerService = {
     return res.data;
   },
 
-  async getAnalytics(filters?: {
-    startDate?: string;
-    endDate?: string;
-    groupBy?: string;
-  }): Promise<ApiResponse<EmployerAnalytics>> {
-    const qs = filters ? buildQueryString(filters as Record<string, string | undefined>) : '';
-    const res = await api.get(`${API.EMPLOYERS.ANALYTICS}${qs}`);
-    return res.data;
-  },
-
-  async exportAnalytics(filters?: { startDate?: string; endDate?: string }): Promise<Blob> {
-    const qs = filters ? buildQueryString(filters as Record<string, string | undefined>) : '';
-    const res = await api.get(`${API.EMPLOYERS.ANALYTICS_EXPORT}${qs}`, {
-      responseType: 'blob',
-    });
+  /** The dashboard's charts, the last 12 weeks (the Analytics page has its own service) */
+  async getDashboardAnalytics(): Promise<ApiResponse<EmployerDashboardAnalytics>> {
+    const res = await api.get(API.EMPLOYERS.ANALYTICS_DASHBOARD);
     return res.data;
   },
 

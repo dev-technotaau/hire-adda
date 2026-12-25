@@ -162,7 +162,7 @@ export default function Attention({
 
       <Panel
         title="What is watched"
-        note="The rules the hourly check runs. An alert clears itself once its rule no longer finds it."
+        note="The rules the hourly check runs. Automated visits don't count, but for the tracker's own rule. An alert clears itself once its rule no longer finds it."
       >
         {data.rules.length ? (
           <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">

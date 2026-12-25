@@ -40,7 +40,14 @@ export const API = {
     FIREBASE_LOGIN: '/auth/firebase-login',
     GOOGLE: '/auth/google',
     LINKEDIN: '/auth/linkedin',
+    /** "Download my data": ask for it (POST), how it stands, and the file itself */
     DATA_EXPORT: '/auth/me/data-export',
+    DATA_EXPORT_STATUS: '/auth/me/data-export/status',
+    DATA_EXPORT_FILE: (id: string) => `/auth/me/data-export/${id}/file`,
+    /** Deleting the account: what it does (GET), ask for it (POST), keep it after all (DELETE) */
+    DELETION: '/auth/me/deletion',
+    /** The code an account with no password and no two-factor confirms it's them with */
+    DELETION_CODE: '/auth/me/deletion/code',
   },
   WHATSAPP: {
     // User-facing self-serve WhatsApp marketing opt-in (NOT super-admin gated)
@@ -58,6 +65,9 @@ export const API = {
     STAGE_ALERTS: '/candidates/me/stage-alerts',
     /** Pay for their role and level (F5, H4) */
     PAY_INSIGHTS: '/candidates/me/pay-insights',
+    ANALYTICS: '/candidates/me/analytics',
+    ANALYTICS_DASHBOARD: '/candidates/me/analytics/dashboard',
+    ANALYTICS_EXPORT: '/candidates/me/analytics/export',
     /** The links their menus show only for some candidates */
     MENU: '/candidates/me/menu',
     /** The fresher toolkit's content (FP2, FP4) */
@@ -119,6 +129,7 @@ export const API = {
     ENGAGEMENT_METRICS: '/employers/engagement-metrics',
     COMPLETENESS: '/employers/me/completeness',
     ANALYTICS: '/employers/analytics',
+    ANALYTICS_DASHBOARD: '/employers/analytics/dashboard',
     ANALYTICS_EXPORT: '/employers/analytics/export',
     SEARCH_CANDIDATES: '/employers/candidates/search',
     SAVE_CANDIDATE: (id: string) => `/saved-candidates/${id}/toggle`, // Matches saved-candidate.routes.ts
@@ -150,6 +161,7 @@ export const API = {
     SAVE: (id: string) => `/jobs/${id}/save`,
     HR_CONTACT: (id: string) => `/jobs/${id}/hr-contact`,
     SAVED: '/jobs/saved',
+    SAVED_IDS: '/jobs/saved/ids',
     APPLIED: '/jobs/applications/me',
     APPLIED_IDS: '/jobs/applications/me/ids',
     MY_JOBS: '/jobs/employer/my-jobs',
@@ -187,9 +199,15 @@ export const API = {
     DELETE: (id: string) => `/drafts/${id}`,
   },
   ADMIN: {
-    STATS: '/admin/stats',
-    COMPREHENSIVE_STATS: '/admin/stats/comprehensive',
-    ACTIVITY: '/admin/activity',
+    /** The dashboard both staff roles land on, each part by permission */
+    DASHBOARD: '/admin/dashboard',
+    DASHBOARD_LATEST: '/admin/dashboard/latest',
+    /** The System page (super admins) */
+    SYSTEM: '/admin/system',
+    SYSTEM_QUEUE_FAILED: (queue: string) =>
+      `/admin/system/queues/${encodeURIComponent(queue)}/failed`,
+    SYSTEM_QUEUE_RETRY: (queue: string, jobId: string) =>
+      `/admin/system/queues/${encodeURIComponent(queue)}/failed/${encodeURIComponent(jobId)}/retry`,
     USERS: '/admin/users',
     USER_DETAIL: (id: string) => `/admin/users/${id}`,
     DELETE_USER: (id: string) => `/admin/users/${id}`,
@@ -199,18 +217,17 @@ export const API = {
     MODERATE_JOB: (id: string) => `/admin/jobs/${id}/status`,
     FLAG_JOB: (id: string) => `/admin/jobs/${id}/flag`,
     ANALYTICS: '/admin/analytics',
+    ANALYTICS_EXPORT: '/admin/analytics/export',
     AUDIT_LOGS: '/admin/audit-logs',
     EMAIL_TEMPLATES: '/admin/email-templates',
     EMAIL_TEMPLATES_PREVIEW: '/admin/email-templates/preview',
     EMAIL_TEMPLATES_TEST: '/admin/email-templates/test',
     KAFKA_EVENTS: '/admin/kafka-events',
     KAFKA_DLQ: '/admin/kafka-dlq',
+    KAFKA_DLQ_ITEM: (id: string) => `/admin/kafka-dlq/${id}`,
     KAFKA_DLQ_REPLAY: (id: string) => `/admin/kafka-dlq/${id}/replay`,
     KAFKA_REPLAY: '/admin/kafka-replay',
-    LIVE_COUNTERS: '/admin/live-counters',
-    ONLINE_STATS: '/admin/online-stats',
-    TRENDING: '/admin/trending',
-    DAILY_ACTIVE_USERS: '/admin/stats/daily-active-users',
+    KAFKA_REPLAY_PREVIEW: '/admin/kafka-replay/preview',
     MODERATION_KEYWORDS: '/admin/moderation/keywords',
     MODERATION_KEYWORD_DELETE: (keyword: string) =>
       `/admin/moderation/keywords/${encodeURIComponent(keyword)}`,
@@ -951,8 +968,6 @@ export const API = {
     PARSE_RESUME: '/candidates/me/resume/parse',
     PARSED_RESUME: '/candidates/me/resume/parsed',
     RESUME_PARSE_QUOTA: '/candidates/me/resume/parse-quota',
-    ANALYTICS: '/candidates/me/analytics',
-    ANALYTICS_EXPORT: '/candidates/me/analytics/export',
     JOB_ALERTS: '/candidates/me/job-alerts',
     JOB_ALERT_DETAIL: (id: string) => `/candidates/me/job-alerts/${id}`,
     JOB_ALERT_MATCHES: (id: string) => `/candidates/me/job-alerts/${id}/matches`,
@@ -1003,13 +1018,6 @@ export const API = {
     /** A candidate against one of the company's jobs (?jobId=) */
     EMPLOYER_CANDIDATE_BREAKDOWN: (candidateId: string) =>
       `/recommendations/employer/candidates/${candidateId}/breakdown`,
-  },
-  ADVANCED_ANALYTICS: {
-    USER_GROWTH: '/analytics/advanced/user-growth',
-    APPLICATION_FUNNEL: '/analytics/advanced/application-funnel',
-    POPULAR_SKILLS: '/analytics/advanced/popular-skills',
-    SALARY_TRENDS: '/analytics/advanced/salary-trends',
-    JOB_TRENDS: '/analytics/advanced/job-trends',
   },
   CONTACT: {
     SUBMIT: '/contact',

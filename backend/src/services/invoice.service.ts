@@ -29,6 +29,7 @@ import { paiseToWords } from '../utils/amount-in-words';
 import { stateNameForCode } from '../utils/gst-states';
 import { brandWordmark } from '../utils/brand-wordmark';
 import { regionForPlaceOfSupply, splitTax, subscriptionGstBuyer } from './gst-buyer';
+import { planNameOf, termOfOrder } from './plan-terms';
 import { env } from '../config/env';
 import { AppError, NotFoundError, ConflictError, BadRequestError } from '../exceptions';
 import logger from '../config/logger';
@@ -80,7 +81,9 @@ export async function issueInvoiceForOrder(orderId: string): Promise<Invoice> {
   }
 
   const placeOfSupply = order.placeOfSupplyState ?? env.HA_PLACE_OF_SUPPLY_DEFAULT_STATE;
-  const lineDescription = `${order.plan.name} (${order.plan.code}) — ${order.plan.validityDays ?? 'custom'} days`;
+  // A longer option says so: "Candidate Premium, 3 months (CAND_PREMIUM) — 90 days"
+  const lineDays = termOfOrder(order)?.validityDays ?? order.plan.validityDays ?? 'custom';
+  const lineDescription = `${planNameOf(order)} (${order.plan.code}) — ${lineDays} days`;
 
   const invoice = await prisma.$transaction(async (tx) => {
     const created = await tx.invoice.create({
@@ -323,6 +326,28 @@ function metaText(metadata: unknown, key: string): string | null {
   return typeof value === 'string' && value ? value : null;
 }
 
+/**
+ * What an invoice prints of its buyer that sits in the account or the address
+ * book, and so goes when the account is deleted. Written on the invoice
+ * before that (account-deletion/billing.ts keepInvoiceBuyers), or an invoice
+ * drawn again later would be made out to nobody.
+ */
+export interface KeptBuyer {
+  name: string;
+  line1: string | null;
+  line2: string | null;
+  city: string | null;
+  stateName: string | null;
+  pincode: string | null;
+  country: string | null;
+}
+
+/** The buyer kept on an invoice whose account is gone; null on every other */
+function keptBuyer(metadata: unknown): KeptBuyer | null {
+  const kept = (metadata as { buyer?: KeptBuyer } | null)?.buyer;
+  return kept && typeof kept.name === 'string' ? kept : null;
+}
+
 /** An ISO date from an invoice's metadata as "5 Nov 2026" (India's calendar); null when absent */
 function metaDate(metadata: unknown, key: string): string | null {
   const iso = metaText(metadata, key);
@@ -371,10 +396,15 @@ export async function generateAndUploadInvoicePdf(invoiceId: string): Promise<{
   });
   if (!invoice) throw new NotFoundError('Invoice not found');
 
+  // The account can be gone (its invoices stay): then what was kept of it
+  const kept = keptBuyer(invoice.metadata);
+  const address = invoice.billingAddress ?? kept;
   const buyerName =
     invoice.buyerLegalName ||
-    [invoice.user.firstName, invoice.user.lastName].filter(Boolean).join(' ').trim() ||
-    invoice.user.email;
+    [invoice.user?.firstName, invoice.user?.lastName].filter(Boolean).join(' ').trim() ||
+    invoice.user?.email ||
+    kept?.name ||
+    'Deleted account';
 
   const lines = invoice.lines.map((line) => ({
     // Multi-quantity lines carry a few paise of rounding adjustment as a
@@ -482,14 +512,14 @@ export async function generateAndUploadInvoicePdf(invoiceId: string): Promise<{
     buyer: {
       legalName: buyerName,
       gstin: invoice.buyerGstin,
-      email: invoice.user.email,
-      phone: invoice.user.mobileNumber,
-      line1: invoice.billingAddress?.line1,
-      line2: invoice.billingAddress?.line2,
-      city: invoice.billingAddress?.city,
-      stateName: invoice.billingAddress?.stateName,
-      pincode: invoice.billingAddress?.pincode,
-      country: invoice.billingAddress?.country ?? null,
+      email: invoice.user?.email ?? null,
+      phone: invoice.user?.mobileNumber ?? null,
+      line1: address?.line1,
+      line2: address?.line2,
+      city: address?.city,
+      stateName: address?.stateName,
+      pincode: address?.pincode,
+      country: address?.country ?? null,
     },
     order: invoice.order
       ? {
@@ -633,13 +663,13 @@ export async function generateAndUploadInvoicePdf(invoiceId: string): Promise<{
     buyer: {
       gstin: invoice.buyerGstin,
       legalName: buyerName,
-      line1: invoice.billingAddress?.line1,
-      line2: invoice.billingAddress?.line2,
-      city: invoice.billingAddress?.city,
-      pincode: invoice.billingAddress?.pincode,
+      line1: address?.line1,
+      line2: address?.line2,
+      city: address?.city,
+      pincode: address?.pincode,
       stateCode: invoice.buyerStateCode ?? invoice.placeOfSupply,
-      email: invoice.user.email,
-      phone: invoice.user.mobileNumber,
+      email: invoice.user?.email,
+      phone: invoice.user?.mobileNumber,
     },
   });
   const jsonBuffer = Buffer.from(JSON.stringify(eInvoicePayload, null, 2), 'utf8');
@@ -691,8 +721,11 @@ async function notifyInvoiceIssued(
     'id' | 'userId' | 'invoiceNumber' | 'totalPaise' | 'issuedAt' | 'createdAt'
   >
 ): Promise<void> {
+  // Emptied when the buyer's account is deleted
+  const { userId } = invoice;
+  if (!userId) return;
   const user = await prisma.user.findUnique({
-    where: { id: invoice.userId },
+    where: { id: userId },
     select: { email: true, firstName: true, isEmailVerified: true },
   });
   if (!user) return;
@@ -707,7 +740,7 @@ async function notifyInvoiceIssued(
     issuedAt: invoice.issuedAt ?? invoice.createdAt,
   });
   await notificationService.send({
-    userId: invoice.userId,
+    userId,
     title: `Invoice ${invoice.invoiceNumber} is ready`,
     message: `Your GST invoice for ${formatINR(invoice.totalPaise)} is ready to download.`,
     type: NotificationType.INFO,

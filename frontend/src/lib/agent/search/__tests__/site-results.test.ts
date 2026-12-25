@@ -331,6 +331,30 @@ describe('recruitment agencies and plans', () => {
     );
   });
 
+  it('gives a plan’s longer options, each with its price and what it saves', () => {
+    const [premium] = rankResults({
+      question: 'candidate premium price',
+      api: api({
+        plans: [
+          plan({
+            slug: 'candidate-premium',
+            name: 'Candidate Premium',
+            category: 'CANDIDATE_PREMIUM',
+            price: { amount: 199, currency: 'INR', cycle: 'ONE_TIME', days: 30 },
+            longerOptions: [{ months: 3, days: 90, amount: 499 }],
+          }),
+        ],
+      }),
+      types: ['pages'],
+      limit: 5,
+      origin: ORIGIN,
+    });
+    expect(premium.facts).toContainEqual([
+      'For 3 months',
+      '₹499 for 90 days, 16% less than month by month, with 3 times the credits',
+    ]);
+  });
+
   it('says when a plan is priced on request', () => {
     const [first] = rankResults({
       question: 'vendor connect price',

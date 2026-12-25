@@ -15,7 +15,7 @@
  */
 import type { Request } from 'express';
 import { redis } from '../config/redis';
-import { CLICK_ID_TYPES } from './catalog';
+import { CLICK_ID_TYPES } from './click-ids';
 
 export const TRACKING_HEADER = 'x-ha-trk';
 /** A signed-in person's last known visit, for conversions recorded outside a request (a payment webhook) */
@@ -113,6 +113,36 @@ export function cleanPath(value: unknown): string | null {
  */
 const UNWANTED_REFERRERS = ['razorpay.com', 'rzp.io', 'accounts.google.com'];
 
+/**
+ * An Android app names itself, not a site: the site each is the app of, so that
+ * the reports group both and the channel is right (until 24 Dec 2026 a link in
+ * the Gmail app counted as a Google search).
+ */
+const APP_SITES: Record<string, string> = {
+  'com.google.android.gm': 'mail.google.com',
+  'com.google.android.googlequicksearchbox': 'google.com',
+  'com.google.android.apps.searchlite': 'google.com',
+  'com.google.android.apps.bard': 'gemini.google.com',
+  'com.google.android.apps.messaging': 'messages.google.com',
+  'com.google.android.youtube': 'youtube.com',
+  'com.microsoft.office.outlook': 'outlook.live.com',
+  'com.microsoft.bing': 'bing.com',
+  'com.yahoo.mobile.client.android.mail': 'mail.yahoo.com',
+  'com.openai.chatgpt': 'chatgpt.com',
+  'ai.perplexity.app.android': 'perplexity.ai',
+  'com.whatsapp': 'whatsapp.com',
+  'com.whatsapp.w4b': 'whatsapp.com',
+  'com.facebook.katana': 'facebook.com',
+  'com.facebook.lite': 'facebook.com',
+  'com.instagram.android': 'instagram.com',
+  'com.linkedin.android': 'linkedin.com',
+  'com.twitter.android': 'x.com',
+  'com.reddit.frontpage': 'reddit.com',
+  'com.pinterest': 'pinterest.com',
+  'com.quora.android': 'quora.com',
+  'org.telegram.messenger': 't.me',
+};
+
 /** The referring site's host, `www.` dropped; null for this site, a pass-through site or nothing. */
 export function referrerHost(value: unknown, ownHosts: string[] = []): string | null {
   if (typeof value !== 'string' || !value) return null;
@@ -126,6 +156,7 @@ export function referrerHost(value: unknown, ownHosts: string[] = []): string | 
   }
   host = host.replace(/^www\./, '');
   if (!HOST.test(host)) return null;
+  if (Object.hasOwn(APP_SITES, host)) return APP_SITES[host];
   if (ownHosts.some((own) => host === own || host.endsWith(`.${own}`))) return null;
   if (UNWANTED_REFERRERS.some((h) => host === h || host.endsWith(`.${h}`))) return null;
   return host;

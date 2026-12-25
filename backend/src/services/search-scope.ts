@@ -13,12 +13,12 @@ export const IN_DIRECTORY = {
 
 /**
  * The candidates the index holds: live accounts only (9 Nov 2026). A
- * deactivated or suspended account is out of the CV database, as in
+ * deactivated or suspended account, or one being deleted, is out of the CV database, as in
  * services/candidate-visibility.ts (LIVE_CANDIDATE, kept in step; not
  * imported, to keep this file's imports free of the services above it).
  */
 export const INDEXED_CANDIDATE = {
-  user: { isActive: true, isSuspended: false },
+  user: { isActive: true, isSuspended: false, deletionRequestedAt: null },
 } satisfies Prisma.CandidateProfileWhereInput;
 
 /** The jobs the index holds: open ones. */

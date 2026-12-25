@@ -204,13 +204,16 @@ export async function autoRenewOneTimePlans(): Promise<{ renewed: number; failed
   let renewed = 0;
   let failed = 0;
   for (const ent of candidates) {
-    // Skip if a successor already exists (e.g. user manually re-purchased)
+    // Skip if a successor already exists (e.g. user manually re-purchased): it
+    // ends later. It starts when it was bought, not when this one ends, so
+    // asking for that found none.
     const successor = await prisma.entitlement.findFirst({
       where: {
         userId: ent.userId,
+        id: { not: ent.id },
         planId: ent.planId,
         status: 'ACTIVE',
-        validFrom: { gte: ent.validUntil },
+        validUntil: { gt: ent.validUntil },
       },
     });
     if (successor) continue;

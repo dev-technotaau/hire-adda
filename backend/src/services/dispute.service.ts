@@ -204,7 +204,12 @@ export async function listDisputesAdmin(args: {
 export async function getDisputeAdmin(id: string): Promise<Dispute> {
   const dispute = await prisma.dispute.findUnique({
     where: { id },
-    include: { payment: { include: { order: true } } },
+    // The page names the plan, which was never read before
+    include: {
+      payment: {
+        include: { order: { include: { plan: { select: { code: true, name: true } } } } },
+      },
+    },
   });
   if (!dispute) throw new NotFoundError('Dispute not found');
   return dispute;

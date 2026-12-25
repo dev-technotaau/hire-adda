@@ -16,6 +16,8 @@ import {
   itemListSchema,
   productSchema,
 } from '@/lib/json-ld';
+import { planOffers } from '@/lib/plan-offers';
+import { monthsParam } from '@/lib/plan-terms';
 import { ArrowRight, PartyPopper } from 'lucide-react';
 import FunnelStepMarker from '@/components/analytics/FunnelStepMarker';
 
@@ -32,7 +34,7 @@ export const revalidate = 300;
 export default async function PricingPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ upgrade?: string; from?: string }>;
+  searchParams?: Promise<{ upgrade?: string; from?: string; months?: string }>;
 }) {
   const plans = await fetchPublicPlans();
   const params = (await searchParams) ?? {};
@@ -79,12 +81,7 @@ export default async function PricingPage({
             p.shortDescription ?? `${p.name} — ${p.category} subscription plan from Hire Adda.`,
           category: p.category,
           sku: p.code,
-          offers: {
-            pricePaise: p.basePricePaise,
-            currency: p.currency,
-            availability: 'https://schema.org/InStock',
-            url: `/pricing/${p.slug}`,
-          },
+          offers: planOffers(p),
         }),
       ),
   );
@@ -164,6 +161,7 @@ export default async function PricingPage({
           sections={ALL_PRICING_SECTIONS}
           upgradeMode={upgradeMode}
           onboardingMode={onboardingMode}
+          initialMonths={monthsParam(params.months)}
           // This page has no comparison tables: the employer and candidate
           // pricing pages do, and open at them
           comparisonLinks={{

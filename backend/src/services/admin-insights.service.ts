@@ -3,148 +3,16 @@ import { ResumeParseStatus } from '@prisma/client';
 import { getResumeParseQuota, monthWindow } from './resume-parse-quota.service';
 
 /**
- * Data for the insight cards on the super-admin dashboard and analytics page:
- * "Needs attention", "Searches that found nothing" and "AI resume-parse usage
- * this month". (The fourth, "Revenue snapshot", reads the billing financial
- * dashboard, GET /super-admin/billing/dashboard.)
+ * Data for the staff insight cards: "Searches that found nothing" (the
+ * dashboard and the Analytics pages) and "AI resume-parse usage this month"
+ * (Analytics). A third, "Revenue snapshot", reads the billing financial
+ * dashboard, GET /super-admin/billing/dashboard. The queues waiting on staff
+ * are the menu's counters (nav-counters.service).
  */
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** A queued parse older than this never finished; the quota stops counting it too. */
 const PARSE_STALE_MS = 15 * 60 * 1000;
-
-// ── Needs attention ─────────────────────────────────────────────────────
-
-export type NeedsAttentionKey =
-  | 'supportTickets'
-  | 'refundRequests'
-  | 'quoteRequests'
-  | 'assistedHiring'
-  | 'reviews'
-  | 'reviewReports'
-  | 'communityReports'
-  | 'communitySchedule'
-  | 'disputes'
-  | 'fraudFlags'
-  | 'failedWebhooks';
-
-export interface NeedsAttentionItem {
-  key: NeedsAttentionKey;
-  label: string;
-  count: number;
-}
-
-/**
- * The queues waiting on an admin, each with the permission its page needs,
- * so a caller only sees counts for queues they can open.
- */
-export const NEEDS_ATTENTION_QUEUES: Array<{
-  key: NeedsAttentionKey;
-  label: string;
-  permission: string;
-  count: () => Promise<number>;
-}> = [
-  {
-    key: 'supportTickets',
-    label: 'Support tickets to answer',
-    permission: 'support.tickets.view',
-    // AWAITING_REPLY means support replied and the customer owes the answer.
-    count: () =>
-      prisma.supportTicket.count({
-        where: { status: { in: ['OPEN', 'IN_PROGRESS'] }, isSpam: false },
-      }),
-  },
-  {
-    key: 'refundRequests',
-    label: 'Refund requests to review',
-    permission: 'billing.refunds.view',
-    count: () => prisma.refundRequest.count({ where: { status: 'PENDING' } }),
-  },
-  {
-    key: 'quoteRequests',
-    label: 'New quote requests',
-    permission: 'billing.quotes.view',
-    count: () => prisma.quoteRequest.count({ where: { status: 'NEW' } }),
-  },
-  {
-    key: 'assistedHiring',
-    label: 'Assisted-hiring requests unclaimed or overdue',
-    permission: 'assisted_hiring.view',
-    // Nobody has it yet, or its validity ended without a delivery
-    count: () =>
-      prisma.assistedHiringRequest.count({
-        where: {
-          OR: [
-            {
-              assignedAdminId: null,
-              status: { in: ['PENDING', 'CALL_SCHEDULED', 'IN_PROGRESS', 'DELIVERED'] },
-            },
-            {
-              status: { in: ['PENDING', 'CALL_SCHEDULED', 'IN_PROGRESS'] },
-              expiresAt: { lt: new Date() },
-            },
-          ],
-        },
-      }),
-  },
-  {
-    key: 'reviews',
-    label: 'Company reviews to moderate',
-    permission: 'reviews.view',
-    count: () => prisma.companyReview.count({ where: { status: { in: ['PENDING', 'FLAGGED'] } } }),
-  },
-  {
-    key: 'reviewReports',
-    label: 'Reported reviews',
-    permission: 'reviews.reports.view',
-    count: () => prisma.companyReviewReport.count({ where: { resolved: false } }),
-  },
-  {
-    key: 'communityReports',
-    // Some ask for a number or email to be taken down
-    label: 'Community post reports',
-    permission: 'community.reports.view',
-    count: () => prisma.communityReport.count({ where: { status: 'OPEN' } }),
-  },
-  {
-    key: 'communitySchedule',
-    label: 'Community posts that didn’t go out',
-    permission: 'community.posts.view',
-    count: () =>
-      prisma.communityPost.count({
-        where: { status: 'SCHEDULED', scheduleProblem: { not: null } },
-      }),
-  },
-  {
-    key: 'disputes',
-    label: 'Payment disputes open',
-    permission: 'billing.disputes.view',
-    count: () => prisma.dispute.count({ where: { status: { in: ['OPEN', 'UNDER_REVIEW'] } } }),
-  },
-  {
-    key: 'fraudFlags',
-    label: 'High-risk fraud flags to review',
-    permission: 'billing.fraud.view',
-    count: () =>
-      prisma.fraudSignalEvent.count({
-        where: { reviewedAt: null, severity: { in: ['HIGH', 'CRITICAL'] } },
-      }),
-  },
-  {
-    key: 'failedWebhooks',
-    label: 'Failed payment webhooks',
-    permission: 'billing.webhooks.view',
-    count: () => prisma.razorpayWebhookEvent.count({ where: { status: 'FAILED' } }),
-  },
-];
-
-/** Counts for the given queues (the caller filters them by permission). */
-export async function getNeedsAttention(
-  queues: typeof NEEDS_ATTENTION_QUEUES
-): Promise<NeedsAttentionItem[]> {
-  const counts = await Promise.all(queues.map((q) => q.count()));
-  return queues.map((q, i) => ({ key: q.key, label: q.label, count: counts[i] }));
-}
 
 // ── Searches that found nothing ─────────────────────────────────────────
 

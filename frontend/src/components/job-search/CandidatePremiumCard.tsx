@@ -21,6 +21,8 @@ import { usePlans } from '@/hooks/use-plans';
 import { ROUTES } from '@/constants/routes';
 import { cn } from '@/lib/utils';
 import { formatPaise, type Plan } from '@/types/billing';
+import { bestLonger, monthsLabel } from '@/lib/plan-terms';
+import { SavingPill } from '@/components/billing/plan-terms/SavingBadge';
 import { PremiumArt } from './cta/Illustrations';
 
 /** What the candidate jobs page reads as "has Premium" too */
@@ -78,6 +80,7 @@ export default function CandidatePremiumCard({ className }: { className?: string
 
   const features = leadingFeatures(plan);
   const validity = validityOf(plan);
+  const longer = bestLonger(plan);
 
   return (
     <aside
@@ -118,6 +121,19 @@ export default function CandidatePremiumCard({ className }: { className?: string
         </p>
         {plan.gstInclusive && plan.gstRatePercent > 0 && (
           <p className="text-[11px] text-white/55">GST included</p>
+        )}
+        {longer && (
+          // The same plan for longer, one tap from the card
+          <Link
+            href={`${ROUTES.BILLING.PRICING_CANDIDATE}?months=${longer.months}#candidate_premium`}
+            className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-sm transition-colors hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+            data-track-cta="listing_premium_longer"
+          >
+            <span className="min-w-0 font-semibold">
+              {monthsLabel(longer.months)} for {formatPaise(longer.pricePaise, plan.currency)}
+            </span>
+            <SavingPill percent={longer.savingPercent} />
+          </Link>
         )}
 
         {features.length > 0 && (

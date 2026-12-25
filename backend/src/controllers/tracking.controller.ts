@@ -15,14 +15,13 @@ import {
   activationReport,
   attributionReport,
   conversionsOverview,
-  conversionsQuerySchema,
-  conversionsScopeOf,
   eventsReport,
   formsReport,
   funnelReport,
   funnelSummaries,
   tagHealthReport,
 } from '../tracking/reports';
+import { conversionsQuerySchema, conversionsScopeOf } from '../tracking/scope';
 import {
   publicTrackingConfig,
   trackingSettingsUpdateSchema,

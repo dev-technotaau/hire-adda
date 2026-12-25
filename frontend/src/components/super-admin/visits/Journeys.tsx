@@ -13,6 +13,7 @@ import {
   Panel,
   TableFrame,
   VIZ,
+  fmtCount,
   fmtMs,
   fmtNum,
   fmtPct,
@@ -21,6 +22,9 @@ import {
   th,
   thNum,
 } from './viz';
+
+/** The end of a visit among the steps (backend tracking/visits/journeys.ts) */
+const LEFT = 'Left the site';
 
 /**
  * Journeys: the paths visits take, step by step. Steps are kinds of page
@@ -49,11 +53,13 @@ export default function Journeys({
       .sort((a, b) => b[1] - a[1])
       .slice(0, 12)
       .map(([k]) => k);
+    // Leaving always last, however many kinds there are (it fell off the end of 13)
     const cols = [...to.entries()]
-      .sort((a, b) => (a[0] === 'Left the site' ? 1 : b[0] === 'Left the site' ? -1 : b[1] - a[1]))
-      .slice(0, 13)
+      .filter(([k]) => k !== LEFT)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 12)
       .map(([k]) => k);
-    return { rows, cols, at, from };
+    return { rows, cols: to.has(LEFT) ? [...cols, LEFT] : cols, at, from };
   }, [data.transitions]);
 
   const reached = data.steps.map((s) => ({
@@ -65,7 +71,7 @@ export default function Journeys({
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-[var(--text-secondary)]">
-          {fmtNum(data.sessions)} visits that began in this period. Steps named by
+          {fmtCount(data.sessions, 'visit')} that began in this period. Steps named by
         </p>
         <div
           className="inline-flex rounded-lg bg-[var(--bg-tertiary)] p-1 text-sm"
@@ -238,7 +244,7 @@ export default function Journeys({
 
       <Panel
         title="The paths to each conversion"
-        note="Visits that converted: where they began, the page they converted from, how many pages and how long it took (median), and their channel."
+        note="Visits that converted, or signed in: where they began, the page they converted from, how many pages and how long it took (median), and their channel."
       >
         {data.conversions.length ? (
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -247,12 +253,12 @@ export default function Journeys({
                 <div className="flex items-baseline justify-between gap-2">
                   <p className="font-medium text-[var(--text)]">{c.label}</p>
                   <p className="text-sm text-[var(--text-secondary)] tabular-nums">
-                    {fmtNum(c.sessions)} visits
+                    {fmtCount(c.sessions, 'visit')}
                   </p>
                 </div>
                 <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-                  {c.avgPages === null ? '—' : c.avgPages.toFixed(1)} pages before ·{' '}
-                  {fmtMs(c.medianMs)} (median)
+                  On page {c.avgPages === null ? '—' : c.avgPages.toFixed(1)} of the visit on
+                  average, usually {fmtMs(c.medianMs)} in
                 </p>
                 <div className="mt-3 grid gap-3 text-xs sm:grid-cols-2">
                   <div>

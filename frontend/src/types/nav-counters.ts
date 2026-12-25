@@ -10,6 +10,10 @@ export type NavCounterKey =
   | 'verifications'
   | 'gstRechecksDue'
   | 'jobsToReview'
+  | 'companyClaims'
+  | 'companyIntegrity'
+  | 'reviewsToModerate'
+  | 'reviewReports'
   | 'suggestionsToReview'
   | 'assistedHiring'
   | 'supportTickets'
@@ -83,6 +87,22 @@ export const NAV_COUNTER_META: Record<
   },
   jobsToReview: {
     label: (c) => `${n(c, 'job', 'jobs')} waiting for review`,
+    tone: 'attention',
+  },
+  companyClaims: {
+    label: (c) => `${n(c, 'company claim', 'company claims')} to decide`,
+    tone: 'attention',
+  },
+  companyIntegrity: {
+    label: (c) => `${n(c, 'company identity case', 'company identity cases')} to check`,
+    tone: 'attention',
+  },
+  reviewsToModerate: {
+    label: (c) => `${n(c, 'company review', 'company reviews')} to moderate`,
+    tone: 'attention',
+  },
+  reviewReports: {
+    label: (c) => `${n(c, 'report', 'reports')} about company reviews`,
     tone: 'attention',
   },
   suggestionsToReview: {

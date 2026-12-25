@@ -8,10 +8,21 @@ import type { AuditActionDef } from './registry';
 
 export const AUDIT_ACTIONS: Record<string, AuditActionDef> = {
   ACCEPT_CUSTOM_PLAN_OFFER: { category: 'FINANCE', severity: 'INFO' },
-  ACCOUNT_DATA_EXPORT: {
+  ACCOUNT_DATA_DOWNLOAD: {
     category: 'SECURITY',
     severity: 'NOTICE',
     label: 'Account data downloaded by its owner',
+  },
+  ACCOUNT_DATA_EXPORT: {
+    category: 'SECURITY',
+    severity: 'NOTICE',
+    label: 'Copy of account data asked for by its owner',
+  },
+  // The purge (account-deletion/purge.ts, 23 Dec 2026): the time to keep the account ran out
+  ACCOUNT_DELETED_ON_REQUEST: {
+    category: 'SECURITY',
+    severity: 'WARNING',
+    label: 'Account deleted at its owner’s request',
   },
   ACTIVATE_USER: { category: 'SECURITY', severity: 'INFO', label: 'Activate User' },
   ADD_MODERATION_KEYWORD: { category: 'ADMIN', severity: 'INFO' },
@@ -366,6 +377,7 @@ export const AUDIT_ACTIONS: Record<string, AuditActionDef> = {
     label: 'Audit legal hold released',
   },
   AUDIT_LOG_ENTRY_VIEWED: { category: 'READ', severity: 'INFO', label: 'Audit entry opened' },
+  ANALYTICS_EXPORTED: { category: 'ADMIN', severity: 'INFO', label: 'Platform analytics exported' },
   AUDIT_LOG_EXPORTED: { category: 'ADMIN', severity: 'CRITICAL', label: 'Audit log exported' },
   AUDIT_LOG_EXPORT_DOWNLOADED: {
     category: 'ADMIN',
@@ -1506,6 +1518,7 @@ export const AUDIT_ACTIONS: Record<string, AuditActionDef> = {
   JOB_TEMPLATE_DELETE: { category: 'USER', severity: 'INFO' },
   JOB_TEMPLATE_UPDATE: { category: 'USER', severity: 'INFO' },
   JOB_UPDATE: { category: 'USER', severity: 'NOTICE', label: 'Job Update' },
+  KAFKA_DLQ_DISMISS: { category: 'ADMIN', severity: 'WARNING', label: 'Failed event dismissed' },
   KAFKA_DLQ_REPLAY: { category: 'ADMIN', severity: 'CRITICAL', label: 'Failed event replayed' },
   KAFKA_REPLAY: { category: 'ADMIN', severity: 'CRITICAL', label: 'Events replayed' },
   MARK_ORDER_PAID: { category: 'FINANCE', severity: 'INFO' },
@@ -1517,6 +1530,8 @@ export const AUDIT_ACTIONS: Record<string, AuditActionDef> = {
     severity: 'NOTICE',
     label: 'Quote linked to an account',
   },
+  // The System page puts a failed background job back in its queue (24 Dec 2026)
+  QUEUE_JOB_RETRY: { category: 'ADMIN', severity: 'WARNING', label: 'Failed job run again' },
   QUOTE_ACCOUNT_LINKED: {
     category: 'FINANCE',
     severity: 'INFO',
@@ -1560,6 +1575,11 @@ export const AUDIT_ACTIONS: Record<string, AuditActionDef> = {
   REMOVE_USER_AVATAR: { category: 'ADMIN', severity: 'WARNING', label: 'Remove Avatar' },
   REORDER_CURATED_LISTINGS: { category: 'FINANCE', severity: 'INFO' },
   REPLAY_WEBHOOK_EVENT: { category: 'ADMIN', severity: 'INFO' },
+  KEEP_ACCOUNT: {
+    category: 'SECURITY',
+    severity: 'WARNING',
+    label: 'Account kept: its deletion request taken back',
+  },
   REQUEST_ACCOUNT_DELETION: {
     category: 'SECURITY',
     severity: 'WARNING',

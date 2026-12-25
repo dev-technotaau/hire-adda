@@ -1,6 +1,6 @@
 # External jobs engine: crawling from a separate IP
 
-Proposal, 23 Nov 2026, updated on 24 Nov 2026 with the decisions from the review response (`REVIEW-RESPONSE.md`). Nothing here is built yet. Production numbers were read on 23 and 24 Nov 2026 (read-only); runs and metrics cover the period up to the engine's stop on 19 Nov.
+Proposal, 23 Nov 2026, updated on 24 Nov 2026 with the decisions from the review response (`REVIEW-RESPONSE.md`), and on 23 Dec 2026 with the owner's decision to host the proxy on Amazon Lightsail instead of Oracle Cloud (section 5). Nothing here is built yet. Production numbers were read on 23 and 24 Nov 2026 (read-only); runs and metrics cover the period up to the engine's stop on 19 Nov.
 
 ## 1. Summary
 
@@ -11,7 +11,7 @@ Proposal, 23 Nov 2026, updated on 24 Nov 2026 with the decisions from the review
 1. **Plan A, an egress proxy, is approved (3–5 days of work).** The ingest worker stays on the VPS exactly as it is. Its outside requests go through a locked-down forward proxy on the new host, so websites and their security teams only ever see the proxy's IP. Nothing visible changes, jobs keep updating in real time, and the proxy needs no database or Redis.
 2. **Section 6 is the fix; Plan A is the second layer.** The eight changes in section 6 stop the behaviour behind the 19 Nov suspension; Plan A changes which IP the remaining requests leave from. If time runs short, section 6 ships first and the proxy follows, never the reverse.
 3. **Plan B, a remote fetcher with batches every 2–3 days, is declined.** Section 4 keeps its design for reference only.
-4. **Host: an Oracle Cloud Always Free VM in Mumbai or Hyderabad, on a Pay As You Go account.** The upgrade keeps Oracle from reclaiming the VM as idle, and it still costs ₹0 within the free limits. A paid VPS in an Indian region is the fallback. Cloud Run and Cloudflare Workers don't fit (section 5).
+4. **Host: Amazon Lightsail in Mumbai, about ₹1,320 a month with GST, with an Akamai Cloud account ready as the standby.** Decided by the owner on 23 Dec 2026, in place of Oracle: a solid paid host that is hard to be suspended from. Its $12 plan has room to spare for our load; only the monthly traffic needs watching (section 3.3). Section 5 has the test that shows why the address must be Indian, the reasons for this host, the hosts compared, and our guard against each thing that gets a server suspended.
 5. **No Redis or database on the new host:** the proxy holds no data.
 6. **Before Plan A goes live, make the eight changes agreed on 23 Nov (section 6, about 3 days):**
    - at most 20 employer notice emails a day;
@@ -26,6 +26,10 @@ Proposal, 23 Nov 2026, updated on 24 Nov 2026 with the decisions from the review
    A new IP doing what the old one did on 18–19 Nov would be reported too, and its provider could suspend it.
 
 7. **Also before go-live (agreed 24 Nov):** tests and alerts for every limit, a requests-per-host dashboard panel, written pilot thresholds, and the proxy hardening in section 3.1 (section 7).
+8. **Three additions approved by the owner on 23 Dec,** all of them for the day a host asks us to explain a request:
+   - our own log of every outside request, because the proxy can't see which page an HTTPS request asked for;
+   - that log and the proxy's kept for 180 days, not 14;
+   - at most one request a second to any one host.
 
 **Why the update cadence isn't the risk.** Hostinger acted on reports about the VPS's IP. On 19 Nov that IP contacted about 10,000 unrelated websites and asked for 129,830 pages that didn't exist. How often the worker writes to Hire Adda's database is invisible to Hostinger and to the security teams that report abuse. Once the requests leave from another IP, real-time updates add no suspension risk. The engine's own load on the VPS is small: 0.13 cores on average.
 
@@ -66,7 +70,7 @@ Hire Adda VPS (Hostinger)                     Proxy host (new IP)              T
 ingest-worker, unchanged:                     Squid forward proxy:
   schedules, switches, pipeline,   --TLS-->     accepts only the VPS's IP  -->   employer sites,
   database, Redis, search index    (auth)       refuses private addresses        ATS APIs, feeds,
-backend: Test connection, Check now             logs every request               government pages
+backend: Test connection, Check now             logs every connection            government pages
         <------------- responses stream straight back -------------
 ```
 
@@ -79,27 +83,53 @@ backend: Test connection, Check now             logs every request              
    - every private, loopback, link-local and cloud-metadata range refused after the DNS lookup, including 169.254.0.0/16, where the metadata service sits;
    - IPv6 outbound traffic switched off, or every rule above mirrored for IPv6 (`::1`, `fc00::/7`, `fe80::/10` and the IPv6 metadata address);
    - no headers that reveal the VPS (`forwarded_for delete`, `via off`), so a site never sees the VPS's IP. An HTTPS request is a sealed tunnel the proxy can't add headers to anyway; these settings cover plain-HTTP requests;
-   - a per-request access log kept for 14 days;
+   - a log of every connection (time, site, size), kept for 180 days. An HTTPS request is a sealed tunnel, so the proxy sees which site was asked, never which page; the page is in our own request log (section 7, phase 0);
    - a local caching DNS resolver.
-2. **The proxy VM.** No cloud role or instance principal is attached, so the metadata service has nothing useful to give, and the metadata service is switched off where Oracle allows it.
+2. **The proxy server.** No cloud role is attached, so the metadata service has nothing useful to give, and it is switched off altogether (Lightsail has a setting for that). SSH is by key only, from the VPS and the provider's own console. Security updates install by themselves. The server sends no mail: outbound traffic is limited to web ports and DNS.
 3. **`ingest/http/client.ts`.** When `INGEST_EGRESS_PROXY_URL` is set, every request goes through an undici `ProxyAgent` (TLS to the proxy, with credentials). If the proxy can't be reached, the request fails: there is no direct fallback.
 4. **`ingest/http/safe-host.ts`.** In proxy mode it keeps its DNS check as well as its syntactic checks, so a private address is refused twice: here and at the proxy. The proxy's check is the deciding one, since it resolves the very name it connects to. With discovery capped, the extra lookups are few (CoreDNS answered 5.3–5.5 million NXDOMAIN a day on 18–19 Nov, against 1.0 million on 16 Nov).
 5. **Kubernetes.**
    - The proxy URL goes in a SealedSecret, set on `ingest-worker` and on `backend`. The backend needs it for Test connection and Check now; its other outside calls are unaffected, because only the engine's client uses the proxy.
-   - **Required:** narrow the ingest worker's existing NetworkPolicy (`ingest-worker-netpol`, under the namespace's default-deny). Today it allows the internet on ports 80 and 443. It will allow only the proxy and the services the worker itself uses (Sentry, Firebase, R2, the IndexNow and Google endpoints), listed by their published IP ranges, since our network plugin (flannel with k3s's policy controller) matches IP ranges only, not DNS names. A bug then can't crawl directly; the code's refusal to fall back stays the first guard.
-6. **The `/bot` page** lists the proxy's IP, updated if the host ever changes, so a site can confirm a request is ours. Reverse DNS (`crawler.hireadda.in`, with a matching forward record) is requested through an Oracle support ticket. It's useful, not required: every request already carries the crawler's user agent and contact address.
+   - **Required:** narrow the ingest worker's existing NetworkPolicy (`ingest-worker-netpol`, under the namespace's default-deny). Today it allows the internet on ports 80 and 443. It will allow only the proxy and the services the worker itself uses (Sentry, Firebase, R2, Cloudinary for logos and covers, our mail server for the notices, and the IndexNow and Google endpoints), listed by their published IP ranges, since our network plugin (flannel with k3s's policy controller) matches IP ranges only, not DNS names. A service that publishes no ranges can be reached through the proxy too. (Cloudinary and the mail server were missing from this list until 23 Dec; as first written, the rule would have stopped new logos and the notices.) A bug then can't crawl directly; the code's refusal to fall back stays the first guard.
+6. **The `/bot` page** lists the proxy's IP, updated if the host ever changes, so a site can confirm a request is ours. `/bot/ips.json` gives the same list to machines, as Common Crawl does for its crawler. Reverse DNS gives the address a name, `crawler.hireadda.in`, for anyone who looks it up. AWS's guidelines suggest it. It's useful, not required: every request already carries the crawler's user agent and contact address. On Lightsail it is a request to AWS, not a setting: a [form](https://docs.aws.amazon.com/lightsail/latest/userguide/amazon-lightsail-configuring-reverse-dns.html) sent from the account's main login, after the name's forward record exists. The form is written for email servers, so we say plainly that this one is for a crawler and sends no mail. If AWS declines, nothing changes.
+   - **One fixed IP, never rotating ones.** One is enough: in November the VPS's single address carried about 160,000 requests on a normal day, and Hostinger raised no complaint about traffic at that level. Lightsail attaches one fixed IP to a server and allows five in a Region ([limits](https://docs.aws.amazon.com/general/latest/gr/lightsail.html)). Rotating addresses are how crawlers hide. Sites couldn't check that a request is ours, we couldn't publish the list AWS and Cloudflare ask for, and security teams would see many strange addresses instead of one with a name. A site that slows us down gets fewer requests, and a site that refuses us is left alone.
 7. **Outside tests before go-live:** from an outside IP, confirm that the proxy refuses anyone but the VPS, refuses private ranges and the metadata endpoint, and passes no header that reveals the VPS.
+8. **Watching the proxy.** Once a minute a check fetches a page of ours through it, and five failures in a row raise an alert. Others warn when 70% of the month's traffic allowance is used, and two weeks before the proxy's TLS certificate runs out.
 
 ### 3.2 Control and safety
 
 - **Start, stop and pause stay instant,** because the engine still runs on the VPS. Section 6 item 5 extends the stop to discovery batches already running.
 - **A second, independent kill switch.** Stopping Squid, or closing the proxy's firewall, stops every outside request at once, whatever state the engine is in.
 - **No rollback; stopping is the rollback.** There's no safe older setup to fall back to: crawling straight from the VPS is what got it suspended, and a third suspension is permanent. If anything goes wrong after the restart, we stop, with either of the two stops above. The pilot thresholds in section 7 decide when.
-- **The exact destination is on record.** The proxy log names the destination of every request, which this time we couldn't do for Hostinger's 16:27 UTC report.
+- **Every destination is on record.** The proxy's log gives the site and time of each connection, and our own request log the page and the answer. For Hostinger's 16:27 UTC report we had neither. (Until 23 Dec this plan counted on the proxy's log alone, which for HTTPS shows no pages.)
 
-### 3.3 Cost and limits
+### 3.3 Cost, size and limits
 
-Responses pass through the proxy twice: in from the sites, and out again to the VPS. The VPS took in 17.8 GB on 18 Nov and 18.5 GB on 19 Nov in all, and 3.6–5 GB a day once the engine stopped; the difference, about 14 GB a day, was the crawler's share. Through the proxy that is about 14 GB a day each way, or about 420 GB a month at the 18–19 Nov rate; normal days are lower. Oracle's free tier includes 10 TB of outbound transfer a month. A host that bills transfer per GB, such as Google's free e2-micro, would charge for it.
+**Lightsail's $12 plan is enough.** Checked on 23 Dec 2026 against what the engine sent in November. Only the monthly traffic comes anywhere near a limit.
+
+|                                | What the proxy needs                                                                                   | What the $12 plan gives                                                           |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------- |
+| Processor                      | About 25 minutes on a normal day and 50 on the worst, counted cautiously                               | 9.6 hours a day of steady use (2 virtual processors at 20%), with bursts above it |
+| Memory                         | About half a gigabyte with the operating system (estimate). Squid keeps no cache                       | 2 GB                                                                              |
+| Disk                           | At most 13 GB for 180 days of logs, or about 1.3 GB compressed                                         | 60 GB                                                                             |
+| Speed                          | 1.3 Mbps each way on average                                                                           | Over 1,000 Mbps each way, measured on this plan in the US in February 2026        |
+| Requests                       | 2 a second on a normal day, 5 in the busiest hour of the worst day. The engine runs at most 16 at once | No limit published                                                                |
+| **Traffic a month, both ways** | **0.7–1 TB**                                                                                           | **1.5 TB in Mumbai** (half the allowance elsewhere)                               |
+
+The requests come from our metrics as read on 23 Nov: 159,662 on 16 Nov, a normal day, and 354,584 on 19 Nov, the worst, with 19,182 in its busiest hour.
+
+**Why so little processor time.** The proxy is on all day but mostly waits: it passes sealed data along and never reads it. The crawling itself stays on the VPS, where it uses 0.13 of a processor on average, about three hours a day. On 23 Dec we sent 6,000 requests of November's average size through a test relay on a PC, with a new connection each time: 2.2 thousandths of a second each. The table assumes a server four times slower than that PC.
+
+**Where the traffic figure comes from.** Responses pass through the proxy twice: in from the sites, and out again to the VPS. The VPS took in 17.8 GB on 18 Nov and 18.5 GB on 19 Nov in all, and 3.6–5 GB a day once the engine stopped; the difference, about 14 GB a day, was the crawler's share. That is 0.84 TB a month through the proxy, 56% of the allowance. Days before 17 Nov were somewhat lower. A restart could run a little higher, because the engine will then read every board found on those two days.
+
+**Growth is what to watch.** At the full 300 new websites a day, the new boards would add roughly 0.05–0.2 TB each month. That is an estimate from two days in November. At that pace the spare room lasts from about three months to a year. An alert at 70% of the allowance gives warning. Then, cheapest first:
+
+1. Make the two savings in section 7, item 6: conditional requests, and fewer re-reads of unchanged careers pages.
+2. Pay for the extra. Amazon charges $0.13 for each GB sent above the allowance; none of its pages we read mentions slowing or cutting off. At twice November's worst rate that is about $9 more a month.
+3. Take the $24 plan, with 2 TB. The setup script builds the new server and the fixed IP moves to it, so only the crawler pauses, for minutes.
+4. At three times November's worst rate, Lightsail would cost about $44 a month and Akamai still $12, because Akamai counts only what is sent out and includes 2 TB of it. The standby would then be the better home.
+
+**The $7 plan is too small:** its 1 TB would be 84% used at November's worst rate.
 
 ### 3.4 What people would notice
 
@@ -193,7 +223,7 @@ That is a few hundred MB at most. Postgres 16 suits it, with its own small Prism
 - **On the VPS,** `INGEST_FETCH_MODE=remote` makes the engine's HTTP client refuse every request, so nothing can crawl from the VPS by mistake.
 - **New code:**
   - `backend/src/fetcher/`, the service, built from the same repo so it shares the connectors and the HTTP client;
-  - a `fetcher` image built for arm64 as well, since Oracle's free VMs are ARM;
+  - a `fetcher` image (for arm64 too, if its host is ARM);
   - `infra/fetcher/docker-compose.yml`, with the fetcher, Postgres, Redis and cloudflared.
 - **Admin pages:** Overview shows the fetcher's live state, and Runs merges live status into runs that haven't been imported yet. Settings gets the batch interval (2 or 3 days) and the import time.
 
@@ -216,27 +246,117 @@ That is a few hundred MB at most. Postgres 16 suits it, with its own small Prism
 
 ## 5. Where to host it
 
-| Option                                                           | Cost                                                                                                             | Fit                                                                                                                                                                       | Fixed IP                                              | Verdict                                                              |
-| ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- | -------------------------------------------------------------------- |
-| **Oracle Cloud Always Free VM** (Ampere A1, Mumbai or Hyderabad) | ₹0 within the limits; 10 TB a month of outbound transfer                                                         | A1 Flex: 4 OCPU and 24 GB in Oracle's docs (one 2026 report says 2 OCPU and 12 GB; either is plenty); runs Squid, or the fetcher with Postgres and Redis                  | Yes, a reserved public IP                             | **Chosen, on Pay As You Go (24 Nov 2026)**                           |
-| Local machine                                                    | Electricity                                                                                                      | Docker Desktop or WSL; needs to stay on around the clock; Cloudflare Tunnel                                                                                               | No: a home IP, often shared or changing               | A stopgap or test host only                                          |
-| A small VPS elsewhere (not Hostinger)                            | About $4–7 a month                                                                                               | Like Oracle                                                                                                                                                               | Yes                                                   | Fallback, in an Indian region (for example Vultr, Linode or Contabo) |
-| Google Compute Engine e2-micro (always free)                     | VM and IP free; outbound transfer past 1 GB a month billed                                                       | 1 GB of memory; only in three US regions                                                                                                                                  | Yes                                                   | Too small, and far from Indian sites                                 |
-| Google Cloud Run                                                 | Free for 240,000 vCPU-seconds a month (about 2 vCPU-hours a day); always on, about $45–55 a month (us-central1)  | Built for request handling and short jobs; a paced crawler runs all day; stateless, so the database and Redis live elsewhere; can't act as a forward proxy                | Only through VPC egress and Cloud NAT, which are paid | Not recommended                                                      |
-| Cloudflare Workers                                               | Free plan: 10 ms of CPU per request; paid plan from $5 a month, 30 seconds of CPU by default (5 minutes at most) | A rewrite: no BullMQ or Prisma as they are, and per-host pacing would need Durable Objects; abuse reports would go to the same Cloudflare account that serves hireadda.in | No: Cloudflare's addresses                            | Not recommended                                                      |
+**Decided by the owner on 23 Dec 2026.** The host is **Amazon Lightsail in Mumbai**, on the $12 plan, with an **Akamai Cloud account (formerly Linode) as the standby**. The owner had ruled out Oracle Cloud and asked for a paid host that is solid and hard to be suspended from. Prices and policies were checked on 23 Dec 2026, at ₹93 to the dollar.
 
-**Why Oracle.**
+**No honest host promises never to suspend.** Every one keeps the right in its terms. Hosts that advertise ignoring complaints end up on blocklists, and employers' sites would then refuse the crawler. What we can do is choose a host that says how it judges a complaint and gives time to answer, remove the usual reasons for a suspension (5.5), and make one harmless if it ever comes: the website stays on its own server, external jobs stay listed, and the standby can be running in about an hour.
 
-- It is free for an always-on VM with enough memory, and the free outbound transfer covers Plan A's relay traffic.
-- It has regions in India. That suits Indian sites, some of which (government ones especially) may refuse foreign addresses.
-- It is a different provider from both Hostinger and Cloudflare, so a report about the crawler can't touch the VPS or the website's DNS and CDN.
+### 5.1 Does the host have to be in India?
 
-**Conditions.**
+**Yes. This was tested on 23 Dec 2026, because the plan had only guessed it** ("may refuse foreign addresses"). We opened 236 sites from servers in India and the US, and most of them from Singapore too, and checked the first differences from Germany and the UK.
 
-- **You create the account and upgrade it to Pay As You Go yourself,** since the card details are yours to enter. Oracle reclaims Always Free VMs it judges idle (95th-percentile CPU under 20% over 7 days, per its docs), and a proxy or fetcher sits well under that. Its reclaim notices say converting the account keeps the VMs. Always Free resources stay free after the upgrade; the upgrade only places a temporary card hold of about $100. Set a budget alert at ₹100.
-- **Check the A1 limit and capacity in the console.** A1 capacity is sometimes unavailable in a region, so try both Mumbai and Hyderabad. If none is free, the free tier's two small AMD VMs (1 GB each) also fit a proxy at our volume.
-- **Reverse DNS** comes through an Oracle support ticket on the Pay As You Go account; free-tier accounts reportedly can't open one.
-- **Keep the whole setup in the repo** (Squid config or the compose file, plus a setup script), so it can move to the paid fallback or a local machine in about an hour.
+| Sites                                                      | Tested | Opened only for an Indian address                                                                                                                                                        | Opened only from abroad |
+| ---------------------------------------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| Government and public sector                               | 22     | 3: SSC, Indian Railways, DRDO                                                                                                                                                            | 0                       |
+| Indian employers, picked at random from our October census | 140    | 9: City Union Bank, Shoppers Stop, RVNL, United India Insurance, Jio Payments Bank, the Rail Wheel Plant, the Modern Coach Factory, the Greater Hyderabad Municipal Corporation, BHAVINI | 0                       |
+| Global employers, picked at random                         | 64     | 0                                                                                                                                                                                        | 0                       |
+| The big job platforms                                      | 10     | 0                                                                                                                                                                                        | 0                       |
+
+- **A foreign host would lose sites we can read today:** about one Indian employer in 16, and one government site in seven. The VPS is in Mumbai, so the crawler has always had an Indian address.
+- **It would gain nothing.** Amazon's complaint desk, rules and price are the same in every country, and we don't need the larger traffic allowance it gives abroad (3.3). Requests to Indian sites would also go abroad and back: Amazon's US servers are about 240 ms from the VPS, its Mumbai ones about 6.
+- **No site refused India itself, but some judge the hosting company.** Five of the sites refused one small Indian host's machine while letting an American one in. All five open for Amazon in Mumbai. Four of them refuse Akamai's Mumbai address as well: AIS Glass, Atul, Bharat Petroleum and Mahanadi Coalfields. That is one more reason for Amazon as the host, and a small cost of ever moving to the standby.
+- **For most jobs the country makes no difference.** The big job platforms hold 78% of our live external jobs (counted on 24 Nov), and they treat every country alike.
+- **What counts is the country an address is listed under, not where the server stands.** One test machine in Mumbai has an address that MaxMind, a location database many websites use, lists as American, and the India-only sites refused it like any foreigner. MaxMind lists all 57 of Amazon's Mumbai ranges as Indian, and all 40 of Akamai's Indian ranges we looked up.
+- **So a new address takes a test before it is used:** it must open SSC, Indian Railways, RVNL, City Union Bank and Shoppers Stop. If it can't, we take another. The standby's addresses, in Mumbai and Chennai, already pass.
+
+### 5.2 Why Amazon Lightsail
+
+- **It says in writing how it treats a complaint,** more fully than any other host we checked.
+  - It sends a notice and gives 24 hours to answer. More time can be asked for ([abuse notices](https://repost.aws/articles/ARi420OrIGR0y_9pOOker1QQ/abuse-notice-faqs)).
+  - It suspends when a customer is "unable or unwilling" to fix the problem, and aims for "the least invasive suspension action possible", on the one resource concerned ([abuse reports](https://repost.aws/articles/ARDaJQbZSdSdKpFjrFMNmgzQ/abuse-reporting-faqs)).
+- **It judges a crawler by robots.txt.** A site owner is told to set up robots.txt first, and AWS checks that file before treating the crawler as abusive ([guidance](https://repost.aws/knowledge-center/report-aws-resource-crawling), an older page, still published). Our crawler checks robots.txt before every request and on every redirect, for the job platforms' APIs too.
+- **Its rules for automated requests describe our crawler.** Be identifiable, publish your addresses, offer an opt-out, respect robots.txt, and send at most one request a second to a destination ([guidelines](https://repost.aws/articles/ARCz_zlQsaSemhaszZ5--YlA)). Two are left to do: the address goes on the `/bot` page (section 3.1), and four platforms still get two requests a second (section 6).
+- **The best-known polite crawler runs there.** Every address [Common Crawl publishes](https://index.commoncrawl.org/ccbot.json) for its crawler is in Amazon's [published ranges](https://ip-ranges.amazonaws.com/ip-ranges.json).
+- **The price is flat.** $12 a month for 2 GB of memory, 60 GB of disk and 1.5 TB of traffic in Mumbai ([prices](https://aws.amazon.com/lightsail/pricing/)). That is ₹1,116, or about ₹1,320 with GST. A static IP is included.
+- **Nothing else in Amazon fits better.**
+  - **EC2,** Amazon's full server service, would cost $43–49 a month for the same work, because it charges for nearly every GB sent. The complaint desk is the same, and so is the promise for one server, 99.5% uptime ([Lightsail](https://aws.amazon.com/lightsail/sla-lightsail-instances-and-block-storage), [EC2](https://aws.amazon.com/compute/sla/)). It adds an outbound firewall, reverse DNS we set ourselves, and moving itself off failed hardware.
+  - **Amazon's managed proxy,** part of AWS Network Firewall, starts at about $288 a month before traffic, at US prices ([prices](https://aws.amazon.com/network-firewall/pricing/)).
+- **AWS India bills in rupees, with GST.** With your GSTIN on the account the GST can be claimed back. UPI AutoPay or a card pays bills up to ₹15,000 by itself ([payment methods](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/edit-aispl-payment-method.html)).
+
+**Its weak points, and what we do about them:**
+
+- **Account checks and billing.** Most of the AWS suspensions we found customers describing in 2025–26 came from an unfinished identity check or a billing dispute, not from abuse reports. The accounts are set up to avoid both (5.6).
+- **Abuse cases are handled by email only.** Paid support plans don't cover them. That is one reason the standby is a host with people on the phone.
+- **It doesn't move itself off failed hardware,** as EC2 does. Stopping and starting it from the console does that, and the fixed IP stays. Our own check raises the alert (3.1, item 8). Meanwhile the crawler waits, and the website and the listed jobs carry on.
+- **The AI programme plans to use Amazon Bedrock.** The proxy gets an AWS account of its own, with its own login, joined to no other. AWS says it acts on the resource concerned; we found nothing either way about a customer's other accounts.
+- **One clause to respect.** Lightsail's terms forbid using it to avoid other AWS services' data fees, and give proxying as the example ([section 51.3](https://aws.amazon.com/service-terms/)). Ours carries traffic for a server outside AWS, so it doesn't apply. Nothing hosted on AWS may ever be sent through it.
+
+### 5.3 The standby: Akamai Cloud
+
+- **An account, not a second running server.** It is opened, checked and paid a little in advance, so it costs almost nothing until it is needed. Opening and verifying an account is the slow part of moving host; the server itself comes from the same setup script.
+- **It suits the job.** Mumbai and Chennai; $12 a month for 2 GB and 2 TB outbound, then $0.005 a GB ([prices](https://www.akamai.com/cloud/pricing/cpu)); a free firewall for both directions; reverse DNS we set ourselves; and support by phone or ticket day and night at no extra cost ([support](https://techdocs.akamai.com/cloud-computing/docs/help-and-support)).
+- **How it treats a complaint.** By its staff's own posts (2020–2023), it opens a ticket, usually gives 24 hours, then limits the server's network until the ticket is answered, and gives more time when asked. Its policy of 1 August 2026 is less exact: it can act at once, and gives notice "where appropriate". That is why it is second, not first.
+- **Hire Adda uses it for nothing else,** so a problem there can't reach anything.
+- **It is for a host that fails, never for escaping a complaint.** The cause is fixed first, or the second host gets the same complaint.
+
+### 5.4 The hosts compared
+
+| Host                           | In India, price a month                        | What happens when a complaint comes                                                                                                                           | Verdict                                              |
+| ------------------------------ | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| **Amazon Lightsail**           | Mumbai; $12 flat, 1.5 TB                       | 24 hours to answer, more on request; acts on the one resource; checks robots.txt for crawlers                                                                 | **Chosen**                                           |
+| **Akamai Cloud (Linode)**      | Mumbai, Chennai; $12, 2 TB out                 | A ticket, usually 24 hours, then the network is limited; phone support day and night                                                                          | **Standby**                                          |
+| Amazon EC2                     | Mumbai; $43–49, mostly traffic at $0.1093 a GB | The same desk as Lightsail. Adds an outbound firewall, self-service reverse DNS and moving itself off failed hardware                                         | No: about four times the price for our traffic (3.3) |
+| DigitalOcean                   | Bengaluru                                      | Allows crawling that doesn't impair a site, but promises no notice. In 2019 its automation locked out a paying company                                        | No                                                   |
+| Vultr                          | Mumbai, Delhi, Bengaluru                       | Can suspend "at any time, with or without notice", as a December 2026 comparison quotes it. Its own pages refused our reader                                  | No                                                   |
+| OVHcloud                       | VPS from ₹420, unlimited traffic               | Can suspend without notice in an emergency, and its automatic scan detection can take a server offline (same comparison). Indian customers report such blocks | No: automatic blocking is the risk we are leaving    |
+| Hetzner                        | No Indian region                               | Automatic scan detection locks servers. On 9 Dec 2026 a monitoring company said its machines had been locked for it and not restored                          | No                                                   |
+| Contabo                        | Navi Mumbai                                    | 24 hours, then suspension. One customer's new server was suspended over an old complaint about its recycled IP                                                | No                                                   |
+| E2E Networks                   | Indian company                                 | "Zero-tolerance policy on abuse", and bans hiding an end user's IP address, which a proxy could be taken for                                                  | No                                                   |
+| Google Cloud                   | Mumbai, Delhi                                  | It already runs our resume parsing and push notifications: a complaint could reach them                                                                       | No                                                   |
+| Microsoft Azure                | Several Indian regions                         | Customers report whole subscriptions switched off without warning                                                                                             | No                                                   |
+| Oracle Cloud Always Free       | Mumbai, Hyderabad; ₹0                          | Chosen on 24 Nov, dropped on 23 Dec 2026 by the owner                                                                                                         | Dropped                                              |
+| Rented proxy or "ignore" hosts | Varies                                         | Shared or anonymous addresses, often on blocklists, that we couldn't publish as ours                                                                          | No                                                   |
+
+Ruled out in November, and still: Google Cloud Run (built for short jobs, can't act as a forward proxy), Cloudflare Workers (a rewrite, and complaints would reach the Cloudflare account that serves hireadda.in) and a machine at home (no fixed IP).
+
+### 5.5 What gets a server suspended, and our guard
+
+| Reason                                       | Guard                                                                                                                                                                                                                                                       |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A complaint nobody answers in time           | AWS writes to the account's own email address. That must be a mailbox outside our mail server, which runs on the Hostinger VPS: if the VPS were down, the notice would be lost with it. `abuse@hireadda.in` is the second contact, and two people read both |
+| We can't show what the crawler did           | Our own log of every request, and the proxy's log of every connection, kept for 180 days. Complaints can come weeks later, and CERT-In's 2022 directions ask for 180 days of logs. Our central logs last 30 days at most, and hold only counts per site     |
+| The crawler looks like a scanner             | The limits in section 6, which hold it at the level nobody complained about                                                                                                                                                                                 |
+| A payment fails                              | UPI AutoPay or a card that pays by itself, with a second method saved. The standby is paid in advance                                                                                                                                                       |
+| The identity check is unfinished, or undone  | Finished before anything is built. Changing the name or document later starts the check again, so the details stay as they are                                                                                                                              |
+| The server is broken into, or becomes public | The hardening in section 3.1, tested from outside                                                                                                                                                                                                           |
+| The IP address has a past                    | Before first use, look it up on the blocklists (Spamhaus, AbuseIPDB and those we check for mail). If it is listed, take another                                                                                                                             |
+
+**When a notice comes:**
+
+1. Stop the engine from the Overview page.
+2. Find the requests by time and site in the two logs.
+3. Answer in the same email thread the same day, and always within 24 hours: who we are, what the crawler does, what happened and what has changed. A ready-made answer is kept in the external jobs runbook.
+4. If the site's owner objects, block the site. The `/bot` opt-out does that.
+5. Start again only when the cause is fixed.
+
+### 5.6 Setting up the accounts
+
+Only you can do these, because they need your documents and card.
+
+**AWS (the host)**
+
+1. **Sign up with an Indian billing address,** as an account used for nothing else and joined to no other. Use an email address that isn't on our own mail server.
+   - **Choose the paid plan, never the free plan.** A free-plan account closes by itself after six months, or as soon as its credit is used up, and the server goes with it ([account plans](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/free-tier-plans.html)).
+   - Both plans give someone who has never had an AWS account $100 of credit. That would pay for about the first six to eight months of the server. AWS's pages disagree on when it runs out (6 or 12 months) and say nothing about accounts in India, so count it as a bonus.
+2. **Finish the identity check first.** AWS India checks every customer before anything can be used. For a person it takes a PAN card; for a business, a PAN card and a certificate of incorporation. A proprietorship has no such certificate, so use the proprietor's PAN, with the name typed exactly as on the card. AWS's page doesn't mention proprietorships, so if the form insists on a certificate, ask AWS Support before going on.
+3. **Add your GSTIN** under Tax settings, so the GST can be claimed.
+4. **Turn on UPI AutoPay or a card,** and save a second payment method.
+5. **Set the operations and security contacts** to `abuse@hireadda.in`, turn on two-step sign-in for the main login, and add a budget alert at ₹2,000 a month.
+6. **Create the server:** Lightsail, Mumbai, Ubuntu 24.04, the $12 plan with a public IPv4 address, plus a static IP. The setup script does the rest.
+7. **Optional: ask for the reverse DNS name** (3.1, item 6). Only the main login can send that form.
+
+**Akamai Cloud (the standby)**
+
+8. **Open an account, finish its checks, add a card and pay in a small credit.** Create no server; the script is tried there once during phase 1 and the server deleted.
 
 ## 6. Before Plan A goes live (agreed 23 Nov 2026)
 
@@ -268,7 +388,7 @@ Before 17 Nov the crawler touched fewer than 300 websites a day, and the whole e
 5. **A stop that interrupts discovery straight away.**
    - Website checks, name probes and Wikipedia lookups ask the engine switch before each website, and abandon requests in flight. The government watch and the dead-link sample already ask before each page (since 1c73cd07).
    - On 20 Nov the server came back at 01:52 IST with the engine still running. The stop at 01:55 cancelled board syncs at once, but the discovery batches that had resumed ran on: website checks 34 minutes past the stop, name probes 58 minutes.
-6. **The crawler's IP on the `/bot` page,** next to the user agent (`HireAddaBot/1.0 (+https://hireadda.in/bot)`) and the opt-out form. A reverse-DNS name is requested from Oracle (3.1): useful, not required.
+6. **The crawler's IP on the `/bot` page,** next to the user agent (`HireAddaBot/1.0 (+https://hireadda.in/bot)`) and the opt-out form. A reverse-DNS name is requested from the host (3.1): useful, not required.
 7. **At most 100 name probes per ATS a day,** down from 24,000 (Settings: `discoveryNameProbesPerDay`).
    - A probe guesses a company's board name on an ATS's public API, and most guesses get a 404.
    - In the hour after the 20 Nov restart, probes sent about 5,700 requests to the Greenhouse, Ashby and Lever APIs.
@@ -281,18 +401,23 @@ Before 17 Nov the crawler touched fewer than 300 websites a day, and the whole e
    - The hourly batch (a twenty-fourth of the day's limit) paces its websites evenly instead of checking them all at once. On 19 Nov one batch checked 1,168 websites in 15 minutes.
    - At 300 a day, that is about one website every 5 minutes.
 
+**A ninth, approved on 23 Dec 2026: at most one request a second to any one host.** AWS asks this of anyone sending automated requests to many hosts (section 5.2). The engine already keeps to it, except on four shared job platforms, Greenhouse, Ashby, Personio and Breezy, where it sends two ([`http/pacing.ts`](../../backend/src/ingest/http/pacing.ts)). It is a change to four numbers.
+
 ## 7. Phases
 
 The engine stays stopped until phase 0 and phase 1 are complete.
 
-1. **You: the Oracle account.** Create it, upgrade it to Pay As You Go, and create the VM: Ubuntu 24.04, A1 with 1 OCPU and 6 GB (or a free AMD VM if no A1 capacity is free), and a reserved IP. Request reverse DNS through a support ticket (optional).
-2. **Phase 0: code, with the engine stopped (about 3 days).**
+1. **You: the two accounts,** as in section 5.6. The AWS identity check comes first, since nothing can be created before it passes.
+2. **Phase 0: code, with the engine stopped (about 3.5 days).**
    - The eight changes in section 6, with the new-host budget as a setting and an alert at 1,500 missing pages.
+   - Approved on 23 Dec: one line for every outside request (time, page, answer, size), bundled each day into private storage and kept for 180 days, about 1–2 GB in all. And one request a second at most to any one host.
    - Tests for every limit. The first two: the 301st new host in a day is refused, whichever job asks for it; and a stop issued mid-run leaves no outbound request after it.
    - Alerts: a warning at 80% of any limit, and a page when a limit is hit two days running.
    - A dashboard panel of requests per destination host per hour, with an alert when one host's hourly requests jump well above its usual level (the threshold is set from the pilot's first days). The metric, `job_ingest_http_requests_total{host,code}`, already exists.
 3. **Phase 1: the proxy, in parallel with phase 0 (1–2 days).**
-   - The proxy and its VM as in section 3.1, proxy mode in the HTTP client with the DNS check kept, and the narrowed NetworkPolicy.
+   - The proxy and its server as in section 3.1, built by one script in the repo that works on both hosts; proxy mode in the HTTP client with the DNS check kept; and the narrowed NetworkPolicy.
+   - Before the new IP is used, look it up on the blocklists and check that it opens the five India-only sites in section 5.1. If it fails either, take another.
+   - Run the script once on the standby, test that server from outside, then delete it.
    - Test the 147 boards with plain-HTTP careers URLs over HTTPS, to decide whether port 80 stays open on the proxy.
    - Deploy with the engine still stopped. Confirm through the proxy's log that Test connection goes out via the proxy, and that the VPS makes no direct request.
    - Run the outside tests in section 3.1 item 7.
@@ -303,6 +428,7 @@ The engine stays stopped until phase 0 and phase 1 are complete.
    - Conditional requests (`If-None-Match`) for Greenhouse, Lever and Ashby, whose APIs return ETags.
    - Measure how many unchanged pages the careers-site reader still re-reads. It already uses sitemap `lastmod`, and careers-site pages were 102 GB of the roughly 159 GB read in 9–15 Nov.
    - Check whether the highest-volume APIs (Oracle Recruiting, Greenhouse, Workable) can filter jobs by location on their side, so fewer jobs from outside India arrive at all.
+   - Apply for Cloudflare's list of verified bots ([policy](https://developers.cloudflare.com/bots/concepts/bot/verified-bots/)). It asks for a public list of the bot's addresses, a page that describes it, robots.txt obeyed and reasonable request rates, all of which we would then have. Each site still decides, but it can tell the crawler is really ours.
 
 **Pilot thresholds** (agreed 24 Nov 2026, written down before the pilot starts):
 
@@ -318,12 +444,14 @@ For comparison, on a normal week (6–16 Nov), 404s were 1.3–3.5% of requests,
 
 ## 8. Risks
 
-- **The new provider acts on a report.** The engine then stops, and jobs stay up (they never close because a source isn't syncing). Mitigations: section 6, the per-request log to answer the report, and the setup in the repo to move host quickly.
+- **The new provider acts on a report.** The engine then stops, and jobs stay up (they never close because a source isn't syncing). Mitigations: section 6, the guards and the five steps in section 5.5, both logs to answer the report, and the standby account.
 - **A misconfigured proxy becomes an open proxy for others.** Mitigations: the IP allowlist, TLS and credentials, tested from outside.
-- **A forged request reaching the cloud metadata service.** On a cloud VM, a request routed through the proxy to 169.254.169.254 could reach instance credentials, which wasn't possible on the VPS. Mitigations: no cloud role on the VM, the range refused by Squid and tested from outside, and the service switched off where Oracle allows it.
+- **A forged request reaching the cloud metadata service.** On a cloud VM, a request routed through the proxy to 169.254.169.254 could reach instance credentials, which wasn't possible on the VPS. Mitigations: no cloud role on the server, the range refused by Squid and tested from outside, and the service switched off.
 - **No rollback.** There's no older setup to return to. Stopping is the rollback (section 3.2), and the pilot thresholds decide when.
 - **WAFs block cloud ranges more often.** Expect more 403s and challenges from some sites. The circuits already stop at a host's first refusal.
-- **Oracle's free tier changes.** It changed in 2026, and capacity can run out. The paid fallback is about $4–7 a month.
+- **A new address won't bring Workday back.** Workday (8% of our live external jobs) has answered the crawler with challenge pages since 16 Nov 2026. On 23 Dec it gave the same answer to servers of nine hosting companies, Amazon and Akamai among them. An ordinary Indian home connection gets it too (54 of 55 requests on 17 Nov, two of three sites on 23 Dec), so it is refusing the kind of program, not the address. The crawler never works around a challenge: it rests and asks again later, and those jobs stay up. The honest way in is Cloudflare's list of verified bots (section 7, item 6).
+- **The AWS account is locked over identity or billing.** Mitigations: section 5.6, and the standby.
+- **AWS is shared with the AI programme later.** Mitigation: separate accounts (section 5.2). If the owner would rather keep AWS for AI alone, the two hosts can swap places; nothing else in the plan changes.
 - **Employer notices.** They go from Hire Adda's mail server, so section 6, item 1 limits them before discovery grows again.
 
 ## 9. Decisions
@@ -339,7 +467,7 @@ For comparison, on a normal week (6–16 Nov), 404s were 1.3–3.5% of requests,
 
 - Plan A approved; Plan B declined.
 - Section 6 is the fix and Plan A the second layer; if time runs short, section 6 ships first.
-- Host: Oracle Always Free on a Pay As You Go account, with a paid VPS in an Indian region as the fallback.
+- Host: Oracle Always Free on a Pay As You Go account, with a paid VPS in an Indian region as the fallback. **Replaced on 23 Dec 2026, below.**
 - Name probes stay at 100 per ATS a day, and the missing-page limit at 3,000, with an alert at 1,500.
 - The new-host budget is a Settings value, like every other limit.
 - Before go-live:
@@ -347,20 +475,33 @@ For comparison, on a normal week (6–16 Nov), 404s were 1.3–3.5% of requests,
   - the requests-per-host panel, with its alert;
   - the pilot thresholds in section 7;
   - the proxy hardening in section 3.1: IPv6, the metadata service, the outside tests, the narrowed NetworkPolicy and the DNS check kept.
-- Reverse DNS: requested from Oracle; useful, not required.
+- Reverse DNS: requested from the host; useful, not required.
 - Optional after the pilot: conditional requests for Greenhouse, Lever and Ashby; measuring careers-site re-reads; checking for location filters on the API side.
 - Outbound mail stays on our own mail server. The notices' `careers@` fallback stays too, limited by the 20-a-day cap.
-- Spend: none expected. Oracle's free limits cover the proxy, and the upgrade only places a temporary card hold of about $100.
+- Spend: none expected. **Replaced on 23 Dec 2026, below.**
 
-Nothing is left open.
+**Decided on 23 Dec 2026 (owner):**
+
+- A paid host, not Oracle.
+- Amazon Lightsail in Mumbai as the host: the $12 plan, about ₹1,320 a month with GST.
+- An Akamai Cloud account as the standby, with a small credit and no server.
+- Our own log of every outside request.
+- That log and the proxy's kept for 180 days.
+- At most one request a second to any one host.
+
+Nothing in this plan is waiting for a decision. Building it starts on the owner's go-ahead.
 
 ## Sources
 
-- [Cloud Run pricing](https://cloud.google.com/run/pricing): free tier and rates, jobs billed as CPU always allocated.
-- [Cloud Run static outbound IP](https://docs.cloud.google.com/run/docs/configuring/static-outbound-ip) and [Cloud NAT pricing](https://cloud.google.com/nat/pricing).
-- [Oracle Cloud Free Tier](https://cloud.oracle.com/free) and [Always Free resources](https://docs.oracle.com/en-us/iaas/Content/FreeTier/resourceref.htm): A1 hours, 10 TB outbound, idle reclamation.
-- Reported 2026 A1 cut: [fullmetalbrackets.com](https://fullmetalbrackets.com/blog/oci-free-tier-breakdown), [InfoQ](https://infoq.com/news/2026/07/oracle-cloud-free-tier-limits/).
-- [Cloudflare Workers limits](https://developers.cloudflare.com/workers/platform/limits).
-- [Compute Engine free tier](https://cloud.google.com/free/docs/compute-getting-started).
-- [Oracle: reverse DNS for OCI public IPs](https://docs.oracle.com/en-us/iaas/Content/Network/Concepts/reverse_dns.htm).
-- [Contabo: India location](https://contabo.com/en/locations/india/).
+Checked on 23 Dec 2026 unless marked. AWS's re:Post pages were read through a search index, because the site refuses automated readers.
+
+- **AWS on abuse:** [abuse notice FAQs](https://repost.aws/articles/ARi420OrIGR0y_9pOOker1QQ/abuse-notice-faqs), [abuse reporting FAQs](https://repost.aws/articles/ARDaJQbZSdSdKpFjrFMNmgzQ/abuse-reporting-faqs), [answering a report](https://repost.aws/knowledge-center/aws-abuse-report), [reporting a crawler](https://repost.aws/knowledge-center/report-aws-resource-crawling), [guidelines for scanning](https://repost.aws/articles/ARCz_zlQsaSemhaszZ5--YlA), [Lightsail abuse notices](https://repost.aws/articles/ARjMRraRdSQiqGtSzR2UD9Kg/how-to-respond-and-prevent-lightsail-abuse-notifications), [customer agreement](https://aws.amazon.com/agreement/).
+- **Lightsail:** [prices](https://aws.amazon.com/lightsail/pricing/), [traffic allowance and overage](https://docs.aws.amazon.com/lightsail/latest/userguide/amazon-lightsail-faq-data-transfer-allowance.html), [service terms, section 51.3](https://aws.amazon.com/service-terms/), [reverse DNS](https://docs.aws.amazon.com/lightsail/latest/userguide/amazon-lightsail-configuring-reverse-dns.html), [firewall](https://docs.aws.amazon.com/lightsail/latest/userguide/understanding-firewall-and-port-mappings-in-amazon-lightsail.html), [metadata setting](https://docs.aws.amazon.com/cli/latest/reference/lightsail/update-instance-metadata-options.html), [processor baseline](https://docs.aws.amazon.com/lightsail/latest/userguide/baseline-cpu-performance.html), [uptime promise](https://aws.amazon.com/lightsail/sla-lightsail-instances-and-block-storage), [moving a fixed IP](https://docs.aws.amazon.com/lightsail/latest/userguide/amazon-lightsail-faq-networking.html), [failed status checks](https://repost.aws/knowledge-center/lightsail-instance-failed-status-check), [a speed test of the $12 plan](https://www.vpsbenchmarks.com/trials/amazon_lightsail_2gb-2cores_private_22Feb2026/network_transfers).
+- **EC2:** [uptime promise](https://aws.amazon.com/compute/sla/), [automatic recovery](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-instance-recover.html).
+- **AWS India:** [identity check](https://docs.aws.amazon.com/accounts/latest/reference/manage-accounts-india-in-aws-settings.html), [payment methods](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/edit-aispl-payment-method.html), [GST](https://aws.amazon.com/tax-help/india/). EC2 and traffic prices are from AWS's public price list for Mumbai.
+- **Reported AWS suspensions:** [during an identity check](https://repost.aws/questions/QUIL_gKn0UQ5yn6ZdUrhvyDA/aws-account-suspended-during-identity-verification-and-production-is-unavailable), [over a bill](https://news.ycombinator.com/item?id=47115221). Customers' own accounts.
+- **Akamai Cloud:** [acceptable use policy, 1 August 2026](https://www.akamai.com/legal/acceptable-use-policy), [prices](https://www.akamai.com/cloud/pricing/cpu), [support](https://techdocs.akamai.com/cloud-computing/docs/help-and-support), [firewall](https://techdocs.akamai.com/cloud-computing/docs/cloud-firewall), [paying in advance](https://techdocs.akamai.com/cloud-computing/docs/billing-faqs), staff on abuse tickets ([1](https://www.akamai.com/cloud/community/questions/24133/brute-force-attack-ticket), [2](https://www.akamai.com/cloud/community/questions/19930/need-help-with-restrict-network), [3](https://news.ycombinator.com/item?id=33634111)).
+- **Other hosts:** [DigitalOcean's policy](https://www.digitalocean.com/legal/acceptable-use-policy) and its [2019 lock-out](https://www.digitalocean.com/blog/an-update-on-last-weeks-customer-shutdown-incident/); [a comparison of five hosts' rules](https://devtoolpicks.com/blog/vps-abuse-lock-rules-hetzner-digitalocean-vultr-ovh-linode) (14 Dec 2026); [the Hetzner case](https://cloudnews.tech/better-stack-leaves-hetzner-own-cloud-locked-servers/); [Contabo's 24 hours](https://help.contabo.com/support/solutions/articles/103000271238-are-there-any-restrictions-on-the-content-allowed-on-my-server-) and [reviews](https://www.g2.com/products/contabo/reviews); [OVHcloud India reviews](https://www.trustpilot.com/review/ovhcloud.com/location/india); [E2E's policy](https://www.e2enetworks.com/policies/policy-faq); [an Azure subscription switched off](https://learn.microsoft.com/en-us/answers/questions/6056736/azure-subscription-disabled-for-suspicious-activit).
+- **Why an Indian address (5.1):** our own tests on 23 Dec 2026, one request to each site, through [Globalping](https://globalping.io) (Amazon's and Akamai's servers) and [check-host.net](https://check-host.net); the country each host publishes for its addresses ([Amazon](https://ip-ranges.amazonaws.com/geo-ip-feed.csv), [Akamai](https://geoip.linode.com/)); and MaxMind's location database, read through [RIPEstat](https://stat.ripe.net).
+- **Logs:** [CERT-In Directions, 28 Apr 2022](https://www.cert-in.org.in/PDF/CERT-In_Directions_70B_28.04.2022.pdf).
+- **From November:** [Cloud Run pricing](https://cloud.google.com/run/pricing) and [static outbound IP](https://docs.cloud.google.com/run/docs/configuring/static-outbound-ip), [Cloudflare Workers limits](https://developers.cloudflare.com/workers/platform/limits), [Compute Engine free tier](https://cloud.google.com/free/docs/compute-getting-started).

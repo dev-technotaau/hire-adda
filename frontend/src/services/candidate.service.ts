@@ -9,7 +9,7 @@ import type {
   ResumeReadiness,
   UpdateCandidateRequest,
   CandidateSearchFilters,
-  CandidateAnalytics,
+  CandidateDashboardAnalytics,
   JobAlert,
   CreateJobAlertRequest,
   UpdateJobAlertRequest,
@@ -37,6 +37,16 @@ import type {
 import type { CandidateMenu } from '@/types/candidate-menu';
 import { analytics } from '@/lib/analytics/track';
 import { blobFromResponse } from '@/lib/open-document';
+
+/**
+ * Which of a candidate's resumes an employer asks for: the one sent with an
+ * application, or their profile's as it is now. Neither: the newest one they
+ * sent this company, else their profile's (backend services/sent-resume.ts).
+ */
+export interface ResumeChoice {
+  applicationId?: string;
+  version?: 'current';
+}
 
 /**
  * Mirrors `backend/src/config/resume-templates.ts:ResumeTemplateConfig`.
@@ -304,11 +314,16 @@ export const candidateService = {
   /**
    * An employer's download of a candidate's CV: the file itself, with
    * "Downloaded via Hire Adda by <company> · <date> · Ref …" at the foot of
-   * its pages (backend services/cv-trace.service).
+   * its pages (backend services/cv-trace.service). Pages use
+   * `openCandidateResume` (lib/open-candidate-resume), which says which one
+   * comes back.
    */
-  async getResumeFile(candidateUserId: string, applicationId?: string): Promise<Blob> {
+  async getResumeFile(candidateUserId: string, which: ResumeChoice = {}): Promise<Blob> {
     const res = await api.get(API.CANDIDATES.RESUME_FILE(candidateUserId), {
-      params: applicationId ? { applicationId } : undefined,
+      params: {
+        ...(which.applicationId ? { applicationId: which.applicationId } : {}),
+        ...(which.version ? { version: which.version } : {}),
+      },
       responseType: 'blob',
       validateStatus: () => true,
     });
@@ -346,22 +361,9 @@ export const candidateService = {
     return res.data;
   },
 
-  // Analytics
-  async getAnalytics(filters?: {
-    startDate?: string;
-    endDate?: string;
-    groupBy?: string;
-  }): Promise<ApiResponse<CandidateAnalytics>> {
-    const qs = filters ? buildQueryString(filters as Record<string, string | undefined>) : '';
-    const res = await api.get(`${API.CANDIDATES_EXTRA.ANALYTICS}${qs}`);
-    return res.data;
-  },
-
-  async exportAnalytics(filters?: { startDate?: string; endDate?: string }): Promise<Blob> {
-    const qs = filters ? buildQueryString(filters as Record<string, string | undefined>) : '';
-    const res = await api.get(`${API.CANDIDATES_EXTRA.ANALYTICS_EXPORT}${qs}`, {
-      responseType: 'blob',
-    });
+  /** The dashboard's charts, the last 12 weeks (the Analytics page has its own service) */
+  async getDashboardAnalytics(): Promise<ApiResponse<CandidateDashboardAnalytics>> {
+    const res = await api.get(API.CANDIDATES.ANALYTICS_DASHBOARD);
     return res.data;
   },
 

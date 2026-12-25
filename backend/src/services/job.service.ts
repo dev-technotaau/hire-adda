@@ -22,7 +22,6 @@ import {
   JobStatus,
   ApplicationStatus,
   Role,
-  ScreeningQuestionType,
   UrgencyLevel,
   JobType as JobTypes,
   WorkMode as WorkModes,
@@ -43,6 +42,7 @@ import { canonicalizeForSave } from './suggestions/catalog';
 import { resolveIndiaPlace } from '../ingest/geo/india-places';
 import {
   candidateContactChannels,
+  companyNameForCandidate,
   maskConfidentialCompany,
   maskUndisclosedSalary,
   sanitiseJobForCandidate,
@@ -57,6 +57,14 @@ import {
   recruiterContactFor,
 } from './recruiter-contact.service';
 import { PAGINATION } from '@/constants';
+import {
+  ASKED_NOW,
+  answersToKeep,
+  createScreeningQuestions,
+  saveScreeningQuestions,
+  type ScreeningAnswerInput,
+  type ScreeningQuestionInput,
+} from './screening-questions';
 import {} from '../kafka/producer';
 import { publishEvent } from '../kafka/producer';
 import { KafkaTopics } from '../kafka/topics';
@@ -125,8 +133,10 @@ import {
 } from './job-review.service';
 import { returnConsumption } from './entitlement.service';
 import { randomUUID } from 'crypto';
-import redis from '../config/redis';
+import { moveJobVisits } from '../analytics/job-visits';
 import { trackJobView } from '../utils/trending';
+import { assertAccountStays } from '../account-deletion/terms';
+import { withoutResumeAddresses, withoutSentAddress } from './resume-addresses';
 import { EXTERNAL_JOB_INCLUDE, externalJobBlock } from '../ingest/job-page';
 import {
   companyAccessWhere,
@@ -136,21 +146,6 @@ import {
   worksInCompany,
   canWorkIn,
 } from './employer-context.service';
-
-interface ScreeningQuestionInput {
-  question: string;
-  questionType?: ScreeningQuestionType;
-  isRequired?: boolean;
-  isDealBreaker?: boolean;
-  options?: string[];
-  idealAnswer?: string;
-  displayOrder?: number;
-}
-
-interface ScreeningAnswerInput {
-  questionId: string;
-  answer: string;
-}
 
 interface CreateJobDto {
   title: string;
@@ -374,7 +369,7 @@ export async function closeJobIfFilled(jobId: string): Promise<boolean> {
   // The applicants still in the running hear it closed (11 Nov 2026: only
   // the employer's Close told them)
   notificationService
-    .notifyJobClosed(closed.id, closed.title, closed.company?.companyName ?? 'the company')
+    .notifyJobClosed(closed.id, closed.title, companyNameForCandidate(closed))
     .catch(() => {});
 
   return true;
@@ -834,6 +829,7 @@ export class JobService {
     // can't put a job live (company-integrity.service).
     const { assertCanPublishJobs } = await import('./company-integrity.service');
     assertCanPublishJobs(company);
+    await assertAccountStays(userId, 'post jobs');
 
     // The plan's rules for a job (job-credit.ts; edits and reposts follow
     // the same ones).
@@ -1191,21 +1187,8 @@ export class JobService {
       reviewId = opened.id;
     }
 
-    // Bulk-create screening questions
-    if (sqInput && sqInput.length > 0) {
-      await prisma.screeningQuestion.createMany({
-        data: sqInput.map((q, idx) => ({
-          jobId: job.id,
-          question: q.question,
-          questionType: q.questionType || ScreeningQuestionType.TEXT,
-          isRequired: q.isRequired ?? false,
-          isDealBreaker: q.isDealBreaker ?? false,
-          options: q.options || undefined,
-          idealAnswer: q.idealAnswer,
-          displayOrder: q.displayOrder ?? idx,
-        })),
-      });
-    }
+    // Its screening questions
+    if (sqInput) await createScreeningQuestions(prisma, job.id, sqInput);
 
     // Fetch full job for Cloud Talent sync + Kafka enrichment
     const jobForIndex = await prisma.jobPost.findUnique({
@@ -1365,7 +1348,7 @@ export class JobService {
   }
 
   /**
-   * Get a single job by ID (and increment views).
+   * Get a single job by ID.
    *
    * The route is public, so only the posting employer and admins get the full
    * record (any status, internal contact fields). Everyone else gets OPEN jobs
@@ -1406,6 +1389,7 @@ export class JobService {
           },
         },
         screeningQuestions: {
+          where: ASKED_NOW,
           orderBy: { displayOrder: 'asc' },
         },
         ...EXTERNAL_JOB_INCLUDE,
@@ -1447,10 +1431,8 @@ export class JobService {
       throw new AppError('Job not found', 404);
     }
 
-    // Increment view counter in Redis (batch-flushed to DB every 5 min)
-    redis.incr(`job:views:${id}`).catch(() => {});
-
-    // Track in trending sorted set (fire-and-forget)
+    // For the trending jobs. Its visits are counted from the visitor records
+    // (analytics/job-visits.ts), not here.
     trackJobView(id).catch(() => {});
 
     // Hired so far, and how many have applied as a band ("20+"; the header
@@ -1517,9 +1499,11 @@ export class JobService {
       // verified, job-review.service.ts): waiting, or sent back with a reason
       // How many times it was shared (job-share.service), beside its views.
       // The hiring team and staff only: never in the public payload.
-      const [review, shareCount] = await Promise.all([
+      const [review, shareCount, _applicationCount] = await Promise.all([
         job.origin === JobOrigin.NATIVE ? latestReviewOf(job.id) : Promise.resolve(null),
         prisma.jobShare.count({ where: { jobId: job.id, status: 'SHARED' } }).catch(() => 0),
+        // Every application, as the job's Applications tab lists them
+        prisma.jobApplication.count({ where: { jobId: job.id } }),
       ]);
       // Admins edit an external job through its warehouse record (edits there
       // are locked against syncs), so they get its id.
@@ -1529,10 +1513,11 @@ export class JobService {
             ...result,
             review,
             shareCount,
+            _applicationCount,
             externalLinkId: job.externalLink?.id ?? null,
             externalSourceUrl: job.externalLink?.sourceUrl ?? null,
           }
-        : { ...result, review, shareCount };
+        : { ...result, review, shareCount, _applicationCount };
     }
 
     const publicJob = sanitiseJobForPublic(result, { authenticated: !!viewer });
@@ -1788,7 +1773,11 @@ export class JobService {
       where.OR = [
         { title: { contains: filters.keyword, mode: 'insensitive' } },
         { description: { contains: filters.keyword, mode: 'insensitive' } },
-        { company: { companyName: { contains: filters.keyword, mode: 'insensitive' } } },
+        // Never a confidential job by its company's real name: that would give it away
+        {
+          isConfidential: false,
+          company: { companyName: { contains: filters.keyword, mode: 'insensitive' } },
+        },
       ];
     }
     if (filters.location || filters.place) {
@@ -2031,6 +2020,7 @@ export class JobService {
     if (jobPost.status !== 'OPEN') {
       throw new AppError('This job is no longer accepting applications', 400);
     }
+    await assertAccountStays(userId, 'apply to jobs');
     // Only jobs that take applications here (task 0.6, rule L8).
     assertAppliesOnPlatform(jobPost.applyMethod);
     if (jobPost.numberOfOpenings) {
@@ -2098,6 +2088,9 @@ export class JobService {
       throw new AppError('Candidate profile not found. Please complete your profile first.', 404);
     }
 
+    // Saved with its answers, together or not at all: written after it, an
+    // answer that failed left an application without any
+    const answers = await answersToKeep(prisma, jobId, screeningAnswers);
     let application;
     try {
       application = await prisma.jobApplication.create({
@@ -2107,6 +2100,7 @@ export class JobService {
           coverLetter,
           resumeSnapshot: candidate.resume || null,
           status: ApplicationStatus.APPLIED,
+          ...(answers.length > 0 ? { screeningAnswers: { create: answers } } : {}),
         },
       });
     } catch (err) {
@@ -2115,17 +2109,6 @@ export class JobService {
         throw new AppError('You have already applied to this job', 400);
       }
       throw err;
-    }
-
-    // Bulk-create screening answers
-    if (screeningAnswers && screeningAnswers.length > 0) {
-      await prisma.screeningAnswer.createMany({
-        data: screeningAnswers.map((a) => ({
-          applicationId: application.id,
-          questionId: a.questionId,
-          answer: a.answer,
-        })),
-      });
     }
 
     // How well they fit (matching/engine.ts), for the applicants' "Match"
@@ -2181,6 +2164,7 @@ export class JobService {
         title: true,
         companyId: true,
         createdById: true,
+        isConfidential: true,
         company: { select: { userId: true, companyName: true } },
       },
     });
@@ -2209,7 +2193,7 @@ export class JobService {
         .notifyApplicationSubmitted(
           userId,
           jobWithCompany.title,
-          jobWithCompany.company.companyName,
+          companyNameForCandidate(jobWithCompany),
           jobId
         )
         .catch(() => {});
@@ -2340,24 +2324,31 @@ export class JobService {
 
     // Strip raw R2 URLs — employers must use the signed download endpoint;
     // add each applicant's verifications ("ID verified", verified jobs)
-    const trusted = await withApplicantTrust(
-      applications.map((app) => ({
-        ...app,
-        resumeSnapshot: app.resumeSnapshot ? true : null,
-        candidate: {
-          ...app.candidate,
-          resume: app.candidate.resume ? true : null,
-          generatedResumeUrl: app.candidate.generatedResumeUrl ? true : null,
-        },
-      }))
-    );
+    const trusted = await withApplicantTrust(applications.map(withoutResumeAddresses));
     // Each applicant's contact only while the company may contact them: their
     // own application to a job still open, or an unlock (22 Nov 2026)
     const { withApplicantContactPaywall } = await import('./candidate-visibility');
     const items = await withApplicantContactPaywall(userId, trusted);
 
+    // How many stand at each stage, whatever the page and the filter: the job's
+    // page counted the few it had fetched (24 Dec 2026)
+    const stages = await prisma.jobApplication.groupBy({
+      by: ['status'],
+      where: { jobId },
+      _count: { _all: true },
+    });
+    const statusCounts = Object.fromEntries(stages.map((s) => [s.status, s._count._all]));
+
     const totalPages = Math.ceil(total / cappedLimit) || 1;
-    return { items, total, page, limit: cappedLimit, totalPages, hasMore: page < totalPages };
+    return {
+      items,
+      total,
+      page,
+      limit: cappedLimit,
+      totalPages,
+      hasMore: page < totalPages,
+      statusCounts,
+    };
   }
 
   /**
@@ -2424,22 +2415,19 @@ export class JobService {
 
     // Strip R2 URLs for non-candidate access
     if (!isCandidate) {
-      const forReviewer = {
-        ...application,
-        resumeSnapshot: application.resumeSnapshot ? true : null,
-        candidate: {
-          ...application.candidate,
-          resume: application.candidate.resume ? true : null,
-          generatedResumeUrl: application.candidate.generatedResumeUrl ? true : null,
-        },
-      };
+      const forReviewer = withoutResumeAddresses(application);
       if (isAdmin) return forReviewer;
       // The employer's view: the applicant's contact only while the company
       // may contact them, their own application to a job still open or an
       // unlock (22 Nov 2026)
       const { withApplicantContactPaywall } = await import('./candidate-visibility');
       const [paywalled] = await withApplicantContactPaywall(userId, [forReviewer]);
-      return paywalled;
+      // Opening it is looking at it: a new application is viewed from now on
+      const { markApplicationsSeen } = await import('./application-seen');
+      const seen = await markApplicationsSeen(application.job.company.id, { applicationId });
+      return seen.length
+        ? { ...paywalled, status: ApplicationStatus.VIEWED, viewedAt: new Date() }
+        : paywalled;
     }
 
     // The candidate's own view: internal contacts stripped, confidential employer
@@ -2543,7 +2531,8 @@ export class JobService {
         data: {
           status,
           ...(status === 'REJECTED' && rejectionReason ? { rejectionReason } : {}),
-          ...(status === 'VIEWED' && !application.viewedAt ? { viewedAt: new Date() } : {}),
+          // Whatever the stage, they have looked at it by now
+          ...(application.viewedAt ? {} : { viewedAt: new Date() }),
           ...(status === 'SELECTED' ? { selectedAt: new Date() } : {}),
           ...(status === 'OFFERED' ? { offeredAt: new Date() } : {}),
           ...(status === 'HIRED' ? { hiredAt: new Date() } : {}),
@@ -2571,7 +2560,7 @@ export class JobService {
             return ns.notifyApplicationStatusChange(
               appWithCandidate.candidate.userId,
               appWithCandidate.job.title,
-              appWithCandidate.job.company.companyName,
+              companyNameForCandidate(appWithCandidate.job),
               status,
               appWithCandidate.job.id
             );
@@ -2634,7 +2623,7 @@ export class JobService {
         }
       }
 
-      return updated;
+      return withoutSentAddress(updated);
     });
 
     if (result === null) {
@@ -2742,29 +2731,45 @@ export class JobService {
   }
 
   /**
-   * Toggle Save Job (Candidate)
+   * Save a job or take it off the saved list (Candidate). `saved` says which,
+   * and asking twice changes nothing: signing in to save a job that was saved
+   * already used to remove it (22 Dec 2026). Without it, the other way round
+   * from now, as pages opened before the change still ask.
    */
-  async toggleSaveJob(userId: string, jobId: string) {
+  async toggleSaveJob(userId: string, jobId: string, saved?: boolean): Promise<{ saved: boolean }> {
     const existing = await prisma.savedJob.findUnique({
-      where: {
-        userId_jobId: {
-          userId,
-          jobId,
-        },
-      },
+      where: { userId_jobId: { userId, jobId } },
+      select: { id: true },
     });
-
-    if (existing) {
-      await prisma.savedJob.delete({
-        where: { id: existing.id },
-      });
+    const next = saved ?? !existing;
+    if (next === Boolean(existing)) return { saved: next };
+    if (!next) {
+      await prisma.savedJob.deleteMany({ where: { userId, jobId } });
       return { saved: false };
-    } else {
-      await prisma.savedJob.create({
-        data: { userId, jobId },
-      });
-      return { saved: true };
     }
+    try {
+      await prisma.savedJob.create({ data: { userId, jobId } });
+    } catch (err) {
+      const code = err instanceof Prisma.PrismaClientKnownRequestError ? err.code : null;
+      if (code === 'P2003') throw new AppError('Job not found', 404);
+      // Saved a moment ago by another tab or a second click
+      if (code !== 'P2002') throw err;
+    }
+    return { saved: true };
+  }
+
+  /**
+   * Every job the candidate has saved: ids only, for the filled bookmark on
+   * each card and page (the paged list below caps at 100).
+   */
+  async getSavedJobIds(userId: string): Promise<{ saved: string[] }> {
+    const rows = await prisma.savedJob.findMany({
+      where: { userId },
+      select: { jobId: true },
+      orderBy: { createdAt: 'desc' },
+      take: 10_000,
+    });
+    return { saved: rows.map((r) => r.jobId) };
   }
 
   /**
@@ -2920,6 +2925,7 @@ export class JobService {
     const jobs = rawJobs.map(({ applications, reviews, ...job }) => ({
       ...job,
       _hiredCount: applications.length,
+      _applicationCount: job._count.applications,
       shareCount: job._count.shares,
       review: reviewSummary(reviews[0]),
     }));
@@ -2949,6 +2955,7 @@ export class JobService {
     ) {
       const { assertCanPublishJobs } = await import('./company-integrity.service');
       assertCanPublishJobs(job.company);
+      await assertAccountStays(userId, 'post jobs');
     }
 
     const update: Record<string, any> = { ...(data ?? {}) };
@@ -3253,6 +3260,7 @@ export class JobService {
 
     // Making a job confidential re-derives its slug (the public /jobs/{slug}
     // URL) without the company name, keeping the same short id.
+    let addressBefore: string | null = null;
     if (updateData.isConfidential === true) {
       const current = await prisma.jobPost.findUnique({
         where: { id: jobId },
@@ -3265,6 +3273,7 @@ export class JobService {
           city: updateData.location ?? current.location,
           shortIdOverride: (current.slug && extractJobSlugShortId(current.slug)) || undefined,
         });
+        addressBefore = current.slug;
       }
     }
 
@@ -3307,7 +3316,21 @@ export class JobService {
             ?.status
         : undefined;
 
-    const updated = await prisma.jobPost.update({ where: { id: jobId }, data: updateData });
+    // The questions are saved with the job, and keep the answers applicants
+    // gave (services/screening-questions.ts)
+    const updated =
+      sqInput === undefined
+        ? await prisma.jobPost.update({ where: { id: jobId }, data: updateData })
+        : await prisma.$transaction(async (tx) => {
+            const job = await tx.jobPost.update({ where: { id: jobId }, data: updateData });
+            await saveScreeningQuestions(tx, job, sqInput);
+            return job;
+          });
+    if (addressBefore && updated.slug && updated.slug !== addressBefore) {
+      await moveJobVisits(addressBefore, updated.slug).catch((err: Error) =>
+        logger.warn(`Visits to job ${jobId} stay at its old address: ${err.message}`)
+      );
+    }
     if (statusPatch.closedReason) {
       announceJobClosed(updated, closeReason, actorUserId);
       // Closed from the edit form (employer or staff): the applicants still in
@@ -3319,7 +3342,11 @@ export class JobService {
           })
         : null;
       notificationService
-        .notifyJobClosed(jobId, updated.title, company?.companyName ?? 'the company')
+        .notifyJobClosed(
+          jobId,
+          updated.title,
+          companyNameForCandidate({ isConfidential: updated.isConfidential, company })
+        )
         .catch(() => {});
     }
     announceStatusWebhooks(jobId, statusBefore, updated.status, Boolean(statusPatch.publishedAt));
@@ -3348,25 +3375,6 @@ export class JobService {
             err: err instanceof Error ? err.message : err,
           })
         );
-    }
-
-    // Replace screening questions if provided (delete all + recreate)
-    if (sqInput !== undefined) {
-      await prisma.screeningQuestion.deleteMany({ where: { jobId } });
-      if (sqInput.length > 0) {
-        await prisma.screeningQuestion.createMany({
-          data: sqInput.map((q: ScreeningQuestionInput, idx: number) => ({
-            jobId,
-            question: q.question,
-            questionType: q.questionType || ScreeningQuestionType.TEXT,
-            isRequired: q.isRequired ?? false,
-            isDealBreaker: q.isDealBreaker ?? false,
-            options: q.options || undefined,
-            idealAnswer: q.idealAnswer,
-            displayOrder: q.displayOrder ?? idx,
-          })),
-        });
-      }
     }
 
     // Fetch full job for Cloud Talent sync + Kafka enrichment
@@ -3444,6 +3452,7 @@ export class JobService {
         title: true,
         origin: true,
         status: true,
+        isConfidential: true,
         company: { select: { companyName: true } },
       },
     });
@@ -3473,7 +3482,9 @@ export class JobService {
     void trackServerEvent(userId, { name: 'job_closed', params: { job_id: jobId } });
 
     // Notify applicants (email + in-app)
-    notificationService.notifyJobClosed(jobId, job.title, job.company.companyName).catch(() => {});
+    notificationService
+      .notifyJobClosed(jobId, job.title, companyNameForCandidate(job))
+      .catch(() => {});
 
     return updated;
   }
@@ -3487,7 +3498,7 @@ export class JobService {
 
     const original = await prisma.jobPost.findFirst({
       where: { id: jobId, companyId: company.id },
-      include: { screeningQuestions: { orderBy: { displayOrder: 'asc' } } },
+      include: { screeningQuestions: { where: ASKED_NOW, orderBy: { displayOrder: 'asc' } } },
     });
     if (!original) throw new AppError('Job not found or access denied', 404);
 
@@ -3670,7 +3681,10 @@ export class JobService {
         }
         application = await prisma.jobApplication.update({
           where: { id: existing.id },
-          data: { status: ApplicationStatus.SHORTLISTED },
+          data: {
+            status: ApplicationStatus.SHORTLISTED,
+            ...(existing.viewedAt ? {} : { viewedAt: new Date() }),
+          },
         });
       } else {
         // From the CV database, not an applicant to this job: the company
@@ -3700,13 +3714,13 @@ export class JobService {
         .notifyApplicationStatusChange(
           candidate.userId,
           job.title,
-          job.company.companyName,
+          companyNameForCandidate(job),
           'SHORTLISTED',
           jobId
         )
         .catch((err: any) => logger.error('Failed to send shortlist notification', err));
 
-      return { application, cvUnlock };
+      return { application: withoutSentAddress(application), cvUnlock };
     });
 
     if (result === null) {
@@ -3756,7 +3770,11 @@ export class JobService {
         }
         application = await prisma.jobApplication.update({
           where: { id: existing.id },
-          data: { status: ApplicationStatus.SELECTED, selectedAt: new Date() },
+          data: {
+            status: ApplicationStatus.SELECTED,
+            selectedAt: new Date(),
+            ...(existing.viewedAt ? {} : { viewedAt: new Date() }),
+          },
         });
       } else {
         // From the CV database: as when shortlisting, a CV unlock unless the
@@ -3786,13 +3804,13 @@ export class JobService {
         .notifyApplicationStatusChange(
           candidate.userId,
           job.title,
-          job.company.companyName,
+          companyNameForCandidate(job),
           'SELECTED',
           jobId
         )
         .catch((err: any) => logger.error('Failed to send select notification', err));
 
-      return { application, cvUnlock };
+      return { application: withoutSentAddress(application), cvUnlock };
     });
 
     if (result === null) {
@@ -3831,7 +3849,15 @@ export class JobService {
     const where: any = { job: { companyId: company.id } };
     if (filters.status) where.status = filters.status;
     if (filters.jobId) where.jobId = filters.jobId;
-    if (filters.candidateId) where.candidateId = filters.candidateId;
+    // By profile id or user id: a candidate's page opens with either, and
+    // with a user id it showed no applications
+    if (filters.candidateId) {
+      where.AND = [
+        {
+          candidate: { OR: [{ id: filters.candidateId }, { userId: filters.candidateId }] },
+        },
+      ];
+    }
     if (filters.search) {
       where.candidate = {
         user: {
@@ -3902,7 +3928,7 @@ export class JobService {
     return {
       applications: await withApplicantContactPaywall(
         employerUserId,
-        await withApplicantTrust(ordered)
+        await withApplicantTrust(ordered.map(withoutResumeAddresses))
       ),
       pagination: { total, page, limit: cappedLimit, pages: Math.ceil(total / cappedLimit) },
     };

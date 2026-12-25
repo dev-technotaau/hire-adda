@@ -149,6 +149,8 @@ export async function runAssistedHiringSweep(): Promise<Record<string, number>> 
       // accepted offer's own plan
       plan: { category: PlanCategory.EMPLOYER_ASSISTED_HIRING },
       assistedHiringRequest: { is: null },
+      // Emptied when the buyer's account is deleted, and its request with it
+      userId: { not: null },
       // Older than the payment hook's own attempt, within a month of payment
       paidAt: { gte: hoursAgo(30 * 24), lte: new Date(Date.now() - 5 * 60_000) },
     },

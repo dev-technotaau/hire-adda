@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { ArrowRight, Check, type LucideIcon } from 'lucide-react';
 
@@ -25,6 +26,8 @@ export interface OfferingCardData {
   badge?: string;
   /** Draws a subtle brand ring to mark the flagship/most-popular card. */
   highlight?: boolean;
+  /** What it costs, over the call to action (a paid offering) */
+  price?: ReactNode;
 }
 
 const ACCENTS: Record<
@@ -87,6 +90,7 @@ export default function OfferingCard({
   accent,
   badge,
   highlight,
+  price,
 }: OfferingCardData) {
   const a = ACCENTS[accent];
 
@@ -142,6 +146,8 @@ export default function OfferingCard({
           </li>
         ))}
       </ul>
+
+      {price && <div className="relative mt-4">{price}</div>}
 
       {/* CTA — pinned to the card bottom so every card aligns. */}
       <div

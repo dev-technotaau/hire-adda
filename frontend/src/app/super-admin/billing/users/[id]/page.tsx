@@ -25,6 +25,7 @@ import EmptyState from '@/components/super-admin/billing/EmptyState';
 import { superAdminBillingService } from '@/services/super-admin-billing.service';
 import type { AdminPlan } from '@/types/billing';
 import { formatPaise } from '@/types/billing';
+import { orderPlanName } from '@/lib/plan-terms';
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
 import AuditHistoryLink from '@/components/audit/AuditHistoryLink';
 
@@ -112,6 +113,7 @@ interface Summary {
     currency: string;
     createdAt: string;
     plan?: { code: string; name: string };
+    termMonths?: number | null;
   }>;
   subscriptions: Array<{
     id: string;
@@ -333,7 +335,8 @@ export default function SuperAdminUserBillingPage() {
                       {o.receiptNumber ?? o.id.slice(-8)}
                     </Link>
                     <p className="text-xs text-[var(--text-secondary)]">
-                      {o.plan?.name ?? '—'} · {new Date(o.createdAt).toLocaleDateString('en-IN')}
+                      {orderPlanName(o) ?? '—'} ·{' '}
+                      {new Date(o.createdAt).toLocaleDateString('en-IN')}
                     </p>
                   </div>
                   <div className="flex items-center gap-3 text-sm">

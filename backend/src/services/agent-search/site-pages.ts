@@ -95,6 +95,8 @@ export interface AgentPlan {
    * "As agreed" (until 9 Dec 2026).
    */
   price: { amount: number; currency: string; cycle: string; days: number | null } | null;
+  /** Its longer options, each with its own price (Candidate Premium: 3 months) */
+  longerOptions: Array<{ months: number; days: number; amount: number }>;
   trialDays: number;
 }
 
@@ -620,6 +622,12 @@ async function planPages(question: Question): Promise<AgentPlan[]> {
               cycle: plan.billingCycle,
               days: plan.validityDays ?? null,
             },
+      // (a list kept by a server from before this has none)
+      longerOptions: (plan.terms ?? []).map((t) => ({
+        months: t.months,
+        days: t.validityDays,
+        amount: Math.round(t.pricePaise) / 100,
+      })),
       trialDays: plan.trialDays,
     }));
 }

@@ -32,6 +32,7 @@ export const PRIVATE_PREFIXES = [
   'whatsapp-auto-media/',
   'exports/',
   'resume-exports/',
+  'account-exports/',
   'ingest/',
   'backups/',
 ] as const;

@@ -1,16 +1,19 @@
 'use client';
 
+import { useContext } from 'react';
 import dynamic from 'next/dynamic';
 import { Info } from 'lucide-react';
 import type { GeoReport, GeoRow } from '@/types/visits';
 import {
   ChangeChip,
+  Comparable,
   Donut,
   Empty,
   Kpi,
   Panel,
   TableFrame,
   countryName,
+  fmtCount,
   fmtNum,
   fmtPct,
   td,
@@ -42,12 +45,12 @@ export default function Geography({
         <Kpi
           label="Country known"
           value={fmtPct(known)}
-          sub={`${fmtNum(data.countries.length)} countries`}
+          sub={fmtCount(data.countryCount, 'country', 'countries')}
         />
         <Kpi
           label="City known"
           value={fmtPct(withCity)}
-          sub={`${fmtNum(data.cities.length)} cities`}
+          sub={fmtCount(data.cityCount, 'city', 'cities')}
         />
       </div>
 
@@ -89,10 +92,10 @@ export default function Geography({
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <Panel title="Regions" note="States and provinces.">
+        <Panel title="Regions" note="States and provinces, the busiest 60 at most.">
           <GeoTable rows={data.regions} kind="region" />
         </Panel>
-        <Panel title="Cities">
+        <Panel title="Cities" note="The busiest 100 at most.">
           <GeoTable rows={data.cities} kind="city" />
         </Panel>
       </div>
@@ -109,17 +112,18 @@ function GeoTable({
   kind: 'country' | 'region' | 'city';
   onCountry?: (country: string) => void;
 }) {
+  const comparable = useContext(Comparable);
   if (!rows.length) return <Empty>None known yet.</Empty>;
   return (
     <div className="max-h-[28rem] overflow-y-auto">
-      <TableFrame minWidth={560}>
+      <TableFrame minWidth={comparable ? 560 : 440}>
         <thead className="sticky top-0 bg-[var(--bg-secondary)]">
           <tr>
             <th className={th}>
               {kind === 'country' ? 'Country' : kind === 'region' ? 'Region' : 'City'}
             </th>
             <th className={thNum}>Visits</th>
-            <th className={th}>Change</th>
+            {comparable && <th className={th}>Change</th>}
             <th className={thNum}>Engaged</th>
             <th className={thNum}>Converted</th>
           </tr>
@@ -150,9 +154,11 @@ function GeoTable({
                   )}
                 </td>
                 <td className={tdNum}>{fmtNum(r.sessions)}</td>
-                <td className={td}>
-                  <ChangeChip change={r.change} isNew={r.prevSessions === 0 && r.sessions > 0} />
-                </td>
+                {comparable && (
+                  <td className={td}>
+                    <ChangeChip change={r.change} isNew={r.prevSessions === 0 && r.sessions > 0} />
+                  </td>
+                )}
                 <td className={tdNum}>{fmtPct(r.engagedRate)}</td>
                 <td className={tdNum}>
                   {fmtNum(r.converting)}{' '}

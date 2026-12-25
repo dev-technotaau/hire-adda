@@ -5,6 +5,7 @@
  */
 import {
   applyGuestResultCap,
+  companyNameForCandidate,
   guestCapExempt,
   sanitiseJobForCandidate,
   sanitiseJobForPublic,
@@ -45,6 +46,46 @@ describe('sanitiseJobForPublic', () => {
   it('never mutates its input', () => {
     sanitiseJobForPublic(job);
     expect(job.contactEmail).toBe('hr@acme.example');
+  });
+});
+
+describe('confidential jobs (22 Dec 2026)', () => {
+  const job = {
+    id: 'j1',
+    title: 'Plant Head',
+    isConfidential: true,
+    companyId: 'c1',
+    createdById: 'u1',
+    clientCompanyName: 'Acme Foods',
+    company: { id: 'c1', companyName: 'Acme Staffing', logo: 'x.png', slug: 'acme-staffing' },
+  };
+
+  it('names the company only when the job isn’t confidential', () => {
+    expect(companyNameForCandidate(job)).toBe('Confidential Company');
+    expect(companyNameForCandidate({ ...job, isConfidential: false })).toBe('Acme Staffing');
+    expect(companyNameForCandidate({ ...job, isConfidential: null })).toBe('Acme Staffing');
+  });
+
+  it('falls back when a job has no company to name', () => {
+    expect(companyNameForCandidate({ isConfidential: false, company: null })).toBe('the company');
+    expect(
+      companyNameForCandidate({ isConfidential: false, company: { companyName: ' ' } }, 'Unknown')
+    ).toBe('Unknown');
+    // Confidential wins over any fallback
+    expect(companyNameForCandidate({ isConfidential: true, company: null }, 'Unknown')).toBe(
+      'Confidential Company'
+    );
+  });
+
+  it('shows a candidate nothing that says whose job it is', () => {
+    for (const safe of [sanitiseJobForCandidate(job), sanitiseJobForPublic(job)]) {
+      expect(JSON.stringify(safe)).not.toMatch(/acme|c1|u1/i);
+      expect(safe.company).toEqual({
+        companyName: 'Confidential Company',
+        logo: null,
+        isVerified: false,
+      });
+    }
   });
 });
 

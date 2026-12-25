@@ -697,9 +697,9 @@ export const initializeServices = async (): Promise<void> => {
   // GDPR Data Export
   try {
     // Function export
-    const { collectUserData } = await import('../services/data-export.service');
-    if (typeof collectUserData === 'function') {
-      registerService('GDPR Data Export', 'ready', 'JSON export generator');
+    const { collectAccountData } = await import('../services/account-export/collect');
+    if (typeof collectAccountData === 'function') {
+      registerService('GDPR Data Export', 'ready', 'ZIP of account data and files');
     } else {
       registerService('GDPR Data Export', 'not_configured');
     }
@@ -874,29 +874,8 @@ export const initializeServices = async (): Promise<void> => {
     registerService('Super Admin Service', 'error', 'Service missing');
   }
 
-  // Candidate Analytics
-  try {
-    const { candidateAnalyticsService } = await import('../services/candidate-analytics.service');
-    if (candidateAnalyticsService) {
-      registerService('Candidate Analytics', 'ready', 'Funnel + trends');
-    } else {
-      registerService('Candidate Analytics', 'not_configured');
-    }
-  } catch {
-    registerService('Candidate Analytics', 'error', 'Service missing');
-  }
-
-  // Employer Analytics
-  try {
-    const { employerAnalyticsService } = await import('../services/employer-analytics.service');
-    if (employerAnalyticsService) {
-      registerService('Employer Analytics', 'ready', 'Hiring pipeline');
-    } else {
-      registerService('Employer Analytics', 'not_configured');
-    }
-  } catch {
-    registerService('Employer Analytics', 'error', 'Service missing');
-  }
+  // Analytics pages (src/analytics): candidates, employers and staff
+  registerService('Analytics', 'ready', 'One report engine');
 
   // Talent Matching (Cloud Talent)
   if (env.GOOGLE_CLOUD_PROJECT_ID && env.FIREBASE_SERVICE_ACCOUNT) {

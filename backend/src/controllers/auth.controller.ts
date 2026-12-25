@@ -14,6 +14,7 @@ import { setTokenCookies, clearTokenCookies, COOKIE_NAMES } from '../utils/cooki
 import { runSignInChecks } from '../utils/sign-in-checks';
 import { trackServerEvent } from '../tracking/ingest';
 import { issueSocketTicket } from '../utils/socket-ticket';
+import { istDate } from '../utils/ist-time';
 
 // Helper to get client info
 const getClientInfo = (req: Request) => ({
@@ -1020,8 +1021,41 @@ export const removeWhatsappNumber = async (
 };
 
 // ===============================
-// Account Deletion
+// Account Deletion (account-deletion/)
 // ===============================
+/** GET /auth/me/deletion: what deleting the account does, and where a request stands. */
+export const getAccountDeletion = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    if (!req.user) throw new AppError('Not authorized', 401);
+    const { deletionOverview } = await import('../account-deletion/request');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.status(200).json({ status: 'success', data: await deletionOverview(req.user.id) });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/** POST /auth/me/deletion/code: a code by email, for an account with no password or two-factor. */
+export const sendAccountDeletionCode = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    if (!req.user) throw new AppError('Not authorized', 401);
+    const { sendReauthEmailCode } = await import('../services/reauth.service');
+    await sendReauthEmailCode(req.user.id, 'delete-account');
+    res.status(200).json({ status: 'success', message: 'Code sent' });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/** POST /auth/me/deletion: ask for the account to be deleted. */
 export const requestAccountDeletion = async (
   req: Request,
   res: Response,
@@ -1029,12 +1063,29 @@ export const requestAccountDeletion = async (
 ): Promise<void> => {
   try {
     if (!req.user) throw new AppError('Not authorized', 401);
-    await authService.requestAccountDeletion(req.user.id, req.user.sessionId);
+    const { requestAccountDeletion: request } = await import('../account-deletion/request');
+    const { deletesAt } = await request(req.user.id, req.body, req.user.sessionId);
     res.status(200).json({
       status: 'success',
-      message:
-        'Account deletion requested. Your account will be deleted after 30 days. You can cancel by logging in before then.',
+      message: `Your account will be deleted on ${istDate(deletesAt)}. Sign in before then to keep it.`,
+      data: { deletesAt },
     });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/** DELETE /auth/me/deletion: "Keep my account". */
+export const keepAccount = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    if (!req.user) throw new AppError('Not authorized', 401);
+    const { keepAccount: keep } = await import('../account-deletion/request');
+    const data = await keep(req.user.id);
+    res.status(200).json({ status: 'success', message: 'Your account stays.', data });
   } catch (error) {
     next(error);
   }
@@ -1095,8 +1146,25 @@ export const revokeConsent = async (
 };
 
 // ===============================
-// Data Export (GDPR)
+// "Download my data" (services/account-export)
 // ===============================
+/** GET /auth/me/data-export/status: whether a download is being made, or ready. */
+export const getDataExport = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    if (!req.user) throw new AppError('Not authorized', 401);
+    const { accountExportState } = await import('../services/account-export/requests');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.status(200).json({ status: 'success', data: await accountExportState(req.user.id) });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/** POST /auth/me/data-export: ask for one (a page from before 23 Dec 2026 asks with GET). */
 export const exportMyData = async (
   req: Request,
   res: Response,
@@ -1104,12 +1172,33 @@ export const exportMyData = async (
 ): Promise<void> => {
   try {
     if (!req.user) throw new AppError('Not authorized', 401);
-    const { requestDataExport } = await import('../services/data-export.service');
-    await requestDataExport(req.user.id, req.user.email);
+    const { requestAccountExport } = await import('../services/account-export/requests');
+    const data = await requestAccountExport(req.user.id);
     res.status(202).json({
       status: 'success',
-      message: 'Data export request received. You will receive an email with your data shortly.',
+      message:
+        data.status === 'READY'
+          ? 'Your data is ready: download it from your settings.'
+          : 'We’re preparing your data. We’ll email you when it’s ready to download.',
+      data,
     });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/** GET /auth/me/data-export/:id/file: the ZIP, for the person whose data it is. */
+export const downloadDataExport = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    if (!req.user) throw new AppError('Not authorized', 401);
+    const { accountExportFile } = await import('../services/account-export/requests');
+    const file = await accountExportFile(req.user.id, String(req.params.id));
+    const { sendStoredFile } = await import('../utils/send-document');
+    await sendStoredFile(res, file, 'attachment');
   } catch (error) {
     next(error);
   }
@@ -1151,6 +1240,8 @@ export const updateProfile = async (
         isMobileVerified: true,
         mfaEnabled: true,
         createdAt: true,
+        // The website keeps this answer as the signed-in account
+        deletionRequestedAt: true,
       },
     });
 

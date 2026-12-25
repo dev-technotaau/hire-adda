@@ -377,6 +377,10 @@ export interface ExpiryReminderArgs {
    * beside it, so the note doesn't promise its unused credits carry over
    */
   oneTime?: boolean;
+  /** Bought again, its new days start when these end (Candidate Premium) */
+  daysAddUp?: boolean;
+  /** Its longer option, when it has one: "Take 3 months for ₹499 and save …" */
+  longerOption?: string;
 }
 
 /** The reminder before a plan ends, with the days left (7, 3, 1, or the days actually left). */
@@ -389,13 +393,16 @@ export const expiryReminderEmail = (daysLeft: number, args: ExpiryReminderArgs):
     ${(daysLeft <= 1 ? dangerBox : warningBox)(`Your <strong>${args.planName}</strong> plan expires on <strong>${fmtDate(args.expiresAt)}</strong>.`)}
     ${paragraph(
       args.oneTime
-        ? 'It doesn’t renew by itself. Buy it again before then to keep using it without a break; credits left on it can be used until it expires.'
+        ? args.daysAddUp
+          ? 'It doesn’t renew by itself. Buy it again any time before then: the new days start when these end, so you lose none.'
+          : 'It doesn’t renew by itself. Buy it again before then to keep using it without a break; credits left on it can be used until it expires.'
         : 'Renew now to keep your access uninterrupted and retain unused credits.'
     )}
+    ${args.longerOption ? successBox(`<strong>${args.longerOption}</strong> Same plan, same benefits.`) : ''}
     ${button('Renew Now', args.renewUrl)}
     ${signature()}
   `),
-  text: `${args.planName} expires in ${daysLeft} day(s) on ${fmtDate(args.expiresAt)}.${args.oneTime ? " It doesn't renew by itself." : ''} Renew: ${args.renewUrl}`,
+  text: `${args.planName} expires in ${daysLeft} day(s) on ${fmtDate(args.expiresAt)}.${args.oneTime ? " It doesn't renew by itself." : ''}${args.longerOption ? ` ${args.longerOption}` : ''} Renew: ${args.renewUrl}`,
 });
 
 export const expiry7DayEmail = (args: ExpiryReminderArgs) => expiryReminderEmail(7, args);
@@ -461,6 +468,8 @@ export const planExpiredEmail = (args: {
   name: string;
   planName: string;
   renewUrl: string;
+  /** Its longer option, when it has one (as in the reminders) */
+  longerOption?: string;
 }): EmailTemplate => ({
   subject: `${args.planName} has expired`,
   html: emailLayout(`
@@ -469,10 +478,11 @@ export const planExpiredEmail = (args: {
     ${greeting(args.name)}
     ${dangerBox(`Your <strong>${args.planName}</strong> plan has expired. Some features are no longer available.`)}
     ${paragraph('Renew now to restore access and continue where you left off.')}
+    ${args.longerOption ? successBox(`<strong>${args.longerOption}</strong> Same plan, same benefits.`) : ''}
     ${button('Renew Plan', args.renewUrl)}
     ${signature()}
   `),
-  text: `${args.planName} has expired. Renew to restore access: ${args.renewUrl}`,
+  text: `${args.planName} has expired.${args.longerOption ? ` ${args.longerOption}` : ''} Renew to restore access: ${args.renewUrl}`,
 });
 
 // =====================================================================

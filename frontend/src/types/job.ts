@@ -283,6 +283,7 @@ export interface Job {
   hiringTeam?: HiringTeamMember | null;
   /** Whether "Call HR / WhatsApp HR" is offered; the number needs a reveal. */
   directHrContact?: boolean;
+  /** Visits to its page over its whole life (lib/job-visits) */
   views: number;
   /**
    * How many times the job was shared (job shares): the hiring team's and
@@ -536,6 +537,8 @@ export interface JobApplication {
      * leaves out email and phones.
      */
     contactUnlocked?: boolean;
+    /** Employer views: whether they have a resume on their profile (never the file's address) */
+    resume?: boolean | string | null;
     user: {
       id: string;
       firstName: string | null;
@@ -676,6 +679,8 @@ export interface ScreeningQuestion {
   idealAnswer: string | null;
   displayOrder: number;
   createdAt: string;
+  /** Not asked any more: an edit took it out or reworded it after it was answered */
+  removedAt?: string | null;
 }
 
 export interface ScreeningQuestionInput {

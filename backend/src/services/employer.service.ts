@@ -799,7 +799,6 @@ export class EmployerService {
       statusCounts,
       savedCandidatesCount,
       savedSearchesCount,
-      profileViewsCount,
       company,
     ] = await prisma.$transaction([
       prisma.jobPost.count({ where: { companyId: companyProfile.id } }),
@@ -824,37 +823,31 @@ export class EmployerService {
       }),
       prisma.savedCandidate.count({ where: { employerId: userId } }),
       prisma.savedSearch.count({ where: { userId } }),
-      // The company's page views are recorded under its owner's account
-      prisma.profileView.count({
-        where: { profileUserId: companyProfile.userId ?? userId },
-      }),
       prisma.companyProfile.findUnique({
         where: { id: companyProfile.id },
         select: { isVerified: true, gstNumber: true },
       }),
     ]);
 
-    // Calculate views from all jobs this week
-    const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-    const [viewsThisWeek, jobPerformance] = await Promise.all([
-      prisma.jobPost.aggregate({
-        where: { companyId: companyProfile.id, updatedAt: { gte: weekAgo } },
-        _sum: { views: true },
-      }),
+    const [profileViewsCount, jobPerformance] = await Promise.all([
+      this.companyPageVisits(userId),
       this.dashboardJobPerformance(userId, companyProfile.id),
     ]);
 
     // The latest applicants' contacts only while the company may contact them:
     // their own application to a job still open, or an unlock (22 Nov 2026)
     const { withApplicantContactPaywall } = await import('./candidate-visibility');
+    const { withoutResumeAddresses } = await import('./resume-addresses');
 
     return {
       totalJobs,
       activeJobs,
       totalApplications,
       applicationsByStatus: Object.fromEntries(statusCounts.map((s) => [s.status, s._count])),
-      recentApplications: await withApplicantContactPaywall(userId, recentApplications),
-      viewsThisWeek: viewsThisWeek._sum.views || 0,
+      recentApplications: await withApplicantContactPaywall(
+        userId,
+        recentApplications.map(withoutResumeAddresses)
+      ),
       savedCandidatesCount,
       savedSearchesCount,
       profileViewsCount,
@@ -867,9 +860,38 @@ export class EmployerService {
   }
 
   /**
+   * Visits to the company page in the last 12 weeks, by people outside the
+   * company, as its Analytics page counts them. It was the owner's own
+   * `ProfileView`s, which nothing ever wrote: 0 for every company.
+   */
+  private async companyPageVisits(userId: string): Promise<number> {
+    try {
+      const [{ getEmployerContext }, { employerReportContext }, figures, { dashboardPeriod }] =
+        await Promise.all([
+          import('./employer-context.service'),
+          import('../analytics/employer/context'),
+          import('../analytics/employer/dashboard'),
+          import('../analytics/candidate/dashboard'),
+        ]);
+      const ctx = await getEmployerContext(userId);
+      if (!ctx) return 0;
+      const page = await figures.companyPageVisits(
+        await employerReportContext(ctx),
+        dashboardPeriod()
+      );
+      return page?.now ?? 0;
+    } catch (err) {
+      logger.warn('Company page visits not counted', {
+        err: err instanceof Error ? err.message : String(err),
+      });
+      return 0;
+    }
+  }
+
+  /**
    * The dashboard's Job Performance list and chart: the company's five jobs
    * with the most applications, its live ones first, then the best of those
-   * that have been live (closed, expired, paused), each with its views,
+   * that have been live (closed, expired, paused), each with its visits,
    * shares and applications. None for a team member who may not see the
    * company's jobs (team permission `jobs.view`).
    */
@@ -911,89 +933,6 @@ export class EmployerService {
       shares: j._count.shares,
       applications: j._count.applications,
     }));
-  }
-
-  /**
-   * Get Engagement Metrics (Time-to-Hire, Funnel, Conversion Rates)
-   */
-  async getEngagementMetrics(userId: string) {
-    const companyProfile = await findAccessibleCompany(userId, { id: true });
-    if (!companyProfile) throw new AppError('Company profile not found', 404);
-
-    // Time-to-hire: avg days from appliedAt to hiredAt for HIRED applications
-    const hiredApplications = await prisma.jobApplication.findMany({
-      where: {
-        job: { companyId: companyProfile.id },
-        status: 'HIRED',
-        hiredAt: { not: null },
-      },
-      select: { appliedAt: true, hiredAt: true },
-    });
-
-    const avgTimeToHireDays =
-      hiredApplications.length > 0
-        ? Math.round(
-            hiredApplications.reduce((sum, app) => {
-              return (
-                sum + (app.hiredAt!.getTime() - app.appliedAt.getTime()) / (1000 * 60 * 60 * 24)
-              );
-            }, 0) / hiredApplications.length
-          )
-        : null;
-
-    // Funnel counts by status
-    const statusCounts = await prisma.jobApplication.groupBy({
-      by: ['status'],
-      where: { job: { companyId: companyProfile.id } },
-      _count: true,
-    });
-    const statusMap: Record<string, number> = {};
-    statusCounts.forEach((s) => {
-      statusMap[s.status] = s._count;
-    });
-    const totalApps = Object.values(statusMap).reduce((a, b) => a + b, 0);
-
-    const funnel = {
-      applied: totalApps,
-      viewed: statusMap['VIEWED'] || 0,
-      shortlisted: statusMap['SHORTLISTED'] || 0,
-      interviewScheduled: statusMap['INTERVIEW_SCHEDULED'] || 0,
-      offered: statusMap['OFFERED'] || 0,
-      hired: statusMap['HIRED'] || 0,
-      rejected: statusMap['REJECTED'] || 0,
-      withdrawn: statusMap['WITHDRAWN'] || 0,
-    };
-
-    // Conversion rates
-    const pct = (num: number, den: number) =>
-      den > 0 ? parseFloat(((num / den) * 100).toFixed(1)) : 0;
-    const conversions = {
-      appliedToViewed: pct(funnel.viewed, totalApps),
-      viewedToShortlisted: pct(funnel.shortlisted, funnel.viewed || totalApps),
-      shortlistedToInterview: pct(funnel.interviewScheduled, funnel.shortlisted),
-      interviewToOffered: pct(funnel.offered, funnel.interviewScheduled || funnel.shortlisted),
-      offeredToHired: pct(funnel.hired, funnel.offered),
-      overallHireRate: pct(funnel.hired, totalApps),
-    };
-
-    // Hiring velocity: hires in last 6 months
-    const sixMonthsAgo = new Date(Date.now() - 180 * 24 * 60 * 60 * 1000);
-    const recentHires = await prisma.jobApplication.count({
-      where: {
-        job: { companyId: companyProfile.id },
-        status: 'HIRED',
-        hiredAt: { gte: sixMonthsAgo },
-      },
-    });
-    const hiringVelocity = Math.round((recentHires / 6) * 10) / 10;
-
-    return {
-      avgTimeToHireDays,
-      funnel,
-      conversions,
-      hiringVelocity,
-      totalHires: hiredApplications.length,
-    };
   }
 
   /**

@@ -6,6 +6,7 @@ import { restrictTo } from '../middleware/rbac';
 import { trackAdminActivity } from '../middleware/admin-activity';
 import * as candidateController from '../controllers/candidate.controller';
 import * as resumeBuilder from '../controllers/resume-builder.controller';
+import * as analyticsPage from '../controllers/analytics-page.controller';
 import * as jobAlertController from '../controllers/job-alert.controller';
 import * as anonymousController from '../controllers/anonymous-profile.controller';
 import { z } from 'zod';
@@ -21,6 +22,7 @@ import { audit } from '../middleware/audit';
 import { cache } from '../middleware/cache';
 import {
   apiLimiter,
+  exportLimiter,
   resumeDesignWriteLimiter,
   resumeGalleryLimiter,
   resumeGenerateLimiter,
@@ -217,9 +219,19 @@ router.get(
   candidateController.getEmployerViewPreview
 );
 
-// Analytics
-router.get('/me/analytics', restrictTo(Role.CANDIDATE), candidateController.getAnalytics);
-router.get('/me/analytics/export', restrictTo(Role.CANDIDATE), candidateController.exportAnalytics);
+// Analytics (src/analytics): a tab at a time, the page as a file, the dashboard's charts
+router.get('/me/analytics', restrictTo(Role.CANDIDATE), analyticsPage.candidateAnalytics);
+router.get(
+  '/me/analytics/dashboard',
+  restrictTo(Role.CANDIDATE),
+  analyticsPage.candidateDashboardAnalytics
+);
+router.get(
+  '/me/analytics/export',
+  restrictTo(Role.CANDIDATE),
+  exportLimiter,
+  analyticsPage.candidateAnalyticsFile
+);
 
 // Job Alerts
 router.get('/me/job-alerts', restrictTo(Role.CANDIDATE), jobAlertController.getAlerts);

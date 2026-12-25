@@ -9,8 +9,27 @@ import {
   loginHrefFrom,
   loginPathFor,
   loginPathForRole,
+  pageOfOtherAccount,
   planRole,
 } from '../login-path';
+
+describe('a sign-in for the other kind of account’s page (22 Dec 2026)', () => {
+  it('says whose page it was when this account can’t open it', () => {
+    expect(pageOfOtherAccount('/candidate/jobs/j1?action=apply', 'EMPLOYER')).toBe('candidate');
+    expect(pageOfOtherAccount('/candidate', 'SUPER_ADMIN')).toBe('candidate');
+    expect(pageOfOtherAccount('/employer/jobs/new', 'CANDIDATE')).toBe('employer');
+  });
+
+  it('says nothing when it can, or the page is anyone’s', () => {
+    expect(pageOfOtherAccount('/candidate/jobs/j1?action=apply', 'CANDIDATE')).toBeNull();
+    expect(pageOfOtherAccount('/employer', 'EMPLOYER')).toBeNull();
+    expect(pageOfOtherAccount('/billing/invoices', 'CANDIDATE')).toBeNull();
+    // The public pages about employers aren't the employer section
+    expect(pageOfOtherAccount('/employers/feeds', 'CANDIDATE')).toBeNull();
+    expect(pageOfOtherAccount(null, 'CANDIDATE')).toBeNull();
+    expect(pageOfOtherAccount('//evil.example/candidate', 'EMPLOYER')).toBeNull();
+  });
+});
 
 describe('the sign-in page for a signed-out visit', () => {
   it("sends a plan's checkout or upgrade to its role's sign-in page", () => {

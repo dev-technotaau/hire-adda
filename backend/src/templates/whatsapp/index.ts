@@ -481,6 +481,18 @@ export const securityAlertWhatsapp = (action: string): WhatsappTemplate => ({
 
 const inrWa = (paise: number): string => `Rs.${(paise / 100).toFixed(2)}`;
 
+/** "23 Mar 2027", India's day, as the emails say it; these went out as raw timestamps before. */
+const dateWa = (iso: string): string => {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return date.toLocaleDateString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'Asia/Kolkata',
+  });
+};
+
 export const orderPlacedWhatsapp = (
   planName: string,
   amountPaise: number,
@@ -519,11 +531,11 @@ export const paymentSuccessWhatsapp = (
       parameters: [
         { type: 'text', text: planName },
         { type: 'text', text: inrWa(amountPaise) },
-        { type: 'text', text: validUntil },
+        { type: 'text', text: dateWa(validUntil) },
       ],
     },
   ],
-  text: `Payment received for ${planName} — ${inrWa(amountPaise)} paid. Your plan is active until ${validUntil}.`,
+  text: `Payment received for ${planName} — ${inrWa(amountPaise)} paid. Your plan is active until ${dateWa(validUntil)}.`,
 });
 
 export const paymentFailedWhatsapp = (planName: string, retryUrl: string): WhatsappTemplate => ({
@@ -615,11 +627,11 @@ export const subscriptionCancelledWhatsapp = (
       type: 'body',
       parameters: [
         { type: 'text', text: planName },
-        { type: 'text', text: validUntil },
+        { type: 'text', text: dateWa(validUntil) },
       ],
     },
   ],
-  text: `${planName} subscription cancelled. Access until ${validUntil}.`,
+  text: `${planName} subscription cancelled. Access until ${dateWa(validUntil)}.`,
 });
 
 export const renewalReminderWhatsapp = (

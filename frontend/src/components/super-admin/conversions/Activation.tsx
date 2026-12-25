@@ -18,10 +18,10 @@ export default function Activation({ data }: { data: ActivationReport }) {
       <p className="rounded-xl border border-[var(--border)] bg-white p-4 text-sm text-[var(--text-secondary)]">
         The accounts made in the period, by the date they signed up, and how far each got since.
         Counted from the accounts themselves, not from tracking, so every account is included
-        whatever its cookie choice. The device filter doesn&apos;t apply here. For the step inside
-        sign-up or onboarding where people stop, see Funnels &amp; drop-off.
+        whatever its cookie choice. For the step inside sign-up or onboarding where people stop, see
+        Funnels &amp; drop-off.
       </p>
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         {data.roles.map((r) => {
           const start = r.steps[0]?.count ?? 0;
           const main = r.steps.filter((s) => s.key !== 'returned');
@@ -46,7 +46,11 @@ export default function Activation({ data }: { data: ActivationReport }) {
                           <span className="font-medium text-[var(--text)]">{s.label}</span>
                           <span className="text-xs text-[var(--text-secondary)] tabular-nums">
                             {fmtNum(s.count)} · {fmtPct(s.fromStart)} of new accounts
-                            {i > 0 && ` · ${fmtPct(s.fromPrevious)} of the step before`}
+                            {/* Paying doesn't need an application first: never "150% of the step before" */}
+                            {i > 0 &&
+                              s.fromPrevious !== null &&
+                              s.fromPrevious <= 1 &&
+                              ` · ${fmtPct(s.fromPrevious)} of the step before`}
                           </span>
                         </div>
                         <div className="mt-1 h-3 overflow-hidden rounded-r bg-[var(--bg-tertiary)]">

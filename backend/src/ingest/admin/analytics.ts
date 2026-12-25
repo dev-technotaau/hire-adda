@@ -917,7 +917,7 @@ export async function exportAnalytics(
   add('Jobs updated', data.engine.updated);
   add('Jobs closed', data.engine.closed);
   add('Jobs purged', data.engine.purged);
-  add('Views', data.engagement.views);
+  add('Job page visits', data.engagement.views);
   add('Apply clicks', data.engagement.applyClicks);
   add('Unique clickers', data.engagement.uniqueClickers);
   add('Saves', data.engagement.saves);

@@ -14,6 +14,8 @@ import {
   type PlanFeature,
 } from '@/types/billing';
 
+import { monthsLabel, termOptions } from '@/lib/plan-terms';
+
 export type PlanAudience = 'candidates' | 'employers' | 'agencies';
 
 /** Who each kind of plan is for. A new kind must be placed here: the compiler says so. */
@@ -76,8 +78,8 @@ export function priceOnRequest(plan: Pick<Plan, 'requiresQuote' | 'isCustom'>): 
 /**
  * The price and what it buys, in words: "Free, for 7 days", "₹199, paid once,
  * for 30 days", "₹499 every 15 days, renewing automatically", "Priced on
- * request". GST is said once for all plans (gstNote) unless a plan's price
- * leaves it out.
+ * request"; a plan's longer options follow its own price. GST is said once for
+ * all plans (gstNote) unless a plan's price leaves it out.
  */
 export function planPriceLine(plan: Plan): string {
   if (priceOnRequest(plan)) return 'Priced on request';
@@ -94,6 +96,10 @@ export function planPriceLine(plan: Plan): string {
       ? `${price}, paid once, for ${plan.validityDays} days`
       : `${price}, paid once`;
   if (plan.trialDays > 0) line += `, with a ${plan.trialDays}-day free trial`;
+  // The same plan for longer: "or ₹499 for 90 days (3 months, 16% less, …)"
+  for (const o of free || cycleDays || renews ? [] : termOptions(plan).slice(1)) {
+    line += `, or ${formatPaise(o.pricePaise, plan.currency)} for ${o.days} days (${monthsLabel(o.months)}, ${o.savingPercent}% less, credits ${o.months} times over)`;
+  }
   if (!free && !plan.gstInclusive && plan.gstRatePercent > 0)
     line += `, plus ${plan.gstRatePercent}% GST`;
   return line;

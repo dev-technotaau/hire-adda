@@ -10,6 +10,7 @@ const runGovWatches = jest.fn();
 
 jest.mock('../../config/prisma', () => ({ prisma: {} }));
 jest.mock('../../config/redis', () => ({ redis: {} }));
+jest.mock('../../analytics/job-visits', () => ({ countSourceVisits: jest.fn() }));
 jest.mock('../../config/logger', () => ({
   __esModule: true,
   default: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },

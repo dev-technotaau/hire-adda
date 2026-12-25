@@ -18,7 +18,6 @@ import { Role } from '@prisma/client';
 import * as superAdminController from '../controllers/super-admin.controller';
 import * as adminController from '../controllers/admin.controller';
 import * as superAdminJobsController from '../controllers/super-admin-jobs.controller';
-import * as superAdminInsightsController from '../controllers/super-admin-insights.controller';
 import * as profileEditorController from '../controllers/super-admin-profile-editor.controller';
 import * as anonymousProfileController from '../controllers/anonymous-profile.controller';
 import { z } from 'zod';
@@ -32,7 +31,6 @@ import {
   updateOfficePhotoSchema,
 } from '../schemas/employer.schema';
 import { officePhotoUpload } from '../middleware/office-photo-upload';
-import { cache } from '../middleware/cache';
 import { superAdminCreateJobSchema, superAdminUpdateJobSchema } from '../schemas/job.schema';
 import { JOB_RICH_TEXT, richText } from '../middleware/rich-text';
 import {
@@ -652,27 +650,6 @@ router.post(
   superAdminOnly,
   audit('ADMIN_PASSWORD_OTP_RESENT', 'User'),
   superAdminController.resendAdminPasswordOtp
-);
-
-// ── Insight cards (super-admin dashboard + analytics page) ─────────────
-// Needs attention filters its queues by the caller's permissions, so it is
-// not shared-cached; the other two are the same for every viewer.
-router.get(
-  '/insights/needs-attention',
-  requirePermission('analytics.overview'),
-  superAdminInsightsController.needsAttention
-);
-router.get(
-  '/insights/unmatched-searches',
-  requirePermission('analytics.trending'),
-  cache({ ttl: 300 }),
-  superAdminInsightsController.unmatchedSearches
-);
-router.get(
-  '/insights/resume-parse-usage',
-  requirePermission('analytics.overview'),
-  cache({ ttl: 300 }),
-  superAdminInsightsController.resumeParseUsage
 );
 
 export default router;

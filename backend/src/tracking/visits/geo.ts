@@ -10,6 +10,7 @@
  */
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../config/prisma';
+import type { Period } from '../scope';
 import { change, convertedCte, num, numOrNull, rate, viewFilters, type VisitsScope } from './sql';
 
 const ENGAGED_MS = 10_000;
@@ -36,6 +37,9 @@ export interface GeoReport {
   /** Visits with a known country, and with a known city (the location headers are on) */
   withCountry: number;
   withCity: number;
+  /** How many there are: the lists below stop at the busiest */
+  countryCount: number;
+  cityCount: number;
   countries: GeoRow[];
   regions: GeoRow[];
   cities: GeoRow[];
@@ -50,7 +54,7 @@ export interface GeoReport {
 }
 
 /** One row per visit, at its first page's place */
-function visitPlaces(scope: VisitsScope, period: 'now' | 'before' = 'now'): Prisma.Sql {
+function visitPlaces(scope: VisitsScope, period: Period = 'now'): Prisma.Sql {
   const first = Prisma.sql`ORDER BY v."seq", v."createdAt"`;
   return Prisma.sql`s AS (
     SELECT v."sessionId",
@@ -108,14 +112,15 @@ export async function geoReport(scope: VisitsScope): Promise<GeoReport> {
       prisma.$queryRaw<Raw[]>`
         WITH ${visitPlaces(scope)}
         SELECT COUNT(*)::int AS sessions,
-               COUNT(*) FILTER (WHERE s.country IS NOT NULL)::int AS "withCountry",
-               COUNT(*) FILTER (WHERE s.city IS NOT NULL)::int AS "withCity"
+               COUNT(s.country)::int AS "withCountry", COUNT(s.city)::int AS "withCity",
+               COUNT(DISTINCT s.country)::int AS "countryCount",
+               COUNT(DISTINCT (s.country, s.region, s.city)) FILTER (WHERE s.city IS NOT NULL)::int AS "cityCount"
         FROM s`,
       prisma.$queryRaw<Raw[]>`
         ${withS}
         SELECT s.country, ${measures}
         FROM s LEFT JOIN cs ON cs."sessionId" = s."sessionId"
-        GROUP BY 1 ORDER BY sessions DESC LIMIT 100`,
+        GROUP BY 1 ORDER BY sessions DESC`,
       prisma.$queryRaw<Raw[]>`
         ${withS}
         SELECT s.country, s.region, ${measures}, AVG(s.lat)::float AS lat, AVG(s.lon)::float AS lon
@@ -155,6 +160,8 @@ export async function geoReport(scope: VisitsScope): Promise<GeoReport> {
     sessions: num(t.sessions),
     withCountry: num(t.withCountry),
     withCity: num(t.withCity),
+    countryCount: num(t.countryCount),
+    cityCount: num(t.cityCount),
     countries: rows(countries, prevMap(prevCountries, countryKey), countryKey),
     regions: rows(regions, prevMap(prevRegions, regionKey), regionKey),
     cities: rows(cities, prevMap(prevCities, cityKey), cityKey),

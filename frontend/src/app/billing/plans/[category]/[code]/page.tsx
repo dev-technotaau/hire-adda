@@ -72,6 +72,8 @@ import type { OrderStatus } from '@/types/order';
 import CandidatePremiumShowcase from '@/components/billing/candidate-premium/CandidatePremiumShowcase';
 import EmployerPremiumShowcase from '@/components/billing/employer-premium/EmployerPremiumShowcase';
 import { lineOfCategory } from '@/components/billing/employer-premium/catalog';
+import PlanTermBuy from '@/components/billing/plan-terms/PlanTermBuy';
+import { monthsLabel, priceFor, termOptions } from '@/lib/plan-terms';
 
 /** How the tier ladder reads to a user, so the badge is not internal jargon. */
 const TIER_LABEL: Record<PlanTier, string> = {
@@ -269,6 +271,8 @@ export default function PlanDetailPage() {
   const anyActive = grants.some((g) => g.status === 'ACTIVE');
   const pooled = poolGrants(grants);
   const left = daysLeft(primary?.validUntil, renderedAt);
+  const options = plan && !plan.requiresQuote ? termOptions(plan) : [];
+  const soldForMonths = options.length > 1;
   const totalPaid = planOrders
     .filter((o) => o.status === 'PAID' || o.status === 'PARTIALLY_REFUNDED')
     .reduce((sum, o) => sum + o.totalPaise, 0);
@@ -347,9 +351,11 @@ export default function PlanDetailPage() {
                 {plan
                   ? plan.requiresQuote
                     ? 'On request'
-                    : `${formatPaise(plan.basePricePaise, plan.currency)} ${billingCycleLabel(
-                        plan,
-                      )}`
+                    : soldForMonths
+                      ? options.map((o) => priceFor(o, plan.currency)).join(' or ')
+                      : `${formatPaise(plan.basePricePaise, plan.currency)} ${billingCycleLabel(
+                          plan,
+                        )}`
                   : primary?.planPricePaise != null
                     ? formatPaise(primary.planPricePaise)
                     : '—'}
@@ -365,9 +371,18 @@ export default function PlanDetailPage() {
               </Stat>
             </dl>
 
+            {/* ---------------- Buy it, or add days, for one month or several ---------------- */}
+            {plan && soldForMonths && billing.canManage && (
+              <PlanTermBuy
+                plan={plan}
+                holding={anyActive}
+                className="mt-0 max-w-none rounded-2xl border border-violet-200 bg-violet-50/40 p-5 sm:p-6"
+              />
+            )}
+
             {/* ---------------- Plan actions ---------------- */}
             <div className="flex flex-wrap gap-2 border-t border-[var(--border)] pt-4">
-              {plan && !plan.requiresQuote && billing.canManage && (
+              {plan && !plan.requiresQuote && billing.canManage && !soldForMonths && (
                 <Link href={ROUTES.BILLING.CHECKOUT(code)}>
                   <Button size="sm" leftIcon={<RefreshCw className="h-4 w-4" />}>
                     {anyActive ? 'Renew or top up' : 'Buy again'}
@@ -593,6 +608,9 @@ export default function PlanDetailPage() {
                         </Badge>
                         {(order.quantity ?? 1) > 1 && (
                           <Badge variant="neutral">×{order.quantity}</Badge>
+                        )}
+                        {(order.termMonths ?? 1) > 1 && (
+                          <Badge variant="neutral">{monthsLabel(order.termMonths ?? 1)}</Badge>
                         )}
                       </div>
                       <p className="mt-1 text-sm text-[var(--text)]">

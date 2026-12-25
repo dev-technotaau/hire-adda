@@ -60,6 +60,9 @@ export const RETIRED_RECURRING_JOBS: ReadonlySet<string> = new Set<string>([
   // those public copies.
   'db-backup',
   'backup-cleanup',
+  // The counter of signed-in openings of a job's page (25 Dec 2026):
+  // `count-job-visits` counts its visits from the visitor records instead.
+  'flush-view-counters',
 ]);
 
 /**

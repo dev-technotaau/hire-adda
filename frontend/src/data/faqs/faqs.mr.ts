@@ -19,7 +19,7 @@ const MR_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'delete-account': {
     question: 'मी माझे खाते कसे हटवू?',
     answer:
-      'खाते हटवण्यासाठी Settings → "Danger Zone" → "Delete Account" वर जा आणि पुष्टी करा. लक्षात ठेवा: खाते हटविणे कायमचे आहे — आपला सर्व डेटा (applications, सेव्ह केलेली jobs, संदेश) 30 दिवसांत पूर्णपणे काढून टाकला जाईल.',
+      'Settings → Account मध्ये "Danger Zone" → "Delete Account" वर जा आणि आपला पासवर्ड किंवा कोड देऊन पुष्टी करा. आपण साइन आउट व्हाल, नियोक्त्यांना आपण शोधात दिसणार नाही आणि यापुढे कोणतेही पैसे आकारले जाणार नाहीत. आपले खाते 30 दिवसांत कायमचे हटवले जाते: नेमकी तारीख आपल्याला पेजवर आणि ईमेलमध्ये सांगितली जाते. तोपर्यंत साइन इन करून "Keep my account" निवडू शकता. कायद्याने ठेवण्यास सांगितलेलेच आम्ही ठेवतो, जसे इनव्हॉइस आणि पेमेंटच्या नोंदी.',
   },
   'contact-support': {
     question: 'मी ग्राहक समर्थनाशी कसा संपर्क साधू?',
@@ -109,7 +109,7 @@ const MR_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'export-data': {
     question: 'मी माझा डेटा कसा export करू?',
     answer:
-      'Settings → Privacy → "Export my data" आपले profile, applications, messages आणि audit log JSON + PDF म्हणून समाविष्ट असलेला ZIP generate करते. Generation काही मिनिटे घेते; आम्ही 24 तासांसाठी valid download link email करतो. Abuse रोखण्यासाठी exports प्रत्येक 7 दिवसांत एक पर्यंत rate-limited आहेत. हे DPDP Act च्या data portability अधिकाराचे समाधान करते.',
+      'Settings → Privacy → "Download My Data" वर जा आणि "Request My Data" वर क्लिक करा. आम्ही आपले profile, applications, संदेश, ऑर्डर आणि activity यांची एक ZIP फाइल बनवतो: वाचण्यासाठी PDF, तीच माहिती डेटा (JSON) म्हणून, आणि आपल्या स्वतःच्या फाइल्स. यासाठी काही मिनिटे लागतात आणि तयार झाल्यावर आम्ही आपल्याला ईमेल करतो. साइन इन करून त्याच पेजवरून 7 दिवस डाउनलोड करू शकता; त्यानंतर नवीन प्रत मागू शकता. आम्ही आपला कोणता वैयक्तिक डेटा ठेवतो हे पाहण्याचा अधिकार आपल्याला DPDP Act नुसार आहे.',
   },
   'account-suspended': {
     question: 'माझे account suspend केले गेले — मी appeal कसे करू?',
@@ -139,7 +139,12 @@ const MR_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'candidate-premium-benefits': {
     question: 'Candidate Premium (₹199) मध्ये काय समाविष्ट आहे?',
     answer:
-      'Candidate Premium ₹199 (एकदाच) मध्ये 30 दिवसांसाठी मिळते. यात तुम्हाला समजून घेणारे matching आहे: प्रत्येक job वर Match Coach (तुमच्या प्रोफाइलशी प्रत्येक requirement ची तपासणी, तुमचा match कशामुळे कमी आहे, कोणते steps तो वाढवतील आणि प्रत्येक step नंतर score किती होईल, apply करावे की नाही, आणि तयार application note), चांगल्या match पासून एक step दूर असलेल्या jobs, तुमच्या target role चे skill gaps, प्रत्येक list मध्ये तुमच्या priorities, match नुसार आणि तुम्ही qualify करता अशा jobs नुसार search, आणि job च्या applicants मध्ये तुमचे स्थान. सर्वात आधी माहिती: 70% किंवा त्याहून अधिक fit असलेल्या jobs लगेच app, push, email आणि WhatsApp वर (दिवसाला 3 पर्यंत, quiet hours पाळून). सर्वात आधी दिसा: recruiter searches मध्ये Top Visibility, employers च्या lists मध्ये समान fit असलेल्यांपेक्षा पुढे, 7 दिवसांचा Profile Boost आणि Verified Badge (ID verify झाल्यावर). Premium Resume Builder (सर्व 15 templates आणि संपूर्ण design control) आणि दर महिन्याला 5 AI resume parses, तसेच hiring करणाऱ्यांशी थेट संपर्क: shortlist झाल्यावर recruiter चा contact, ही सुविधा असलेल्या jobs वर Call किंवा WhatsApp HR, आणि Priority WhatsApp सहाय्य.',
+      'Candidate Premium ₹199 (एकदाच) मध्ये 30 दिवसांसाठी, किंवा ₹499 मध्ये 3 महिन्यांसाठी मिळते. यात तुम्हाला समजून घेणारे matching आहे: प्रत्येक job वर Match Coach (तुमच्या प्रोफाइलशी प्रत्येक requirement ची तपासणी, तुमचा match कशामुळे कमी आहे, कोणते steps तो वाढवतील आणि प्रत्येक step नंतर score किती होईल, apply करावे की नाही, आणि तयार application note), चांगल्या match पासून एक step दूर असलेल्या jobs, तुमच्या target role चे skill gaps, प्रत्येक list मध्ये तुमच्या priorities, match नुसार आणि तुम्ही qualify करता अशा jobs नुसार search, आणि job च्या applicants मध्ये तुमचे स्थान. सर्वात आधी माहिती: 70% किंवा त्याहून अधिक fit असलेल्या jobs लगेच app, push, email आणि WhatsApp वर (दिवसाला 3 पर्यंत, quiet hours पाळून). सर्वात आधी दिसा: recruiter searches मध्ये Top Visibility, employers च्या lists मध्ये समान fit असलेल्यांपेक्षा पुढे, 7 दिवसांचा Profile Boost (3 महिन्यांच्या पर्यायात 21 दिवस) आणि Verified Badge (ID verify झाल्यावर). Premium Resume Builder (सर्व 15 templates आणि संपूर्ण design control) आणि दर महिन्याला 5 AI resume parses, तसेच hiring करणाऱ्यांशी थेट संपर्क: shortlist झाल्यावर recruiter चा contact, ही सुविधा असलेल्या jobs वर Call किंवा WhatsApp HR, आणि Priority WhatsApp सहाय्य.',
+  },
+  'candidate-premium-three-months': {
+    question: 'Candidate Premium एका महिन्यापेक्षा जास्त काळासाठी घेता येते का?',
+    answer:
+      'होय. Candidate Premium ₹199 मध्ये 30 दिवसांसाठी, किंवा ₹499 मध्ये 3 महिन्यांसाठी (90 दिवस) मिळते, जे दर महिन्याला वेगळे घेण्यापेक्षा ₹98 ने कमी आहे. Plan आणि त्याचे सर्व benefits तेच आहेत, आणि credits तिप्पट: Profile Boost 7 ऐवजी 21 दिवस, आणि 15 AI resume parses (दर महिन्याला 5). Payment एकदाच करावे लागते आणि plan आपोआप renew होत नाही. Premium चालू असताना पुन्हा घेतल्यास नवीन दिवस तुमच्या उरलेल्या दिवसांनंतर जोडले जातात, त्यामुळे एकही दिवस वाया जात नाही.',
   },
   'candidate-applications-track': {
     question: 'मी माझी applications कशी track करू?',
@@ -254,7 +259,7 @@ const MR_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'employer-analytics': {
     question: 'कोणते analytics उपलब्ध आहेत?',
     answer:
-      'Employer Analytics आपला hiring funnel (Views → Applies → Shortlists → Interviews → Hires) per job आणि aggregated, time-to-hire आणि time-to-fill metrics, source breakdown (organic search, recommendations, applications, CV unlocks), आणि multi-seat plan वर असल्यास team-member productivity दर्शविते. CSV export available. Premium आणि CV Enterprise plans additional cohort + benchmark views मिळवतात.',
+      'Analytics page वर सात tabs आहेत: Overview (आत्ता तुमच्या team ने काय करायला हवे), तुमचे सर्व jobs शेजारी-शेजारी (visits, applications, shortlisted, hired), applicants ना किती लवकर उत्तर मिळते आणि ते किती पुढे जातात, CV database मधील तुमच्या team चे काम, तुमचे company page, team आणि plan, आणि services. कोणत्याही तारखा निवडा आणि त्यांची तुलना आधीच्या कालावधीशी किंवा एक वर्षापूर्वीशी करा. एक tab CSV मध्ये, किंवा सर्व tabs Excel मध्ये download करा. हे प्रत्येक plan मध्ये आहे; team members ना त्यांच्या role नुसार tabs दिसतात.',
   },
   'employer-edit-job': {
     question: 'Posting नंतर मी job कसा edit करू?',

@@ -526,10 +526,16 @@ export async function requestConnect(
   }
   const company = await findAccessibleCompany(employerUserId, { id: true, companyName: true });
   if (!company) throw new AppError('Set up your company first', 400, 'NO_COMPANY');
+  // The request names the company, so a confidential job is never named with
+  // it (the dialog doesn't offer one either)
   let jobId: string | null = null;
   if (input.jobId) {
     const job = await prisma.jobPost.findFirst({
-      where: { id: input.jobId, company: companyAccessWhere(employerUserId) },
+      where: {
+        id: input.jobId,
+        isConfidential: false,
+        company: companyAccessWhere(employerUserId),
+      },
       select: { id: true },
     });
     jobId = job?.id ?? null;
@@ -662,10 +668,11 @@ export async function candidateConnectRequests(
       },
     },
   });
+  // Without a job made confidential since: the request names its company
   const jobIds = rows.map((r) => r.jobId).filter((id): id is string => Boolean(id));
   const jobs = jobIds.length
     ? await prisma.jobPost.findMany({
-        where: { id: { in: jobIds } },
+        where: { id: { in: jobIds }, isConfidential: false },
         select: { id: true, title: true },
       })
     : [];

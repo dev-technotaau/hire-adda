@@ -2,6 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { AppError } from '../exceptions';
 import { htmlToPlainText } from '../utils/rich-text';
 import { moderationService } from './moderation.service';
+import { ASKED_NOW } from './screening-questions';
 
 /**
  * What candidates read on a job, screened for prohibited terms
@@ -108,7 +109,10 @@ export const JOB_SCREEN_SELECT = {
   ...Object.fromEntries([...JOB_SCREENED_TEXT, ...JOB_SCREENED_LISTS].map((f) => [f, true])),
   benefitItems: true,
   status: true,
-  screeningQuestions: { select: { question: true, idealAnswer: true, options: true } },
+  screeningQuestions: {
+    where: ASKED_NOW,
+    select: { question: true, idealAnswer: true, options: true },
+  },
 } as Prisma.JobPostSelect;
 
 /** Whether an edit touches anything candidates read */

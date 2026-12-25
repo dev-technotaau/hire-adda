@@ -52,6 +52,13 @@ describe('planPriceLine', () => {
     expect(planPriceLine({ ...CANDIDATE_PREMIUM, validityDays: null })).toBe('₹199, paid once');
   });
 
+  it('adds a longer option of the same plan, with what it saves', () => {
+    const terms = [{ months: 3, validityDays: 90, pricePaise: 49_900 }];
+    expect(planPriceLine({ ...CANDIDATE_PREMIUM, terms })).toBe(
+      '₹199, paid once, for 30 days, or ₹499 for 90 days (3 months, 16% less, credits 3 times over)',
+    );
+  });
+
   it('knows a plan sold by quote', () => {
     expect(priceOnRequest(CV_ENTERPRISE)).toBe(true);
     expect(priceOnRequest(ASSISTED_HIRING)).toBe(true);

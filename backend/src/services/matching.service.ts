@@ -1,6 +1,6 @@
 import logger from '../config/logger';
 import { isFeatureEnabled } from '../config/feature-flags';
-import { CONFIDENTIAL_COMPANY_NAME } from './public-sanitiser';
+import { companyNameForCandidate, type CandidateCompanyName } from './public-sanitiser';
 import { ALERT_MIN, candidatesForJob, matchPair, matchingJobsForAlerts } from '../matching/engine';
 import type { MatchResult } from '../matching/score';
 
@@ -19,7 +19,7 @@ interface JobMatch {
   /** 0–1: the match score over 100 */
   score: number;
   title: string;
-  companyName: string;
+  companyName: CandidateCompanyName;
 }
 
 /** The most jobs one `findMatchingJobs` search returns: the best ones */
@@ -117,7 +117,10 @@ class MatchingService {
         score: match.score / 100,
         title: job.title,
         // Confidential postings carry no company (jobFeatures)
-        companyName: job.companyName ?? CONFIDENTIAL_COMPANY_NAME,
+        companyName: companyNameForCandidate({
+          isConfidential: job.companyName == null,
+          company: job,
+        }),
       }));
     } catch (error) {
       logger.error(`Failed to find matching jobs for user ${userId}`, error);

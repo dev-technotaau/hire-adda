@@ -12,8 +12,10 @@ import Spinner from '@/components/ui/Spinner';
 import StatusBadge from '@/components/super-admin/billing/StatusBadge';
 import AdminConfirmModal from '@/components/super-admin/billing/AdminConfirmModal';
 import AdminDetailCard from '@/components/super-admin/billing/AdminDetailCard';
+import { SavingPill } from '@/components/billing/plan-terms/SavingBadge';
 import { superAdminBillingService } from '@/services/super-admin-billing.service';
 import { formatPaise, type AdminPlan } from '@/types/billing';
+import { monthsLabel, optionFor } from '@/lib/plan-terms';
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
 import { useListHref } from '@/hooks/use-url-state';
 
@@ -296,6 +298,34 @@ export default function SuperAdminPlanDetailPage() {
               </dd>
             </div>
           </dl>
+          {(plan.terms ?? []).length > 0 && (
+            <div className="mt-5 border-t border-[var(--border)] pt-4">
+              <h3 className="text-xs text-[var(--text-secondary)] uppercase">Longer options</h3>
+              <ul className="mt-2 space-y-1.5">
+                {(plan.terms ?? []).map((term) => {
+                  const option = optionFor(
+                    { ...plan, terms: [{ ...term, isActive: true }] },
+                    term.months,
+                  );
+                  return (
+                    <li
+                      key={term.months}
+                      className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm text-[var(--text)]"
+                    >
+                      <span className="font-semibold">
+                        {monthsLabel(term.months)}: {formatPaise(term.pricePaise, plan.currency)}
+                      </span>
+                      <span className="text-[var(--text-secondary)]">{term.validityDays} days</span>
+                      {option.savingPercent > 0 && <SavingPill percent={option.savingPercent} />}
+                      {term.isActive === false && (
+                        <span className="text-xs text-[var(--text-muted)]">Not on sale</span>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
         </Card>
 
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">

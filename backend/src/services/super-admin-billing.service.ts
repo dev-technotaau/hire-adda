@@ -49,6 +49,11 @@ export async function markOrderAsPaid(args: MarkPaidArgs): Promise<Order> {
   if (order.status === OrderStatus.REFUNDED) {
     throw new BadRequestError('Cannot mark a refunded order as paid');
   }
+  if (!order.userId) {
+    throw new BadRequestError(
+      'The account this order was for has been deleted, so it can’t be marked as paid'
+    );
+  }
 
   const updated = await prisma.$transaction(async (tx) => {
     const next = await tx.order.update({

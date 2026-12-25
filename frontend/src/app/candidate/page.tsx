@@ -8,9 +8,7 @@ import { useMemo } from 'react';
 import {
   Activity,
   AlertTriangle,
-  ArrowDownRight,
   ArrowRight,
-  ArrowUpRight,
   Award,
   BarChart3,
   Bell,
@@ -45,6 +43,7 @@ import Skeleton from '@/components/ui/Skeleton';
 import Spinner from '@/components/ui/Spinner';
 import EmptyState from '@/components/ui/EmptyState';
 import Tooltip from '@/components/ui/Tooltip';
+import { LastWeekSaid } from '@/components/analytics-page/pieces';
 import PieChart from '@/components/charts/PieChart';
 import AreaChart from '@/components/charts/AreaChart';
 import BarChart from '@/components/charts/BarChart';
@@ -67,6 +66,7 @@ import { useAuth } from '@/hooks/use-auth';
 import { wasOnboardingSkipped } from '@/hooks/use-onboarding';
 import { useEntitlements } from '@/hooks/use-entitlements';
 import { useUpgradeModal } from '@/components/billing/UpgradeModal';
+import { PremiumPriceLine } from '@/components/billing/plan-terms/PremiumOffer';
 import WhatsappSupportCard from '@/components/support/WhatsappSupportCard';
 import WelcomeScreen from '@/components/common/WelcomeScreen';
 import ProfileBoostCard from '@/components/candidate/ProfileBoostCard';
@@ -245,8 +245,8 @@ export default function CandidateDashboard() {
   });
 
   const { data: analyticsData } = useQuery({
-    queryKey: QUERY_KEYS.CANDIDATES.ANALYTICS({ groupBy: 'week' }),
-    queryFn: () => candidateService.getAnalytics({ groupBy: 'week' }),
+    queryKey: QUERY_KEYS.CANDIDATES.ANALYTICS_DASHBOARD,
+    queryFn: () => candidateService.getDashboardAnalytics(),
   });
   const analytics = analyticsData?.data;
 
@@ -345,19 +345,6 @@ export default function CandidateDashboard() {
   const { data: notificationsData } = useNotifications({ limit: 5 });
   const notifications = notificationsData?.data?.items || [];
 
-  // Week-over-week change deltas for stat cards
-  const weekDeltas = useMemo(() => {
-    if (!analytics?.trends || analytics.trends.length < 2) return null;
-    const curr = analytics.trends[analytics.trends.length - 1];
-    const prev = analytics.trends[analytics.trends.length - 2];
-    const delta = (c: number, p: number) =>
-      p > 0 ? Math.round(((c - p) / p) * 100) : c > 0 ? 100 : 0;
-    return {
-      applications: delta(curr.applications, prev.applications),
-      profileViews: delta(curr.profileViews, prev.profileViews),
-    };
-  }, [analytics?.trends]);
-
   // Build sparkline points from trends data for stat cards
   const sparkline = useMemo(() => {
     if (!analytics?.trends?.length) return null;
@@ -380,7 +367,7 @@ export default function CandidateDashboard() {
         value: `${analytics.summary.offerRate ?? 0}%`,
         icon: Award,
         color: 'text-primary bg-primary-light',
-        description: 'of interviews result in offers',
+        description: 'of your applications got an offer',
       },
       {
         label: 'Avg Response',
@@ -503,7 +490,7 @@ export default function CandidateDashboard() {
               <Crown className="h-5 w-5" />
             </div>
             <div className="flex-1">
-              <p className="font-semibold text-white">Unlock Candidate Premium — ₹199/month</p>
+              <p className="font-semibold text-white">Unlock Candidate Premium</p>
               <p className="mt-0.5 text-sm text-white/90">
                 Match Coach on every job · Instant alerts for strong matches · Jobs one step away
                 &amp; skill gaps · Top visibility in recruiter searches · Verified Badge (with a
@@ -513,6 +500,7 @@ export default function CandidateDashboard() {
                 {/* Not for freshers (STAGE-FEATURES EP4) */}
                 {profile?.stage?.stage === 'EXPERIENCED' && ' · Anonymous profile'}.
               </p>
+              <PremiumPriceLine tone="onColour" className="mt-2" />
             </div>
             {/* Action button inverts to white-on-white-bg vs the amber
                 banner — strongest possible contrast within the same row. */}
@@ -728,39 +716,27 @@ export default function CandidateDashboard() {
                           <div>
                             <p className="text-2xl font-bold text-[var(--text)]">{stat.value}</p>
                             <p className="text-sm text-[var(--text-muted)]">{stat.label}</p>
-                            {weekDeltas &&
-                              stat.deltaKey &&
-                              weekDeltas[stat.deltaKey] !== undefined && (
-                                <span
-                                  className={`mt-0.5 inline-flex items-center gap-0.5 text-[10px] font-medium ${weekDeltas[stat.deltaKey] >= 0 ? 'text-success' : 'text-error'}`}
-                                >
-                                  {weekDeltas[stat.deltaKey] >= 0 ? (
-                                    <ArrowUpRight className="h-3 w-3" />
-                                  ) : (
-                                    <ArrowDownRight className="h-3 w-3" />
-                                  )}
-                                  {Math.abs(weekDeltas[stat.deltaKey])}% vs last week
-                                </span>
-                              )}
+                            {stat.deltaKey && (
+                              <LastWeekSaid week={analytics?.lastWeek?.[stat.deltaKey]} />
+                            )}
                           </div>
                         </div>
-                        {sparkline &&
-                          (stat.label === 'Applications' || stat.label === 'Profile Views') && (
-                            <svg width="60" height="20" className="shrink-0 opacity-60">
-                              <polyline
-                                points={
-                                  stat.label === 'Applications'
-                                    ? sparkline.applications
-                                    : sparkline.views
-                                }
-                                fill="none"
-                                stroke={stat.label === 'Applications' ? '#3B82F6' : '#10B981'}
-                                strokeWidth="2"
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                              />
-                            </svg>
-                          )}
+                        {sparkline && stat.deltaKey && (
+                          <svg width="60" height="20" className="shrink-0 opacity-60">
+                            <polyline
+                              points={
+                                stat.deltaKey === 'applications'
+                                  ? sparkline.applications
+                                  : sparkline.views
+                              }
+                              fill="none"
+                              stroke={stat.deltaKey === 'applications' ? '#3B82F6' : '#10B981'}
+                              strokeWidth="2"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            />
+                          </svg>
+                        )}
                       </div>
                     </Card>
                   </Link>

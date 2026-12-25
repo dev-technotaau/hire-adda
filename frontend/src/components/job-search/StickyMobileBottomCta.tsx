@@ -13,8 +13,13 @@ import { useBottomBar } from '@/hooks/use-bottom-bar';
 
 const DISMISS_KEY = 'ha_sticky_cta_dismissed';
 
-export default function StickyMobileBottomCta() {
-  const { isAuthenticated, gatedAction } = useAuthGate();
+export default function StickyMobileBottomCta({
+  saveSearchAt,
+}: {
+  /** Where the search is saved after signing in (InlineSignupCard's `saveSearchAt`) */
+  saveSearchAt?: string;
+}) {
+  const { isAuthenticated, gatedAction, signInAndReturn } = useAuthGate();
   const [dismissed, setDismissed] = useState(true); // Default hidden until hydrated
   // The floating buttons in the corner move up above this strip
   const barRef = useBottomBar();
@@ -48,7 +53,11 @@ export default function StickyMobileBottomCta() {
         </div>
         <button
           type="button"
-          onClick={() => gatedAction('save_search', { surface: 'register-candidate' })}
+          onClick={() => {
+            const surface = 'register-candidate';
+            if (saveSearchAt) gatedAction('save_search', { surface, redirectTo: saveSearchAt });
+            else signInAndReturn(surface);
+          }}
           className="bg-primary inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-bold text-white"
         >
           <LogIn className="h-3 w-3" />

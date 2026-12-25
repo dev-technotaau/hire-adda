@@ -51,8 +51,7 @@ import { showToast } from '@/components/ui/Toast';
 import CompareBar from '@/components/candidates/CompareBar';
 import CompareModal from '@/components/candidates/CompareModal';
 import { employerService } from '@/services/employer.service';
-import { candidateService } from '@/services/candidate.service';
-import { openDocumentInNewTab } from '@/lib/open-document';
+import { openCandidateResume, RESUME_FOOTER_NOTE } from '@/lib/open-candidate-resume';
 import { cvUnlockService, type UnlockResult } from '@/services/cv-unlock.service';
 import UnlockContactButton from '@/components/billing/UnlockContactButton';
 import {
@@ -69,7 +68,7 @@ import { jobService } from '@/services/job.service';
 import { QUERY_KEYS, PAGINATION } from '@/constants/config';
 import { ROUTES } from '@/constants/routes';
 import { WORK_STATUS_LABELS, NOTICE_PERIOD_LABELS, WORK_MODE_LABELS } from '@/constants/enums';
-import { cn, formatRelativeDate } from '@/lib/utils';
+import { cn, formatDate, formatRelativeDate } from '@/lib/utils';
 import { usePopoverPlacement, widthStyle } from '@/hooks/use-popover-placement';
 import { formatSalaryAsLPA } from '@/utils/format';
 import type { CandidateProfile } from '@/types/candidate';
@@ -1074,20 +1073,18 @@ function SavedCandidateCard({
                   </button>
                 </Tooltip>
               ) : (
-                <Tooltip content="Download resume">
+                <Tooltip
+                  content={
+                    candidate.resumeSentAt
+                      ? `Download the resume they sent you on ${formatDate(candidate.resumeSentAt)}. ${RESUME_FOOTER_NOTE}`
+                      : `Download resume. ${RESUME_FOOTER_NOTE}`
+                  }
+                >
                   {/* The CV itself, with the company's footer (cv-trace.service):
                       employer cards carry `resume: true`, never the file's address */}
                   <button
                     type="button"
-                    onClick={() =>
-                      openDocumentInNewTab(() =>
-                        candidateService.getResumeFile(candidate.id),
-                      ).catch((err: unknown) =>
-                        showToast.error(
-                          (err as ApiError)?.message || 'The resume couldn’t be downloaded',
-                        ),
-                      )
-                    }
+                    onClick={() => void openCandidateResume(candidate.id)}
                     className="hover:border-primary hover:text-primary hover:bg-primary-light flex items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm font-medium text-[var(--text-secondary)] transition-colors"
                   >
                     <FileText className="h-4 w-4" />

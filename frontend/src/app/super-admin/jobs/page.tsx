@@ -58,6 +58,7 @@ import {
   useUrlSearch,
 } from '@/hooks/use-url-state';
 import { formatDate, jobPostedAt } from '@/lib/utils';
+import { jobVisits, STAFF_JOB_VISITS_HELP } from '@/lib/job-visits';
 import type { ApiError } from '@/types/api';
 
 type BadgeVariant = 'success' | 'warning' | 'error' | 'info' | 'neutral';
@@ -812,10 +813,12 @@ export default function SuperAdminJobsPage() {
                               <Calendar className="h-3 w-3" />
                               Posted {formatDate(jobPostedAt(job))}
                             </span>
-                            <span className="flex items-center gap-1">
-                              <Eye className="h-3 w-3" />
-                              {job.views ?? 0} views
-                            </span>
+                            <Tooltip content={STAFF_JOB_VISITS_HELP} inline>
+                              <span className="flex items-center gap-1">
+                                <Eye className="h-3 w-3" />
+                                {jobVisits(job.views)}
+                              </span>
+                            </Tooltip>
                             <span className="flex items-center gap-1">
                               <Share2 className="h-3 w-3" />
                               {job.shareCount ?? 0}{' '}

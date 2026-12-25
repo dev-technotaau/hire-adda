@@ -11,7 +11,8 @@
  * - Marketing consent only: the `ha_trk` cookie with the source and Meta's
  *   browser ids, no visitor or session id.
  * - No choice yet, declined, or Do Not Track: nothing is stored; the page
- *   keeps an id in memory, so one page's steps join up and nothing more.
+ *   keeps an id in memory, so one page's steps join up and nothing more. Once
+ *   analytics is allowed, the visit goes on under that id.
  *
  * `ha_trk` is base64url of a query string, on the site's domain so the API
  * reads it too (a Google sign-in returns to api.hireadda.in); the BFF passes
@@ -391,8 +392,14 @@ export function touchVisit(pathname?: string): VisitContext {
         r: stored.r ?? '',
       };
 
-  const sid = analytics ? (startNew ? newId() : (stored?.s ?? newId())) : pageVisit.sid || newId();
-  if (!analytics) pageVisit.sid = sid;
+  // Cookies accepted on this page: the visit goes on under the id it had in
+  // memory. With a new one, the pages before and after the choice were two
+  // visits, and what the first one led to was lost (until 24 Dec 2026)
+  const goesOn = analytics && startNew && !pageVisit.isNew ? pageVisit.sid : '';
+  const sid = analytics
+    ? goesOn || (startNew ? newId() : (stored?.s ?? newId()))
+    : pageVisit.sid || newId();
+  pageVisit.sid = analytics ? '' : sid;
   const vid = analytics ? visitorId() : undefined;
   const values: Stored = {
     ca: analytics ? '1' : '0',
@@ -421,7 +428,7 @@ export function touchVisit(pathname?: string): VisitContext {
     lp: source.lp || undefined,
     utm: Object.keys(utm).length ? utm : undefined,
     click: source.k || undefined,
-    isNewSession: startNew,
+    isNewSession: startNew && !goesOn,
   };
 }
 

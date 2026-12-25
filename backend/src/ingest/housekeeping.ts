@@ -16,6 +16,7 @@ import {
   JobStatus,
   OptOutRequestStatus,
 } from '@prisma/client';
+import { countSourceVisits } from '../analytics/job-visits';
 import { prisma } from '../config/prisma';
 import { redis } from '../config/redis';
 import logger from '../config/logger';
@@ -655,6 +656,7 @@ export async function rollupDailyStats(target?: Date): Promise<number> {
   const end = new Date(start.getTime() + 86_400_000);
   const sources = await prisma.jobSource.findMany({ select: { id: true, key: true } });
   const { bigqueryService } = await import('../services/bigquery.service');
+  const rows: Array<{ id: string; key: string; data: Record<string, number | null> }> = [];
   for (const { id, key } of sources) {
     const [activeJobs, newJobs, closedJobs, purgedJobs, runs, clicks, saves, reports] =
       await Promise.all([
@@ -713,15 +715,6 @@ export async function rollupDailyStats(target?: Date): Promise<number> {
       FROM "ExternalJobLink" l
       WHERE l."sourceId" = ${id} AND l."closedAt" >= ${start} AND l."closedAt" < ${end}
         AND l."closedReason" = 'SOURCE_CLOSED'`;
-    const viewsNow = await prisma.jobPost.aggregate({
-      where: { sourceId: id },
-      _sum: { views: true },
-    });
-    const cumulativeKey = `ingest:views-cum:${id}`;
-    const previous = Number((await redis.get(cumulativeKey).catch(() => null)) ?? NaN);
-    const total = viewsNow._sum.views ?? 0;
-    const detailViews = Number.isFinite(previous) ? Math.max(0, total - previous) : 0;
-    await redis.set(cumulativeKey, String(total)).catch(() => {});
     const unique = new Set(clicks.map((c) => c.userId ?? c.anonId ?? c.ipHash ?? '')).size;
     const data = {
       activeJobs,
@@ -740,7 +733,6 @@ export async function rollupDailyStats(target?: Date): Promise<number> {
         (r) => r.status === IngestRunStatus.FAILED || r.status === IngestRunStatus.PARTIAL
       ).length,
       suspectRuns: runs.filter((r) => r.status === IngestRunStatus.SUSPECT).length,
-      detailViews,
       outboundClicks: clicks.length,
       uniqueClickers: unique,
       saves,
@@ -763,13 +755,27 @@ export async function rollupDailyStats(target?: Date): Promise<number> {
       create: { sourceId: id, day, ...data },
       update: data,
     });
-    // The warehouse copy for analytics (best-effort, like the run summaries).
+    rows.push({ id, key, data });
+  }
+  // Visits to their jobs' pages, over every source and day at once
+  await countSourceVisits();
+  const visited = new Map(
+    (
+      await prisma.jobSourceDailyStat.findMany({
+        where: { day },
+        select: { sourceId: true, detailViews: true },
+      })
+    ).map((r) => [r.sourceId, r.detailViews])
+  );
+  // The warehouse copy for analytics (best-effort, like the run summaries).
+  for (const { id, key, data } of rows) {
     void bigqueryService.insertEvent('ingest_source_daily', {
       event_type: 'ingest.source_daily',
       day: dayStr,
       sourceId: id,
       sourceKey: key,
       ...data,
+      detailViews: visited.get(id) ?? 0,
     });
   }
   return sources.length;

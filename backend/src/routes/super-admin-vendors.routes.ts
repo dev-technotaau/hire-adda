@@ -13,11 +13,6 @@ router.use(protect);
 router.use(restrictTo(Role.ADMIN, Role.SUPER_ADMIN));
 router.use(trackAdminActivity);
 
-// Combined teams + vendors analytics for the SA dashboard tile.
-// Mounted under /vendors/analytics rather than /teams/analytics so the
-// existing super-admin top-level group stays clean.
-router.get('/analytics', requirePermission('vendors.analytics'), vendorsController.analytics);
-
 // Vendor activity (22 Nov 2026): every hiring request employers sent vendors,
 // every employer a vendor connected with, and one employer's side of both.
 // Read-only, and each row names both sides: the leads permission as well.

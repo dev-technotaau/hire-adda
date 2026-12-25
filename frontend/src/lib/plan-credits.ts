@@ -155,6 +155,23 @@ export function pickPrimaryEntitlement(
   )[0];
 }
 
+/**
+ * Candidate Premium bought again while it runs: the new days start when the
+ * running ones end (backend services/plan-days.ts), so it is one plan that
+ * ends when the last of them does. That one, or null when none follows.
+ */
+export function followedBy(
+  ent: ResolvedEntitlement,
+  held: readonly ResolvedEntitlement[],
+): ResolvedEntitlement | null {
+  if (ent.planCategory !== 'CANDIDATE_PREMIUM') return null;
+  const ends = (e: ResolvedEntitlement) => new Date(e.validUntil).getTime();
+  return held.reduce<ResolvedEntitlement | null>(
+    (last, e) => (e.planId === ent.planId && ends(e) > ends(last ?? ent) ? e : last),
+    null,
+  );
+}
+
 export interface PlanLine {
   id: string;
   name: string;
@@ -168,9 +185,10 @@ export interface PlanLine {
   endingSoon: boolean;
 }
 
-/** Each plan held, soonest ending first */
+/** Each plan held, soonest ending first; days bought after a plan's own are its end, not a second plan */
 export function planLines(snap: EntitlementSnapshot, now: number): PlanLine[] {
-  return [...snap.entitlements]
+  return snap.entitlements
+    .filter((ent) => !followedBy(ent, snap.entitlements))
     .sort((a, b) => new Date(a.validUntil).getTime() - new Date(b.validUntil).getTime())
     .map((ent) => {
       const daysLeft = Math.max(0, Math.ceil((new Date(ent.validUntil).getTime() - now) / DAY_MS));

@@ -42,7 +42,7 @@ export async function sendWeeklyReport(now = new Date()): Promise<number> {
     row('Jobs added', data.engine.added),
     row('Jobs updated', data.engine.updated),
     row('Jobs closed', data.engine.closed),
-    row('Job page views', data.engagement.views),
+    row('Job page visits', data.engagement.views),
     row('Apply clicks', data.engagement.applyClicks),
     row('Unique clickers', data.engagement.uniqueClickers),
     row('Saves', data.engagement.saves),

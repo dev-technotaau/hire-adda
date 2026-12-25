@@ -174,16 +174,50 @@ const CONFIDENTIAL_COMPANY = {
   isVerified: false,
 };
 
+declare const candidateSafe: unique symbol;
+
+/**
+ * A company name a candidate may be shown for a job: `companyNameForCandidate`
+ * is the only way to make one. The notices to candidates
+ * (notification.service.ts) take this instead of a string, so a job's own
+ * `company.companyName`, which a confidential posting must never reveal,
+ * doesn't compile there.
+ */
+export type CandidateCompanyName = string & { readonly [candidateSafe]: true };
+
+/**
+ * The company to name to a candidate about a job (22 Dec 2026): "Confidential
+ * Company" for a confidential posting, else the job's company, else
+ * `fallback`. For everything sent to candidates about one job: match alerts,
+ * digests, and application, closing and shortlisting notices. The lists and
+ * pages go through `sanitiseJobForCandidate`; the notices didn't, and sent
+ * the real name. `isConfidential` is required, so a query that forgot to
+ * select it doesn't compile either.
+ */
+export function companyNameForCandidate(
+  job: {
+    isConfidential: boolean | null;
+    company?: { companyName?: string | null } | null;
+  },
+  fallback = 'the company'
+): CandidateCompanyName {
+  const name = job.isConfidential
+    ? CONFIDENTIAL_COMPANY_NAME
+    : job.company?.companyName?.trim() || fallback;
+  return name as CandidateCompanyName;
+}
+
 /**
  * A confidential posting hides its employer, so drop everything that names or
- * links to the company: the company record and id, the flattened search-index
- * fields, the client company, and any search highlight on the company name.
- * Non-confidential jobs are returned unchanged.
+ * links to the company: the company record and id, who posted it, the
+ * flattened search-index fields, the client company, and any search highlight
+ * on the company name. Non-confidential jobs are returned unchanged.
  */
 export function maskConfidentialCompany(job: any): any {
   if (!job?.isConfidential) return job;
   const {
     companyId: _companyId,
+    createdById: _createdById,
     companyName: _companyName,
     companyLogo: _companyLogo,
     companyIndustry: _companyIndustry,

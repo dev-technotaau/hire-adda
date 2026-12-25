@@ -8,7 +8,8 @@
  *    - Static assets (images, fonts, CSS, JS, _next/static): stale-while-revalidate.
  *    - API GETs: network-first with 3s timeout → cached fallback (5min TTL).
  *    - Never cached (NEVER_CACHE_PREFIXES): the WhatsApp console's API and
- *      media, and the routes that mint credentials.
+ *      media, the routes that mint credentials, and the copy of someone's
+ *      data. Nor any API file opened like a page (an invoice, a CV).
  *    - Font files: cache-first, immutable for 1 year.
  *
  *  Update lifecycle:
@@ -33,7 +34,7 @@
  *      messaging in the browser since 11 Nov 2026.
  */
 
-const CACHE_VERSION = 'v6';
+const CACHE_VERSION = 'v7';
 const CACHE_PREFIX = 'ha-';
 
 const PAGE_CACHE = `${CACHE_PREFIX}pages-${CACHE_VERSION}`;
@@ -134,6 +135,8 @@ const NEVER_CACHE_PREFIXES = [
   '/api/auth/socket-token',
   '/api/auth/firebase-token',
   '/api/csrf-token',
+  // Whether a copy of their data is ready, and the copy itself
+  '/api/proxy/auth/me/data-export/',
 ];
 
 function neverCached(url) {
@@ -282,6 +285,11 @@ self.addEventListener('fetch', (event) => {
   // first branch and an image to a later one, so leaving it out of one branch
   // alone would still cache it.
   if (neverCached(url)) return;
+
+  // An API address opened like a page is a file: an invoice, a CV, a copy of
+  // someone's data (23 Dec 2026). It goes straight to the browser: kept with
+  // the pages, it stayed on a shared computer until someone signed out.
+  if (request.mode === 'navigate' && url.pathname.startsWith('/api/')) return;
 
   // Navigation — network-first, fallback to offline.
   if (request.mode === 'navigate') {

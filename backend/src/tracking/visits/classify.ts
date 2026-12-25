@@ -9,6 +9,7 @@
  */
 
 import { headerText } from '../../utils/header-text';
+import { clickIdOf } from '../click-ids';
 
 // ═══════════════════════════════════════════════════════════════════════
 // The kind of page
@@ -227,25 +228,23 @@ export const CHANNELS = [
 ] as const;
 export type Channel = (typeof CHANNELS)[number];
 
+/** Google's search, and not its other sites or apps: docs.google.com, com.google.android.… */
 const SEARCH_HOSTS =
-  /(^|\.)(google\.[a-z.]+|bing\.com|duckduckgo\.com|yahoo\.[a-z.]+|yandex\.[a-z.]+|baidu\.com|ecosia\.org|search\.brave\.com|startpage\.com|qwant\.com|naver\.com|seznam\.cz|petalsearch\.com)$/;
+  /^((images|cse)\.)?google\.(com|co|[a-z]{2,3})(\.[a-z]{2})?$|(^|\.)(bing\.com|duckduckgo\.com|yahoo\.[a-z.]+|yandex\.[a-z.]+|baidu\.com|ecosia\.org|search\.brave\.com|startpage\.com|qwant\.com|naver\.com|seznam\.cz|petalsearch\.com)$/;
+/** Webmail: a link opened from an email (a search engine's own mail is not its search) */
+const MAIL_HOSTS =
+  /(^|\.)(mail\.google\.com|mail\.yahoo\.com|outlook\.(live|office|office365)\.com|mail\.zoho\.(com|in)|mail\.rediff\.com|mail\.ru|mail\.proton\.me)$/;
 const SOCIAL_HOSTS =
   /(^|\.)(facebook\.com|fb\.com|fb\.me|instagram\.com|linkedin\.com|lnkd\.in|t\.co|twitter\.com|x\.com|youtube\.com|youtu\.be|reddit\.com|pinterest\.[a-z.]+|quora\.com|t\.me|telegram\.org|threads\.net|tiktok\.com|snapchat\.com|sharechat\.com|kooapp\.com|medium\.com)$/;
-const MESSAGING_HOSTS = /(^|\.)(whatsapp\.com|wa\.me|web\.whatsapp\.com|messenger\.com)$/;
+const MESSAGING_HOSTS = /(^|\.)(whatsapp\.com|wa\.me|messages\.google\.com|messenger\.com)$/;
 const AI_HOSTS =
   /(^|\.)(chatgpt\.com|chat\.openai\.com|openai\.com|perplexity\.ai|gemini\.google\.com|bard\.google\.com|copilot\.microsoft\.com|claude\.ai|you\.com|phind\.com|meta\.ai|deepseek\.com|grok\.com)$/;
-const PAID_SEARCH_CLICKS = new Set(['gclid', 'gbraid', 'wbraid', 'msclkid']);
-const PAID_SOCIAL_CLICKS = new Set([
-  'ttclid',
-  'li_fat_id',
-  'twclid',
-  'rdt_cid',
-  'ScCid',
-  'epik',
-  'qclid',
-]);
+/** utm_source values that name a social site (Meta's own ads write fb and ig) */
+const SOCIAL_SOURCE =
+  /facebook|instagram|linkedin|twitter|^(x|fb|ig|meta)$|youtube|reddit|pinterest|quora|telegram|tiktok|snapchat|threads|sharechat/;
+const SEARCH_SOURCE = /google|bing|microsoft|yahoo|duckduckgo/;
 
-/** The visit's channel, from its campaign tags, its ad click and the referring site */
+/** The visit's channel, from its campaign tags, its click tag (tracking/click-ids.ts) and the referring site */
 export function channelOf(v: {
   utmSource?: string | null;
   utmMedium?: string | null;
@@ -255,29 +254,28 @@ export function channelOf(v: {
   const medium = (v.utmMedium ?? '').toLowerCase();
   const source = (v.utmSource ?? '').toLowerCase();
   const ref = (v.referrer ?? '').toLowerCase();
-  const click = v.clickIdType ?? '';
-  const socialSource =
-    /facebook|instagram|linkedin|twitter|^x$|youtube|reddit|pinterest|quora|telegram|tiktok|snapchat|threads|sharechat/.test(
-      source
-    );
+  const tag = clickIdOf(v.clickIdType);
+  // Hire Adda opened from its icon (the manifest's start_url): nobody sent it
+  if (source === 'pwa') return 'Direct';
+  const social =
+    SOCIAL_SOURCE.test(source) || SOCIAL_HOSTS.test(ref) || Boolean(tag && tag.medium !== 'cpc');
 
+  // Google's and Microsoft's ad tags, then the social platforms' own
+  if (tag?.medium === 'cpc') return 'Paid search';
   if (
-    /^(cpc|ppc|paid|paid[-_]?search|sem|search[-_]?ads?)$/.test(medium) ||
-    PAID_SEARCH_CLICKS.has(click)
-  ) {
-    return 'Paid search';
-  }
-  if (
+    tag?.ad ||
     /^(paid[-_]?social|social[-_]?paid|social[-_]?ads?|cpv|sponsored)$/.test(medium) ||
-    PAID_SOCIAL_CLICKS.has(click) ||
-    (medium === 'cpm' && socialSource)
+    // "cpc" and "paid" say paid for, not where: on a social site it is social
+    (social && !SEARCH_SOURCE.test(source) && /^(cpc|ppc|cpm|paid|ads?)$/.test(medium))
   ) {
     return 'Paid social';
   }
+  if (/^(cpc|ppc|paid|paid[-_]?search|sem|search[-_]?ads?)$/.test(medium)) return 'Paid search';
   if (/^(display|banner|cpm|programmatic|native)$/.test(medium)) return 'Display';
   if (
     /e-?mail|newsletter/.test(medium) ||
-    /newsletter|mailchimp|sendgrid|brevo|^email$/.test(source)
+    /newsletter|mailchimp|sendgrid|brevo|^email$/.test(source) ||
+    MAIL_HOSTS.test(ref)
   ) {
     return 'Email';
   }
@@ -293,9 +291,7 @@ export function channelOf(v: {
   }
   if (
     /^(social|social[-_]?media|social[-_]?network|sm|organic[-_]?social)$/.test(medium) ||
-    socialSource ||
-    SOCIAL_HOSTS.test(ref) ||
-    click === 'fbclid'
+    social
   ) {
     return 'Organic social';
   }

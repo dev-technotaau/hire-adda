@@ -68,6 +68,8 @@ export interface CreatedOrderResponse {
     status: OrderStatus;
     /** Units of the plan purchased (1-3). */
     quantity?: number;
+    /** The longer option it bought; null for the plan's own length. */
+    termMonths?: number | null;
     totalPaise: number;
     currency: string;
     receiptNumber: string;
@@ -97,6 +99,8 @@ export interface OrderListItem {
   status: OrderStatus;
   /** Units of the plan purchased (1-3); absent on legacy rows. */
   quantity?: number;
+  /** The longer option it bought (3: three months); null for the plan's own length. */
+  termMonths?: number | null;
   totalPaise: number;
   taxPaise: number;
   currency: string;
@@ -217,6 +221,8 @@ export interface CreateOrderRequest {
   planCode: string;
   /** Units of the plan (1-3) — only stackable plans accept > 1. */
   quantity?: number;
+  /** A longer option of the plan (lib/plan-terms.ts); left out for its own length. */
+  months?: number;
   billingAddressId?: string | null;
   buyerStateCode?: string;
   buyerIsIndian?: boolean;

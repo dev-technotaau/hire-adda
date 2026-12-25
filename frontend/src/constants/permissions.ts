@@ -165,6 +165,7 @@ export const PERM = {
 
   // ── Other domains ──
   VENDORS_VIEW: 'vendors.view',
+  VENDORS_ANALYTICS: 'vendors.analytics',
   /** Names employers in vendor requests and connects (the activity page, an employer's Vendors tab) */
   VENDORS_LEADS: 'vendors.leads',
   ASSISTED_HIRING_VIEW: 'assisted_hiring.view',

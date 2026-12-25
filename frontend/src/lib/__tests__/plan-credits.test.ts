@@ -7,6 +7,7 @@ import {
   creditLevel,
   creditNoun,
   creditRows,
+  followedBy,
   overallLevel,
   pickPrimaryEntitlement,
   planLines,
@@ -191,6 +192,30 @@ describe('planLines', () => {
       NOW,
     );
     expect(line).toMatchObject({ renews: false, endingSoon: true });
+  });
+});
+
+describe('Candidate Premium bought again while it runs', () => {
+  const premium = (id: string, days: number) =>
+    ent({
+      id,
+      planId: 'premium',
+      planName: 'Candidate Premium',
+      planCategory: 'CANDIDATE_PREMIUM',
+      validUntil: inDays(days),
+    });
+  const both = [premium('first', 2), premium('second', 92)];
+
+  it('is one plan ending when the last days do, with no warning in between', () => {
+    const lines = planLines(snap(both), NOW);
+    expect(lines.map((l) => [l.id, l.daysLeft, l.endingSoon])).toEqual([['second', 92, false]]);
+    expect(followedBy(both[0], both)?.id).toBe('second');
+    expect(followedBy(both[1], both)).toBeNull();
+  });
+
+  it('but an employer’s plan bought twice stays two, each with its own end', () => {
+    const employer = both.map((e) => ({ ...e, planCategory: 'EMPLOYER_JOB_POST' }));
+    expect(planLines(snap(employer), NOW)).toHaveLength(2);
   });
 });
 

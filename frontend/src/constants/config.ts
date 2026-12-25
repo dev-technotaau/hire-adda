@@ -105,6 +105,8 @@ export const QUERY_KEYS = {
   AUTH: {
     ME: ['auth', 'me'],
     CONTACT_REMINDERS: ['auth', 'contact-reminders'],
+    DELETION: ['auth', 'deletion'],
+    DATA_EXPORT: ['auth', 'data-export'],
     WHATSAPP_OPT_IN: ['auth', 'whatsapp-opt-in'],
   },
   JOBS: {
@@ -135,7 +137,7 @@ export const QUERY_KEYS = {
     PROFILE_VIEWS: ['candidates', 'profile-views'],
     SEARCH: (filters: Record<string, unknown>) => ['candidates', 'search', filters],
     DETAIL: (id: string) => ['candidates', 'detail', id],
-    ANALYTICS: (filters: Record<string, unknown>) => ['candidates', 'analytics', filters],
+    ANALYTICS_DASHBOARD: ['candidates', 'analytics', 'dashboard'],
     JOB_ALERTS: ['candidates', 'job-alerts'],
     JOB_ALERT_MATCHES: (id: string) => ['candidates', 'job-alert-matches', id],
     PARSED_RESUME: ['candidates', 'parsed-resume'],
@@ -149,7 +151,7 @@ export const QUERY_KEYS = {
     PROFILE_VIEWS: ['employers', 'profile-views'],
     SAVED_CANDIDATES: ['employers', 'saved-candidates'],
     APPLICATIONS: ['employers', 'applications'],
-    ANALYTICS: (filters: Record<string, unknown>) => ['employers', 'analytics', filters],
+    ANALYTICS_DASHBOARD: ['employers', 'analytics', 'dashboard'],
     PUBLIC_PROFILE: (id: string) => ['employers', 'public-profile', id],
   },
   NOTIFICATIONS: {
@@ -165,12 +167,8 @@ export const QUERY_KEYS = {
     DETAIL: (id: string) => ['drafts', 'detail', id],
   },
   ADMIN: {
-    STATS: ['admin', 'stats'],
-    COMPREHENSIVE_STATS: ['admin', 'comprehensive-stats'],
     USERS: (filters: Record<string, unknown>) => ['admin', 'users', filters],
     USER_DETAIL: (id: string) => ['admin', 'user', id],
-    ACTIVITY: ['admin', 'activity'],
-    ANALYTICS: (filters: Record<string, unknown>) => ['admin', 'analytics', filters],
     AUDIT_LOGS: (filters: Record<string, unknown>) => ['admin', 'audit-logs', filters],
     JOBS: (filters: Record<string, unknown>) => ['admin', 'jobs', filters],
     APPLICATIONS: (filters: Record<string, unknown>) => ['admin', 'applications', filters],
@@ -178,9 +176,7 @@ export const QUERY_KEYS = {
     EMAIL_TEMPLATES: ['admin', 'email-templates'],
     EMAIL_PREVIEW: (template: string) => ['admin', 'email-preview', template],
     MODERATION_KEYWORDS: ['admin', 'moderation-keywords'],
-    LIVE_COUNTERS: ['admin', 'live-counters'],
     KAFKA_EVENTS: ['admin', 'kafka-events'],
-    DAILY_ACTIVE_USERS: ['admin', 'daily-active-users'],
   },
   WEBAUTHN: {
     CREDENTIALS: ['webauthn', 'credentials'],
@@ -261,28 +257,6 @@ export const QUERY_KEYS = {
   FEATURE_FLAGS: {
     CLIENT: ['feature-flags', 'client'],
     ALL: ['feature-flags', 'all'],
-  },
-  ADVANCED_ANALYTICS: {
-    SKILLS: ['advanced-analytics', 'skills'],
-    FUNNEL: (startDate?: string, endDate?: string) => [
-      'advanced-analytics',
-      'funnel',
-      startDate,
-      endDate,
-    ],
-    USER_GROWTH: (startDate?: string, endDate?: string) => [
-      'advanced-analytics',
-      'user-growth',
-      startDate,
-      endDate,
-    ],
-    SALARY: ['advanced-analytics', 'salary'],
-    JOB_TRENDS: (startDate?: string, endDate?: string) => [
-      'advanced-analytics',
-      'job-trends',
-      startDate,
-      endDate,
-    ],
   },
   VERIFICATIONS: {
     MINE: ['verifications', 'mine'],

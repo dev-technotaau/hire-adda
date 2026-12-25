@@ -320,7 +320,7 @@ const DEGREE_LABEL: Record<string, string> = {
 };
 
 /** Candidates pick from the jobs' functional areas (the code is stored). */
-const FUNCTIONAL_AREA_LABEL: Record<string, string> = {
+export const FUNCTIONAL_AREA_LABEL: Record<string, string> = {
   IT_SOFTWARE: 'IT / Software',
   IT_HARDWARE: 'IT / Hardware',
   SALES: 'Sales',

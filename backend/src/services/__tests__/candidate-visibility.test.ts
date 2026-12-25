@@ -64,6 +64,8 @@ const state = (
     blocked?: string[];
     active?: boolean;
     suspended?: boolean;
+    /** They asked for the account to be deleted (account-deletion/) */
+    leaving?: boolean;
     visibility?: 'EMPLOYERS' | 'PRIVATE';
     searchable?: boolean;
   } = {}
@@ -73,7 +75,11 @@ const state = (
   blockedCompanies: opts.blocked ?? [],
   profileVisibility: opts.visibility ?? 'EMPLOYERS',
   resumeSearchable: opts.searchable ?? true,
-  user: { isActive: opts.active ?? true, isSuspended: opts.suspended ?? false },
+  user: {
+    isActive: opts.active ?? true,
+    isSuspended: opts.suspended ?? false,
+    deletionRequestedAt: opts.leaving ? new Date('2026-12-23') : null,
+  },
 });
 
 beforeEach(() => {
@@ -111,14 +117,17 @@ describe('the search index matches "Hide from these companies" like blocksCompan
 });
 
 describe('finding new people', () => {
-  it('leaves out closed and suspended accounts and anyone hiding from the company', async () => {
+  it('leaves out closed, suspended and leaving accounts and anyone hiding from the company', async () => {
     prisma.candidateProfile.findMany.mockResolvedValue([
       state('ok'),
       state('closed', { active: false }),
       state('suspended', { suspended: true }),
+      state('leaving', { leaving: true }),
       state('hiding', { blocked: ['Acme'] }),
     ]);
-    const rows = ['ok', 'closed', 'suspended', 'hiding', 'gone'].map((userId) => ({ userId }));
+    const rows = ['ok', 'closed', 'suspended', 'leaving', 'hiding', 'gone'].map((userId) => ({
+      userId,
+    }));
     const shown = await withoutHiddenCandidates('employer', rows, (r) => r.userId);
     expect(shown).toEqual([{ userId: 'ok' }]);
     // Applicants aren't asked about: the company has them through their applications

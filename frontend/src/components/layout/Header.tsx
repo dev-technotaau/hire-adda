@@ -39,6 +39,7 @@ import AvatarWithVerified from '@/components/common/AvatarWithVerified';
 import Tooltip from '@/components/ui/Tooltip';
 import Logo from '@/components/common/Logo';
 import BillingAlertBadge from '@/components/billing/BillingAlertBadge';
+import { PremiumSavingNote } from '@/components/billing/plan-terms/PremiumOffer';
 import { useCommunityOn } from '@/components/community/CommunitySwitch';
 import NavMegaMenu, { MobileNavMegaMenu } from '@/components/layout/NavMegaMenu';
 import type { Role } from '@/types/auth';
@@ -98,6 +99,8 @@ interface ServiceMenuItem {
   href: string;
   icon: typeof Building2;
   badge?: string;
+  /** Candidate Premium: what 3 months save. Its price is asked for when the menu opens */
+  saving?: boolean;
 }
 
 interface ServiceMenuGroup {
@@ -153,6 +156,7 @@ const serviceMenuGroups: ServiceMenuGroup[] = [
         sublabel: 'Match Coach, instant alerts & top visibility',
         href: `${ROUTES.BILLING.PRICING_CANDIDATE}#candidate_premium`,
         icon: GraduationCap,
+        saving: true,
       },
     ],
   },
@@ -270,8 +274,11 @@ export default function Header() {
     // cost (and contributing to Lighthouse "forced reflow" warnings
     // when combined with other scroll listeners on the page).
     let last = false;
+    // Under the launch bar (components/launch) the header reaches the top of
+    // the screen once the bar has scrolled away: clear until then
+    const launchBar = document.getElementsByClassName('launch-bar');
     const handleScroll = () => {
-      const next = window.scrollY > 10;
+      const next = window.scrollY > 10 + (launchBar[0]?.clientHeight ?? 0);
       if (next !== last) {
         last = next;
         setScrolled(next);
@@ -499,6 +506,12 @@ export default function Header() {
                                       <p className="mt-0.5 text-xs text-[var(--text-muted)]">
                                         {item.sublabel}
                                       </p>
+                                      {item.saving && (
+                                        <PremiumSavingNote
+                                          short
+                                          className="mt-1.5 text-xs font-medium text-[var(--text-secondary)]"
+                                        />
+                                      )}
                                     </div>
                                   </Link>
                                 </li>
@@ -753,7 +766,7 @@ export default function Header() {
           id="mobile-nav"
           // The header is h-20 (5rem; 4rem left the last 1rem below the
           // screen), and the last row stays clear of the home indicator
-          className="animate-slide-down scrollbar-hide pb-safe max-h-[calc(100dvh-5rem)] overflow-y-auto overscroll-contain border-t border-[var(--border)] bg-white lg:hidden"
+          className="animate-slide-down scrollbar-hide pb-safe max-h-[calc(100dvh-5rem-var(--launch-bar-h,0px))] overflow-y-auto overscroll-contain border-t border-[var(--border)] bg-white lg:hidden"
           role="navigation"
           aria-label="Mobile navigation"
         >
@@ -828,6 +841,7 @@ export default function Header() {
                         >
                           <Icon className="h-4 w-4 flex-none" />
                           <span className="flex-1">{item.label}</span>
+                          {item.saving && <PremiumSavingNote short className="text-xs" />}
                           {item.badge && (
                             <span className="bg-primary animate-blink inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wide text-white uppercase motion-reduce:animate-none">
                               {item.badge}

@@ -30,6 +30,7 @@ import { showToast } from '@/components/ui/Toast';
 import Tooltip from '@/components/ui/Tooltip';
 import Select from '@/components/ui/Select';
 import ApplicantBreakdownPanel from '@/components/matching/employer/ApplicantBreakdownPanel';
+import ApplicationResumeButton from '@/components/candidate-search/ApplicationResumeButton';
 import { employerService } from '@/services/employer.service';
 import { jobService } from '@/services/job.service';
 import { recommendationService } from '@/services/recommendation.service';
@@ -55,6 +56,8 @@ const statusColorMap: Record<string, BadgeVariant> = {
 const statusTabs = [
   { key: 'ALL', label: 'All' },
   { key: 'APPLIED', label: 'Applied' },
+  // Set by itself once someone in the company opens the application
+  { key: 'VIEWED', label: 'Viewed' },
   { key: 'SHORTLISTED', label: 'Shortlisted' },
   { key: 'SELECTED', label: 'Selected' },
   { key: 'OFFERED', label: 'Offered' },
@@ -342,7 +345,17 @@ export default function EmployerApplicationsDashboard() {
                           </button>
                         )}
                       </div>
-                      <div className="flex flex-wrap items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5 sm:justify-end">
+                        <Link href={ROUTES.EMPLOYER.APPLICATION_DETAIL(app.id)}>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            tooltip="Their answers, cover letter and the resume they sent"
+                          >
+                            View application
+                          </Button>
+                        </Link>
+                        <ApplicationResumeButton application={app} />
                         {actions.slice(0, 2).map((action) => (
                           <Button
                             key={action.status}

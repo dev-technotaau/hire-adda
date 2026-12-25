@@ -1,3 +1,5 @@
+import type { PricedPlan } from '@/lib/plan-terms';
+
 /**
  * Billing constants mirrored from the backend (src/constants/index.ts).
  * Keep the two lists in sync — the backend enforces; this only drives UI.
@@ -39,6 +41,25 @@ export const PLAN_CODE_CATEGORY: Record<string, string> = {
   ASSIST_HIRING: 'EMPLOYER_ASSISTED_HIRING',
   VENDOR_CONNECT: 'VENDOR_CONNECT',
 };
+
+/** The Candidate Premium plan's code (backend seed-plans.ts). */
+export const CANDIDATE_PREMIUM_CODE = 'CAND_PREMIUM';
+
+/**
+ * Candidate Premium's prices as a page first paints them, until the live plan
+ * has loaded (hooks/use-candidate-premium.ts). The plan itself lives in the
+ * database and staff can change it: keep these in step with seed-plans.ts.
+ */
+export const CANDIDATE_PREMIUM_PRICES = {
+  code: CANDIDATE_PREMIUM_CODE,
+  name: 'Candidate Premium',
+  basePricePaise: 19_900,
+  validityDays: 30,
+  currency: 'INR',
+  features: [],
+  resources: [],
+  terms: [{ months: 3, validityDays: 90, pricePaise: 49_900 }],
+} satisfies PricedPlan;
 
 /**
  * Vendor Connect as its copy names it (22 Nov 2026; ₹199 a month before). The

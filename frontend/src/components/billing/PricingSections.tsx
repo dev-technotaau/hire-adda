@@ -116,6 +116,8 @@ interface PricingSectionsProps {
    * (components/common/SmoothScroll.tsx); "/path#id" opens the page that has it.
    */
   comparisonLinks?: Partial<Record<PlanCategory, string>>;
+  /** `?months=3`: a card whose plan is sold for that many months opens on it */
+  initialMonths?: number | null;
 }
 
 export default function PricingSections({
@@ -124,6 +126,7 @@ export default function PricingSections({
   upgradeMode = false,
   onboardingMode = false,
   comparisonLinks,
+  initialMonths,
 }: PricingSectionsProps) {
   const grouped = new Map<PlanCategory, Plan[]>();
   for (const plan of plans) {
@@ -219,6 +222,7 @@ export default function PricingSections({
                     upgradeMode={upgradeMode}
                     onboardingMode={onboardingMode}
                     layout={isSpotlight ? 'spotlight' : 'stacked'}
+                    initialMonths={initialMonths}
                   />
                 ))}
               </div>

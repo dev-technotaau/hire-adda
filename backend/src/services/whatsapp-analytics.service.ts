@@ -188,7 +188,7 @@ function dayBoundary(tz: string, n: number | null): Prisma.Sql | null {
  * dashboard disagree with Meta's invoice, which is the one number here that has
  * to reconcile.
  */
-async function messageTotals(opts: {
+export async function messageTotals(opts: {
   tz: string;
   /** Window start, in whole days back from today's local midnight. */
   fromDaysAgo: number | null;

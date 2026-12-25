@@ -42,6 +42,8 @@ export interface RefundRequestWithContext extends RefundRequest {
     currency: string;
     status: OrderStatus;
     paidAt: string | null;
+    /** A longer option of the plan (3: three months) */
+    termMonths?: number | null;
     plan: { code: string; name: string; category: PlanCategory };
     /** An Assisted Hiring order: how far the work got */
     assistedHiringRequest?: {

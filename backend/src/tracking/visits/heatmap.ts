@@ -13,7 +13,7 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../config/prisma';
 import { scrollReach } from './pages';
-import { num, numOrNull, type VisitsScope } from './sql';
+import { clickFilters, num, numOrNull, viewFilters, type VisitsScope } from './sql';
 
 type Raw = Record<string, unknown>;
 const ROW_PX = 10;
@@ -52,10 +52,12 @@ export async function heatmapReport(
   kind?: 'click' | 'rage' | 'dead'
 ): Promise<HeatmapReport> {
   const path = scope.path ?? '/';
-  const period = Prisma.sql`c."createdAt" >= ${scope.from} AND c."createdAt" < ${scope.to}`;
+  // The heatmap has its own choice of device, by the window's width
+  const visits = { ...scope, device: null };
+  const kept = clickFilters(visits);
   const page =
     scope.by === 'route' ? Prisma.sql`c."route" = ${path}` : Prisma.sql`c."path" = ${path}`;
-  const here = Prisma.sql`${period} AND ${page} AND c."device" = ${device}`;
+  const here = Prisma.sql`${page} AND c."device" = ${device} AND ${kept}`;
   const ofKind = kind ? Prisma.sql`${here} AND c."kind" = ${kind}` : here;
   const viewPage =
     scope.by === 'route' ? Prisma.sql`v."route" = ${path}` : Prisma.sql`v."path" = ${path}`;
@@ -99,14 +101,13 @@ export async function heatmapReport(
     prisma.$queryRaw<Raw[]>`
       SELECT (LEAST(GREATEST(v."maxScroll", 0), 100) / 10) * 10 AS depth, COUNT(*)::int AS views
       FROM "PageView" v
-      WHERE v."createdAt" >= ${scope.from} AND v."createdAt" < ${scope.to}
-        AND ${viewPage} AND v."device" = ${device}
+      WHERE ${viewFilters(visits)} AND ${viewPage} AND v."device" = ${device}
       GROUP BY 1`,
     prisma.$queryRaw<Raw[]>`
       SELECT ${scope.by === 'route' ? Prisma.sql`c."route"` : Prisma.sql`c."path"`} AS path,
              COUNT(*)::int AS clicks
       FROM "PageClick" c
-      WHERE ${period} AND c."device" = ${device}
+      WHERE c."device" = ${device} AND ${kept}
       GROUP BY 1 ORDER BY clicks DESC LIMIT 60`,
   ]);
 

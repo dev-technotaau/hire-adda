@@ -4,9 +4,10 @@
  * Site-wide tracking that needs no code on each page (conversion tracking,
  * 12 Nov 2026):
  *
- * - Every form: started (first field touched), sent, and left unfinished
- *   (the page changed or closed after it was started and before it went
- *   through), with the name of the last field touched, never what was typed.
+ * - Every form: started (the first thing typed or picked: being put in a box
+ *   by the page isn't it), sent, and left unfinished (the page changed or
+ *   closed after it was started and before it went through), with the name of
+ *   the last field they were in, never what was typed.
  *   A form is named by `data-track-form="<id>"` (then the page reports its
  *   result: lib/analytics/funnel.ts `formSucceeded` / `formFailed`), else by
  *   its id or name and the page. `data-track="off"` and search boxes are left out.
@@ -28,6 +29,7 @@
 import { useEffect, useRef } from 'react';
 import { usePathname } from 'next/navigation';
 import { analytics } from '@/lib/analytics/track';
+import { labelOf } from '@/lib/analytics/element-label';
 import { allFormStates, clearFormStates, formState } from '@/lib/analytics/form-state';
 import { flushFirstParty } from '@/lib/analytics/first-party';
 import { stableIdOf } from '@/lib/analytics/stable-id';
@@ -35,10 +37,11 @@ import { EMPLOYER_HELPLINE, GENERIC_HELPLINE, WHATSAPP_SUPPORT } from '@/constan
 
 const STAFF_PREFIXES = ['/super-admin', '/admin', '/portal'];
 const FIELD = 'input, select, textarea, [contenteditable="true"]';
+/** A field that is picked from, not typed in: a dropdown's button (ui/Select), a choice, a switch */
+const PICKER =
+  '[data-field], [aria-pressed], [role="combobox"], [role="option"], [role="radio"], [role="checkbox"], [role="switch"]';
 const WHATSAPP =
   /^(https?:\/\/)?(wa\.me|api\.whatsapp\.com|chat\.whatsapp\.com|web\.whatsapp\.com)\/|^whatsapp:/i;
-const PHONEISH = /\+?[\d\s().-]{8,}/;
-const EMAILISH = /[^\s@]+@[^\s@]+\.[^\s@]+/;
 
 /** A number's last ten digits: the same number however it's written */
 const digitsOf = (value: string) => value.replace(/\D/g, '').slice(-10);
@@ -122,16 +125,6 @@ const CONTACT_EVENT = {
 const isStaffPath = (path: string) =>
   STAFF_PREFIXES.some((p) => path === p || path.startsWith(`${p}/`));
 
-/** A short, safe label for where a link sits: its own label, else nothing personal */
-function labelOf(el: Element): string | undefined {
-  const own = el.getAttribute('data-track-label');
-  if (own) return own.slice(0, 60);
-  const aria = el.getAttribute('aria-label') ?? '';
-  const text = (aria || el.textContent || '').replace(/\s+/g, ' ').trim();
-  if (!text || PHONEISH.test(text) || EMAILISH.test(text)) return undefined;
-  return text.slice(0, 60);
-}
-
 /** Where on the page: the closest landmark */
 function placeOf(el: Element): string {
   const region = el.closest('header, footer, nav, aside, main, [data-track-area]');
@@ -159,7 +152,12 @@ function formIdOf(
 }
 
 function fieldName(el: Element): string | null {
-  const name = el.getAttribute('name') || stableIdOf(el) || el.getAttribute('type') || el.tagName;
+  const name =
+    el.getAttribute('name') ||
+    el.getAttribute('data-field') ||
+    stableIdOf(el) ||
+    el.getAttribute('type') ||
+    el.tagName;
   return name ? name.replace(/[^\w.-]/g, '').slice(0, 40) || null : null;
 }
 
@@ -201,26 +199,44 @@ export default function AutoTracker() {
   useEffect(() => {
     const path = () => window.location.pathname;
 
-    const onFocus = (e: Event) => {
-      const target = e.target as Element | null;
-      if (!target?.matches?.(FIELD) || isStaffPath(path())) return;
+    /** The form a field is in, with this field noted as the last one they were in */
+    const formOf = (field: Element) => {
+      if (isStaffPath(path())) return null;
       // A named form (a wizard) wins over a <form> nested inside it
-      const form = target.closest('[data-track-form]') ?? target.closest('form');
-      if (!form) return;
-      const ident = formIdOf(form, path());
-      if (!ident) return;
+      const form = field.closest('[data-track-form]') ?? field.closest('form');
+      const ident = form && formIdOf(form, path());
+      if (!ident) return null;
       const state = formState(ident.id);
       state.managed = state.managed || ident.managed;
-      state.lastField = fieldName(target);
-      if (state.startedAt) return;
-      state.startedAt = performance.now();
+      // A nameless choice (a card, a chip) says nothing about where they were
+      const name = fieldName(field);
+      if (name && !/^button$/i.test(name)) state.lastField = name;
+      return { id: ident.id, state };
+    };
+
+    const onFocus = (e: Event) => {
+      const target = e.target as Element | null;
+      if (target?.matches?.(FIELD)) formOf(target);
+    };
+
+    // Not on focus: a page that puts the cursor in its first box started a form
+    // for everyone who opened it, and then counted them as leaving it (24 Dec 2026)
+    const started = (field: Element, how: 'typed' | 'picked') => {
+      // A browser filling in a saved password before the visitor did anything
+      if (navigator.userActivation?.hasBeenActive === false) return;
+      const form = formOf(field);
+      if (!form || form.state.startedAt) return;
+      form.state.startedAt = performance.now();
+      const { lastField } = form.state;
       analytics.track(
-        {
-          name: 'form_start',
-          ...(state.lastField ? { props: { firstField: state.lastField } } : {}),
-        },
-        { subject: ident.id },
+        { name: 'form_start', props: { how, ...(lastField ? { firstField: lastField } : {}) } },
+        { subject: form.id },
       );
+    };
+
+    const onInput = (e: Event) => {
+      const target = e.target as Element | null;
+      if (target?.matches?.(FIELD)) started(target, 'typed');
     };
 
     const onSubmit = (e: Event) => {
@@ -249,6 +265,9 @@ export default function AutoTracker() {
       if (isStaffPath(path())) return;
       const target = e.target as Element | null;
       if (!target?.closest || target.closest('[data-track-off]')) return;
+
+      const picker = target.closest(PICKER);
+      if (picker) started(picker, 'picked');
 
       const cta = target.closest('[data-track-cta]');
       if (cta) {
@@ -312,11 +331,15 @@ export default function AutoTracker() {
     };
 
     document.addEventListener('focusin', onFocus, true);
+    document.addEventListener('input', onInput, true);
+    document.addEventListener('change', onInput, true);
     document.addEventListener('submit', onSubmit, true);
     document.addEventListener('click', onClick, true);
     window.addEventListener('pagehide', onLeave);
     return () => {
       document.removeEventListener('focusin', onFocus, true);
+      document.removeEventListener('input', onInput, true);
+      document.removeEventListener('change', onInput, true);
       document.removeEventListener('submit', onSubmit, true);
       document.removeEventListener('click', onClick, true);
       window.removeEventListener('pagehide', onLeave);

@@ -147,6 +147,8 @@ export interface ApiPlan {
    * often a CUSTOM cycle renews.
    */
   price: { amount: number; currency: string; cycle: string; days?: number | null } | null;
+  /** The same plan for longer, each with its own price (23 Dec 2026; absent from an older API) */
+  longerOptions?: Array<{ months: number; days: number; amount: number }>;
   trialDays: number;
 }
 
@@ -591,6 +593,20 @@ export function sitePageResult(
   }
 }
 
+/** "₹499 for 90 days, 16% less than month by month, with 3 times the credits" */
+function longerText(
+  longer: NonNullable<ApiPlan['longerOptions']>[number],
+  price: NonNullable<ApiPlan['price']>,
+): string {
+  const monthly = price.amount * longer.months;
+  const saving = monthly > 0 ? Math.round(((monthly - longer.amount) * 100) / monthly) : 0;
+  return [
+    `${moneyText(longer.amount, price.currency)} for ${longer.days} days`,
+    ...(saving > 0 ? [`${saving}% less than month by month`] : []),
+    `with ${longer.months} times the credits`,
+  ].join(', ');
+}
+
 function planResult(p: ApiPlan, asked: string[], origin: string): SearchResult {
   const audience = PLAN_AUDIENCES[p.category] ?? displayName(p.category.toLowerCase());
   const facts: Array<[string, string]> = [['For', audience]];
@@ -600,6 +616,9 @@ function planResult(p: ApiPlan, asked: string[], origin: string): SearchResult {
       p.price.amount === 0 ? 'Free' : moneyText(p.price.amount, p.price.currency),
     ]);
     facts.push(['Billed', billedText(p.price)]);
+    for (const longer of p.longerOptions ?? []) {
+      facts.push([`For ${longer.months} months`, longerText(longer, p.price)]);
+    }
   } else {
     facts.push(['Price', 'On request']);
   }

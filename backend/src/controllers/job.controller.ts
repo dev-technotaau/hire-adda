@@ -400,7 +400,8 @@ export const getAppliedJobs = async (req: Request, res: Response, next: NextFunc
 };
 
 /**
- * Toggle Save Job (Candidate)
+ * Save a job, or take it off the saved list (Candidate): `{ saved }` says
+ * which; without it, the other way round from now.
  */
 export const toggleSaveJob = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -408,13 +409,32 @@ export const toggleSaveJob = async (req: Request, res: Response, next: NextFunct
       throw new AppError('Not authorized', 401);
     }
 
-    const result = await jobService.toggleSaveJob(req.user.id, req.params.id as string);
+    const result = await jobService.toggleSaveJob(
+      req.user.id,
+      req.params.id as string,
+      req.body?.saved
+    );
 
     res.status(200).json({
       status: 'success',
       message: result.saved ? 'Job saved' : 'Job removed from saved',
       data: result,
     });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Every saved job's id (Candidate)
+ */
+export const getSavedJobIds = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    if (!req.user) {
+      throw new AppError('Not authorized', 401);
+    }
+    const data = await jobService.getSavedJobIds(req.user.id);
+    res.status(200).json({ status: 'success', data });
   } catch (error) {
     next(error);
   }

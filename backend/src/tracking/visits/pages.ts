@@ -24,10 +24,14 @@ import {
   rate,
   sessionConversionsSql,
   viewFilters,
+  viewsInOrder,
   type VisitsScope,
 } from './sql';
+import type { Period } from '../scope';
 
 const ENGAGED_MS = 10_000;
+/** A score from here up is a strong page (the console's bands: ScoreMeter) */
+const STRONG_SCORE = 60;
 /** A page needs this many views in the period to be scored or called rising or falling */
 const MIN_SCORED_VIEWS = 20;
 const MIN_MOVING_VIEWS = 10;
@@ -97,6 +101,14 @@ export interface PagesReport {
 
 const WEIGHTS = { conversion: 0.35, time: 0.25, staying: 0.2, reading: 0.2 };
 
+/** Each visit's pages, time in use and last page view: `sv` */
+const visitsCte = (scope: VisitsScope, period: Period = 'now') => Prisma.sql`sv AS (
+      SELECT v."sessionId", COUNT(*)::int AS n, SUM(v."activeMs")::bigint AS a,
+             (ARRAY_AGG(v."id" ORDER BY v."seq" DESC, v."createdAt" DESC))[1] AS last
+      FROM "PageView" v WHERE ${viewFilters(scope, period)}
+      GROUP BY v."sessionId"
+    )`;
+
 /**
  * How well a page does, 0–100: conversions after it against the site's rate,
  * time in use against the site's average (each capped at twice it), the share
@@ -125,19 +137,14 @@ export async function pagesReport(scope: VisitsScope, limit = 200): Promise<Page
 
   const [rows, prevRows, moves, siteRows, types, prevTypes] = await Promise.all([
     prisma.$queryRaw<Raw[]>`
-      WITH ${convertedCte(scope)},
-      sv AS (
-        SELECT v."sessionId", COUNT(*)::int AS n, SUM(v."activeMs")::bigint AS a
-        FROM "PageView" v WHERE ${viewFilters(scope)}
-        GROUP BY v."sessionId"
-      )
+      WITH ${convertedCte(scope)}, ${visitsCte(scope)}
       SELECT ${key} AS key,
              MODE() WITHIN GROUP (ORDER BY v."pageType") AS "pageType",
              COUNT(*)::int AS views,
              COUNT(DISTINCT v."sessionId")::int AS sessions,
              COUNT(DISTINCT v."visitorId")::int AS visitors,
-             COUNT(*) FILTER (WHERE v."entry")::int AS entries,
-             COUNT(*) FILTER (WHERE v."nextPath" IS NULL)::int AS exits,
+             COUNT(DISTINCT v."sessionId") FILTER (WHERE v."entry")::int AS entries,
+             COUNT(*) FILTER (WHERE v."id" = sv.last)::int AS exits,
              COUNT(*) FILTER (
                WHERE v."entry" AND sv.n = 1 AND sv.a < ${ENGAGED_MS} AND cs."sessionId" IS NULL
              )::int AS bounces,
@@ -175,14 +182,13 @@ export async function pagesReport(scope: VisitsScope, limit = 200): Promise<Page
       WITH ${convertedCte(scope)},
       s AS (
         SELECT v."sessionId", COUNT(*)::int AS views, SUM(v."activeMs")::bigint AS active,
-               SUM(v."maxScroll")::bigint AS scroll,
-               COUNT(*) FILTER (WHERE v."nextPath" IS NULL)::int AS exits
+               SUM(v."maxScroll")::bigint AS scroll
         FROM "PageView" v WHERE ${viewFilters(scope)}
         GROUP BY v."sessionId"
       )
       SELECT COALESCE(SUM(s.views), 0)::int AS views, COUNT(*)::int AS sessions,
              COALESCE(SUM(s.active), 0)::bigint AS active, COALESCE(SUM(s.scroll), 0)::bigint AS scroll,
-             COALESCE(SUM(s.exits), 0)::int AS exits, COUNT(cs."sessionId")::int AS converting
+             COUNT(cs."sessionId")::int AS converting
       FROM s LEFT JOIN cs ON cs."sessionId" = s."sessionId"`,
     prisma.$queryRaw<Raw[]>`
       WITH ${convertedCte(scope)}
@@ -206,7 +212,8 @@ export async function pagesReport(scope: VisitsScope, limit = 200): Promise<Page
     sessions: siteSessions,
     avgActiveMs: rate(num(site.active), siteViews),
     avgScroll: rate(num(site.scroll), siteViews),
-    exitRate: rate(num(site.exits), siteViews),
+    // Every visit ends once
+    exitRate: rate(siteSessions, siteViews),
     conversionRate: rate(num(site.converting), siteSessions),
   };
 
@@ -271,7 +278,9 @@ export async function pagesReport(scope: VisitsScope, limit = 200): Promise<Page
     const prevViews = num(m.before);
     return { key: String(m.key), views, prevViews, change: change(views, prevViews) };
   });
-  const scored = pages.filter((p) => p.score !== null) as Array<PageRow & { score: number }>;
+  const scored = (pages.filter((p) => p.score !== null) as Array<PageRow & { score: number }>).map(
+    (p) => ({ key: p.key, score: p.score, views: p.views })
+  );
   const prevType = new Map(prevTypes.map((r) => [String(r.key), num(r.views)]));
 
   return {
@@ -294,14 +303,15 @@ export async function pagesReport(scope: VisitsScope, limit = 200): Promise<Page
       .filter((m) => m.views === 0)
       .sort((a, b) => b.prevViews - a.prevViews)
       .slice(0, 10),
-    best: [...scored]
+    // Strong pages, and the others: a page is never both, however short the list
+    best: scored
+      .filter((p) => p.score >= STRONG_SCORE)
       .sort((a, b) => b.score - a.score || b.views - a.views)
-      .slice(0, 10)
-      .map((p) => ({ key: p.key, score: p.score, views: p.views })),
-    worst: [...scored]
+      .slice(0, 10),
+    worst: scored
+      .filter((p) => p.score < STRONG_SCORE)
       .sort((a, b) => a.score - b.score || b.views - a.views)
-      .slice(0, 10)
-      .map((p) => ({ key: p.key, score: p.score, views: p.views })),
+      .slice(0, 10),
     pageTypes: types.map((t) => {
       const views = num(t.views);
       const before = prevType.get(String(t.key)) ?? 0;
@@ -417,19 +427,14 @@ export function scrollReach(rows: Array<{ depth: number; views: number }>) {
   }));
 }
 
-async function pageKpis(scope: VisitsScope, period: 'now' | 'before'): Promise<PageKpis> {
+async function pageKpis(scope: VisitsScope, period: Period): Promise<PageKpis> {
   const [r = {}] = await prisma.$queryRaw<Raw[]>`
-    WITH ${convertedCte(scope, period)},
-    sv AS (
-      SELECT v."sessionId", COUNT(*)::int AS n, SUM(v."activeMs")::bigint AS a
-      FROM "PageView" v WHERE ${viewFilters(scope, period)}
-      GROUP BY v."sessionId"
-    )
+    WITH ${convertedCte(scope, period)}, ${visitsCte(scope, period)}
     SELECT COUNT(*)::int AS views,
            COUNT(DISTINCT v."sessionId")::int AS sessions,
            COUNT(DISTINCT v."visitorId")::int AS visitors,
-           COUNT(*) FILTER (WHERE v."entry")::int AS entries,
-           COUNT(*) FILTER (WHERE v."nextPath" IS NULL)::int AS exits,
+           COUNT(DISTINCT v."sessionId") FILTER (WHERE v."entry")::int AS entries,
+           COUNT(*) FILTER (WHERE v."id" = sv.last)::int AS exits,
            COUNT(*) FILTER (
              WHERE v."entry" AND sv.n = 1 AND sv.a < ${ENGAGED_MS} AND cs."sessionId" IS NULL
            )::int AS bounces,
@@ -509,20 +514,21 @@ export async function pageDetail(scope: VisitsScope): Promise<PageDetail> {
       FROM "PageView" v WHERE ${here} AND v."entry"
       GROUP BY 1 ORDER BY views DESC LIMIT 12`,
     prisma.$queryRaw<Raw[]>`
-      SELECT COALESCE(v."nextPath", '') AS key, COUNT(*)::int AS views
-      FROM "PageView" v WHERE ${here}
-      GROUP BY 1 ORDER BY views DESC LIMIT 13`,
+      SELECT v."next" AS key, COUNT(*)::int AS views
+      FROM ${viewsInOrder(scope)} v WHERE ${page} AND v."nextId" IS NOT NULL
+      GROUP BY 1 ORDER BY views DESC LIMIT 12`,
+    // The views the visit ended on. A page with no "next" of its own can still be followed by
+    // another: a page load in full doesn't say where it goes
     prisma.$queryRaw<Raw[]>`
       SELECT COALESCE(v."exitKind", 'unknown') AS key, COUNT(*)::int AS views
-      FROM "PageView" v WHERE ${here} AND v."nextPath" IS NULL
+      FROM ${viewsInOrder(scope)} v WHERE ${page} AND v."nextId" IS NULL
       GROUP BY 1 ORDER BY views DESC`,
     // The pages opened from this one, by what was clicked here
     prisma.$queryRaw<Raw[]>`
-      SELECT n."viaCta" AS cta, n."viaLabel" AS label, n."viaPlace" AS place,
-             COUNT(*)::int AS views, MODE() WITHIN GROUP (ORDER BY n."path") AS top
-      FROM "PageView" v
-      JOIN "PageView" n ON n."sessionId" = v."sessionId" AND n."seq" = v."seq" + 1
-      WHERE ${here} AND (n."viaCta" IS NOT NULL OR n."viaLabel" IS NOT NULL)
+      SELECT v."nextCta" AS cta, v."nextLabel" AS label, v."nextPlace" AS place,
+             COUNT(*)::int AS views, MODE() WITHIN GROUP (ORDER BY v."next") AS top
+      FROM ${viewsInOrder(scope)} v
+      WHERE ${page} AND (v."nextCta" IS NOT NULL OR v."nextLabel" IS NOT NULL)
       GROUP BY 1, 2, 3 ORDER BY views DESC LIMIT 15`,
     prisma.$queryRaw<Raw[]>`
       SELECT v."viaCta" AS cta, v."viaLabel" AS label, v."viaPlace" AS place, COUNT(*)::int AS views
@@ -560,7 +566,7 @@ export async function pageDetail(scope: VisitsScope): Promise<PageDetail> {
   const byDay = new Map(dayRows.map((r) => [String(r.day), r]));
   const prevByDay = new Map(prevDayRows.map((r) => [String(r.day), num(r.views)]));
   const v = vitals[0] ?? {};
-  const left = nextPages.find((r) => String(r.key) === '');
+  const left = exitKinds.reduce((sum, r) => sum + num(r.views), 0);
   const timeBy = new Map(timeRows.map((r) => [String(r.bucket), num(r.views)]));
   const label = new Map(CONVERSIONS.map((c) => [c.name, c.label]));
 
@@ -597,11 +603,12 @@ export async function pageDetail(scope: VisitsScope): Promise<PageDetail> {
       })),
     ].sort((a, b) => b.views - a.views),
     wentTo: [
-      ...nextPages
-        .filter((r) => String(r.key) !== '')
-        .slice(0, 12)
-        .map((r) => ({ kind: 'page' as const, key: String(r.key), views: num(r.views) })),
-      ...(left ? [{ kind: 'left' as const, key: 'Left the site', views: num(left.views) }] : []),
+      ...nextPages.map((r) => ({
+        kind: 'page' as const,
+        key: String(r.key),
+        views: num(r.views),
+      })),
+      ...(left ? [{ kind: 'left' as const, key: 'Left the site', views: left }] : []),
     ].sort((a, b) => b.views - a.views),
     exitKinds: exitKinds.map((r) => ({ key: String(r.key), views: num(r.views) })),
     clickedToLeave: leaving.map((r) => ({

@@ -65,7 +65,9 @@ export default function ConnectRequestButton({
     enabled: open,
     staleTime: 60_000,
   });
-  const jobs = jobsData?.data?.items ?? [];
+  // The request shows the company's name, so a confidential job can't go with
+  // it (the server leaves one out too)
+  const jobs = (jobsData?.data?.items ?? []).filter((j) => !j.isConfidential);
 
   const settle = (next: ConnectStatus | null) => {
     setStatus(next);

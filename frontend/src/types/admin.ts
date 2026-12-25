@@ -3,58 +3,6 @@ import type { ListSortParams } from './api';
 import type { CandidateProfile } from './candidate';
 import type { CompanyProfile } from './employer';
 
-export interface AdminStats {
-  totalUsers: number;
-  totalCandidates: number;
-  totalEmployers: number;
-  totalJobs: number;
-  activeJobs: number;
-  totalApplications: number;
-  newUsersToday: number;
-  newUsersThisWeek: number;
-  newUsersThisMonth: number;
-  pendingVerifications: number;
-  // Comprehensive stats (from getComprehensiveStats)
-  totalAdmins?: number;
-  activeThisWeek?: number;
-  expiredJobs?: number;
-  newJobsThisWeek?: number;
-  newJobsThisMonth?: number;
-  /** Jobs from the external jobs engine; the job fields above are employers' only */
-  externalJobs?: number;
-  externalActiveJobs?: number;
-  externalNewJobsThisWeek?: number;
-  applicationsThisWeek?: number;
-  applicationConversionRate?: number;
-  verificationsApproved?: number;
-  verificationsRejected?: number;
-  topSkills?: Array<{ skill: string; count: number }>;
-  topLocations?: Array<{ location: string; count: number }>;
-  registrationTrends?: Array<{ date: string; count: number }>;
-}
-
-export interface RecentActivity {
-  users: Array<{
-    id: string;
-    email: string;
-    role: Role;
-    createdAt: string;
-    firstName: string | null;
-  }>;
-  jobs: Array<{
-    id: string;
-    title: string;
-    company: { companyName: string } | null;
-    createdAt: string;
-  }>;
-  applications: Array<{
-    id: string;
-    status: string;
-    job: { title: string } | null;
-    candidate: { user: { email: string } } | null;
-  }>;
-}
-
 export interface UserListItem {
   id: string;
   email: string;
@@ -95,6 +43,8 @@ export interface UserListItem {
 }
 
 export interface UserDetail extends UserListItem {
+  /** They asked for the account to be deleted: the day it goes unless they keep it */
+  deletesAt?: string | null;
   avatar: string | null;
   mobileNumber: string | null;
   isMobileVerified: boolean;
@@ -167,19 +117,6 @@ export interface AuditLogFilters extends ListSortParams {
   endDate?: string;
   page?: number;
   limit?: number;
-}
-
-export interface AnalyticsData {
-  period: string;
-  registrations: number;
-  jobPostings: number;
-  applications: number;
-}
-
-export interface AnalyticsFilters {
-  startDate?: string;
-  endDate?: string;
-  groupBy?: 'day' | 'week' | 'month';
 }
 
 export interface SuspendUserRequest {
@@ -263,13 +200,6 @@ export interface UserSession {
   os?: string | null;
   location?: string | null;
   lastActivityAt?: string | null;
-}
-
-export interface DailyActiveUsersData {
-  date: string;
-  total: number;
-  candidates: number;
-  employers: number;
 }
 
 export interface AdminApplication {
@@ -385,59 +315,4 @@ export interface ImageVariants {
   small: string;
   medium: string;
   original: string;
-}
-
-export interface TrendingJob {
-  id: string;
-  title: string;
-  location: string;
-  company: { companyName: string; logo: string | null };
-  viewCount: number;
-  /** How many times it was shared (job shares) */
-  shareCount?: number;
-}
-
-export interface TrendingSearch {
-  query: string;
-  score: number;
-}
-
-export interface TrendingData {
-  trendingJobs: TrendingJob[];
-  trendingSearches: TrendingSearch[];
-}
-
-export interface OnlineStats {
-  onlineUsers: number;
-}
-
-export interface KafkaDlqMessage {
-  id: string;
-  originalTopic: string;
-  partition: number;
-  offset: string;
-  originalValue: string | null;
-  error: string | null;
-  stack: string | null;
-  timestamp: string;
-  replayed: boolean;
-  replayedAt: string | null;
-  createdAt: string;
-}
-
-export interface KafkaLagInfo {
-  connected: boolean;
-  lag: Record<string, number> | null;
-  totalLag: number;
-  healthy: boolean;
-}
-
-export interface HealthReadyResponse {
-  status: string;
-  checks: {
-    database: string;
-    redis: string;
-    kafka: KafkaLagInfo;
-  };
-  timestamp: string;
 }

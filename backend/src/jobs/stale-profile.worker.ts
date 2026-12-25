@@ -25,6 +25,7 @@ export async function handleStaleProfileCheck(job: Job) {
             lastActiveAt: { gt: thirtyDaysAgo },
             isActive: true,
             isSuspended: false,
+            deletionRequestedAt: null,
             role: 'CANDIDATE',
           },
         },

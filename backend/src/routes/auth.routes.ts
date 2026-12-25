@@ -26,6 +26,7 @@ import {
   initiateChangeEmailSchema,
   confirmChangeEmailSchema,
   initiateChangeMobileSchema,
+  requestAccountDeletionSchema,
   confirmChangeMobileSchema,
   changeWhatsappNumberSchema,
   resendEmailVerificationSchema,
@@ -64,6 +65,16 @@ router.patch(
   validate(updateProfileSchema),
   audit('PROFILE_UPDATE', 'User'),
   authController.updateProfile
+);
+// The settings page's account and data cards (account-deletion/,
+// services/account-export); the second is asked again while a copy is being made
+router.get('/me/deletion', protect, authController.getAccountDeletion);
+router.get('/me/data-export/status', protect, authController.getDataExport);
+router.get(
+  '/me/data-export/:id/file',
+  protect,
+  audit('ACCOUNT_DATA_DOWNLOAD', 'User'),
+  authController.downloadDataExport
 );
 router.get('/firebase-token', protect, authController.getFirebaseToken);
 // The live connection's credential, fetched by the BFF on each (re)connect
@@ -549,14 +560,23 @@ router.get(
 );
 
 // ===============================
-// Account Deletion (GDPR)
+// Account Deletion (account-deletion/)
 // ===============================
-router.delete(
-  '/me',
+router.post(
+  '/me/deletion/code',
   protect,
-  audit('REQUEST_ACCOUNT_DELETION', 'User'),
+  mfaLimiter,
+  audit('AUTH_REAUTH_CODE_SEND', 'User'),
+  authController.sendAccountDeletionCode
+);
+router.post(
+  '/me/deletion',
+  protect,
+  validate(requestAccountDeletionSchema),
+  audit('REQUEST_ACCOUNT_DELETION', 'User', { redact: ['password', 'mfaCode', 'emailCode'] }),
   authController.requestAccountDeletion
 );
+router.delete('/me/deletion', protect, audit('KEEP_ACCOUNT', 'User'), authController.keepAccount);
 
 // ===============================
 // Consent Management (GDPR)
@@ -577,8 +597,15 @@ router.delete(
 );
 
 // ===============================
-// Data Export (GDPR)
+// "Download my data" (services/account-export)
 // ===============================
+router.post(
+  '/me/data-export',
+  protect,
+  audit('ACCOUNT_DATA_EXPORT', 'User'),
+  authController.exportMyData
+);
+// The same for a settings page open since before 23 Dec 2026, which asked with GET
 router.get(
   '/me/data-export',
   protect,

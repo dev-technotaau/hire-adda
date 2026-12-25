@@ -13,6 +13,7 @@ import {
   updateOfflineHiresSchema,
   applyToJobSchema,
   revealHrContactSchema,
+  saveJobSchema,
 } from '../schemas/job.schema';
 import { searchJobsSchema } from '../schemas/search.schema';
 import { Role } from '@prisma/client';
@@ -41,6 +42,8 @@ router.get(
 
 // Candidate: Get Saved Jobs
 router.get('/saved', protect, restrictTo(Role.CANDIDATE), jobController.getSavedJobs);
+// Candidate: every saved job's id (the filled bookmarks; the list above pages at 100)
+router.get('/saved/ids', protect, restrictTo(Role.CANDIDATE), jobController.getSavedJobIds);
 
 // Candidate: Get Applied Jobs
 router.get('/applications/me', protect, restrictTo(Role.CANDIDATE), jobController.getAppliedJobs);
@@ -118,6 +121,7 @@ router.post(
   '/:id/save',
   protect,
   restrictTo(Role.CANDIDATE),
+  validate(saveJobSchema),
   audit('JOB_SAVE_TOGGLE', 'JobPost'),
   jobController.toggleSaveJob
 );

@@ -18,7 +18,7 @@ import {
 import L from 'leaflet';
 import { MapCredits, MapZoomButtons } from '@/components/common/MapControls';
 import { COUNTRY_CENTRES } from './country-centres';
-import { VIZ, countryName, fmtNum } from './viz';
+import { VIZ, countryName, fmtCount } from './viz';
 
 export interface MapPlace {
   key: string;
@@ -106,7 +106,7 @@ export default function GeoMap({
           }}
         >
           <MapTooltip direction="top">
-            {p.label}: {fmtNum(p.sessions)} visits
+            {p.label}: {fmtCount(p.sessions, 'visit')}
           </MapTooltip>
         </CircleMarker>
       ))}

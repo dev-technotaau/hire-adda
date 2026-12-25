@@ -118,7 +118,9 @@ export async function recordPayment(
 ): Promise<Payment> {
   // Resolve internal order if not given
   let orderId = context.orderId;
-  let userId = context.userId;
+  // Null: the buyer deleted their account. The payment is still recorded, on
+  // its order: the money moved
+  let userId: string | null | undefined = context.userId;
   if (!orderId) {
     const order = await prisma.order.findUnique({
       where: { razorpayOrderId: snapshot.order_id },
@@ -139,7 +141,7 @@ export async function recordPayment(
     });
     userId = order?.userId;
   }
-  if (!userId) throw new Error('recordPayment requires userId');
+  if (userId === undefined) throw new Error('recordPayment requires userId');
 
   const fingerprint = snapshot.card
     ? cardFingerprint({
@@ -181,7 +183,7 @@ export async function recordPayment(
     international: snapshot.international ?? false,
     currency: snapshot.currency,
     raw: snapshot as unknown as Prisma.InputJsonValue,
-    user: { connect: { id: userId } },
+    ...(userId ? { user: { connect: { id: userId } } } : {}),
     order: { connect: { id: orderId } },
   };
 
@@ -250,6 +252,13 @@ export async function recordPayment(
     // Issue the GST tax invoice + grant entitlement asynchronously when the
     // order transitions to PAID. Both are idempotent so re-runs are safe.
     if (result.count > 0) {
+      if (!userId) {
+        // Paid for in the moment the account was deleted: nobody gets the plan
+        logger.error('An order was paid for after its account was deleted: refund it', {
+          orderId,
+          paymentId: payment.id,
+        });
+      }
       // Kafka fan-out for the order-paid transition (downstream services).
       void (async () => {
         const { publishEvent } = await import('../kafka/producer');
@@ -269,16 +278,17 @@ export async function recordPayment(
           err: err instanceof Error ? err.message : err,
         })
       );
-      void grantEntitlementForOrder(orderId).catch((err) =>
-        logger.error('Auto-grant entitlement on payment.captured failed', {
-          orderId,
-          err: err instanceof Error ? err.message : err,
-        })
-      );
-      // Multi-channel success notification (deduped + Kafka emit)
-      void notifyPaymentCaptured(orderId).catch((err) =>
-        logger.warn('Payment-captured notification failed', { err })
-      );
+      void grantEntitlementForOrder(orderId)
+        .catch((err) =>
+          logger.error('Auto-grant entitlement on payment.captured failed', {
+            orderId,
+            err: err instanceof Error ? err.message : err,
+          })
+        )
+        // Multi-channel success notification (deduped + Kafka emit), after the
+        // grant: it says when the plan runs to
+        .then(() => notifyPaymentCaptured(orderId))
+        .catch((err) => logger.warn('Payment-captured notification failed', { err }));
       // Auto-create AssistedHiringRequest when an Assisted Hiring order (an
       // accepted offer's plan, or the old fixed plan) goes PAID. Idempotent —
       // safe to call from both webhook + verify paths (the unique index on
@@ -356,9 +366,13 @@ async function enqueueFraudScan(paymentId: string): Promise<void> {
 async function notifyPaymentCaptured(orderId: string): Promise<void> {
   const order = await prisma.order.findUnique({
     where: { id: orderId },
-    include: { plan: { select: { name: true, code: true } } },
+    include: { plan: { select: { name: true, code: true, validityDays: true } } },
   });
   if (!order) return;
+
+  // "Candidate Premium, 3 months" for a longer option (plan-terms.ts)
+  const { planNameOf, termOfOrder } = await import('./plan-terms');
+  const planName = planNameOf(order);
 
   // Conversion: purchase, once per order, with what was paid (src/tracking)
   const quantity = Math.max(1, order.quantity ?? 1);
@@ -376,7 +390,7 @@ async function notifyPaymentCaptured(orderId: string): Promise<void> {
       items: [
         {
           id: order.plan.code,
-          name: order.plan.name,
+          name: planName,
           price: Math.round(order.totalPaise / quantity) / 100,
           quantity,
         },
@@ -413,19 +427,30 @@ async function notifyPaymentCaptured(orderId: string): Promise<void> {
     return;
   }
 
+  // When it runs to: the plan as granted, or worked out when the grant failed
+  // (without it the email said "valid until" today)
+  const granted = await prisma.entitlement.findFirst({
+    where: { sourceOrderId: order.id },
+    select: { validUntil: true },
+  });
+  const days = termOfOrder(order)?.validityDays ?? order.plan.validityDays ?? 30;
+  const validUntil =
+    granted?.validUntil ?? new Date((order.paidAt ?? new Date()).getTime() + days * 86_400_000);
+
   await sendBillingNotification({
     userId: order.userId,
     kind: 'PAYMENT_CAPTURED',
     refType: 'ORDER',
     refId: order.id,
     title: 'Payment successful',
-    message: `Your payment of ${formatINR(order.totalPaise)} for ${order.plan.name} succeeded. Plan is now active.`,
+    message: `Your payment of ${formatINR(order.totalPaise)} for ${planName} succeeded. Plan is now active.`,
     link: `/billing/orders/${order.id}`,
     metadata: {
       planCode: order.plan.code,
-      planName: order.plan.name,
+      planName,
       receiptNumber: order.receiptNumber,
       totalPaise: order.totalPaise,
+      validUntil: validUntil.toISOString(),
     },
   });
 }
@@ -439,6 +464,8 @@ async function notifyPaymentFailed(
     include: { plan: { select: { name: true, code: true } } },
   });
   if (!order) return;
+  const { planNameOf } = await import('./plan-terms');
+  const planName = planNameOf(order);
   const { sendBillingNotification, formatINR } = await import('./billing-notification.service');
   await sendBillingNotification({
     userId: order.userId,
@@ -446,12 +473,13 @@ async function notifyPaymentFailed(
     refType: 'ORDER',
     refId: order.id,
     title: 'Payment failed',
-    message: `Payment of ${formatINR(order.totalPaise)} for ${order.plan.name} could not be completed. ${
+    message: `Payment of ${formatINR(order.totalPaise)} for ${planName} could not be completed. ${
       errorDescription ?? 'Please retry from your orders page.'
     }`,
     link: `/billing/orders/${order.id}`,
     metadata: {
       planCode: order.plan.code,
+      planName,
       errorDescription: errorDescription ?? null,
     },
   });

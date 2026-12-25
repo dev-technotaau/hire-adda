@@ -28,6 +28,7 @@ import AdminDetailCard from '@/components/super-admin/billing/AdminDetailCard';
 import { superAdminBillingService } from '@/services/super-admin-billing.service';
 import { invoiceService } from '@/services/invoice.service';
 import { formatPaise } from '@/types/billing';
+import { orderPlanName } from '@/lib/plan-terms';
 import type { OrderStatus } from '@/types/order';
 import { useListHref } from '@/hooks/use-url-state';
 
@@ -60,6 +61,8 @@ interface AdminOrderDetail {
     role: string;
   };
   plan?: { id: string; code: string; name: string; validityDays: number | null };
+  /** A longer option of the plan (3: three months); the snapshot has its days */
+  termMonths?: number | null;
   coupon?: { id: string; code: string; name: string };
   payments?: Array<{
     id: string;
@@ -204,6 +207,8 @@ export default function SuperAdminOrderDetailPage() {
   }
 
   const userName = `${order.user?.firstName ?? ''} ${order.user?.lastName ?? ''}`.trim();
+  // As sold, not as the plan stands today
+  const soldDays = Number(order.planSnapshot?.validityDays) || order.plan?.validityDays;
   const isPaid = order.status === 'PAID';
   const canMarkPaid =
     order.status === 'CREATED' || order.status === 'ATTEMPTED' || order.status === 'FAILED';
@@ -381,10 +386,10 @@ export default function SuperAdminOrderDetailPage() {
             title="Plan snapshot"
             rows={[
               { label: 'Code', value: order.plan?.code ?? '—', mono: true },
-              { label: 'Name', value: order.plan?.name ?? '—' },
+              { label: 'Name', value: orderPlanName(order) ?? '—' },
               {
                 label: 'Validity',
-                value: order.plan?.validityDays ? `${order.plan.validityDays} days` : '—',
+                value: soldDays ? `${soldDays} days` : '—',
               },
             ]}
           />

@@ -258,16 +258,3 @@ export const employerActivity = async (
 
 // Combined teams + vendors analytics — lives in the vendors controller
 // because the SA dashboard tile is in the vendor area, but the data is
-// pulled from the shared service.
-export const analytics = async (
-  _req: Request,
-  res: Response,
-  next: NextFunction
-): Promise<void> => {
-  try {
-    const data = await svc.getAnalytics();
-    res.status(200).json({ status: 'success', data });
-  } catch (err) {
-    next(err);
-  }
-};

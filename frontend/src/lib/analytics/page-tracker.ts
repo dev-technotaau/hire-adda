@@ -10,6 +10,9 @@
  *     the page before (`from`), and what was clicked to get to it (`via`: a
  *     marked call to action, else the link's or button's words, and where on
  *     the page it sat)
+ *   - whether the visitor moved the mouse, touched or pressed anything, sent
+ *     the first time they do: a robot never does, and most visits are robots'
+ *     (24 Dec 2026)
  *   - the time it was in use (in view, with something done in the last 30
  *     seconds) and in all, how far down it was read, the clicks (and rage
  *     clicks: three or more fast on one spot; dead clicks: on something that
@@ -31,6 +34,7 @@
  */
 import { currentVisit, newId, PRIVATE_PREFIXES, safePath } from './attribution';
 import { hasAnalyticsConsent } from './consent';
+import { labelOf } from './element-label';
 import { stableIdOf } from './stable-id';
 import {
   firstPartyAllowed,
@@ -55,7 +59,6 @@ const MAX_POINTS = 100;
 const MAX_ERROR_EVENTS = 3;
 const CARRY_KEY = 'ha_pv';
 
-const PHONEISH = /\+?[\d\s().-]{8,}/;
 const EMAILISH = /[^\s@]+@[^\s@]+\.[^\s@]+/;
 const CTA_NAME = /^[a-zA-Z0-9][a-zA-Z0-9_.:/-]{0,63}$/;
 const ACTIONABLE =
@@ -84,6 +87,8 @@ interface View {
   scroll: number;
   docH: number;
   clicks: number;
+  /** Someone moved, touched or pressed something */
+  acted: boolean;
   rage: number;
   dead: number;
   errors: number;
@@ -115,16 +120,6 @@ const now = () => performance.now();
 
 const inPrivateArea = (path: string) =>
   PRIVATE_PREFIXES.some((p) => path === p || path.startsWith(`${p}/`));
-
-/** A short, safe label: the element's own, else its words; never a number or an email */
-export function labelOf(el: Element): string | undefined {
-  const own = el.getAttribute('data-track-label');
-  if (own) return own.slice(0, 60);
-  const aria = el.getAttribute('aria-label') ?? '';
-  const text = (aria || el.textContent || '').replace(/\s+/g, ' ').trim();
-  if (!text || PHONEISH.test(text) || EMAILISH.test(text)) return undefined;
-  return text.slice(0, 60);
-}
 
 /** Where on the page: the closest landmark, or its marked area */
 export function placeOf(el: Element): string {
@@ -210,6 +205,13 @@ function writeCarry(c: Carry): void {
   }
 }
 
+/** Analytics was just allowed: a page loaded in full from here goes on with this visit */
+export function keepVisit(): void {
+  if (current && !current.ended) {
+    writeCarry({ sid: current.sid, seq: current.seq, path: current.path });
+  }
+}
+
 /** The page before, when the browser came from this site */
 function referrerPath(): string | undefined {
   try {
@@ -275,6 +277,7 @@ function leaveBeacon(
     scroll: Math.min(100, round(v.scroll)),
     ...(v.docH ? { docH: round(v.docH) } : {}),
     clicks: v.clicks,
+    acted: v.acted,
     rage: v.rage,
     dead: v.dead,
     errors: v.errors,
@@ -324,8 +327,13 @@ function onScroll(): void {
   });
 }
 
-const onInput = () => {
+/** The mouse, a key, the wheel or a finger: someone is there */
+const onInput = (e: Event) => {
   lastInput = now();
+  if (!current || current.ended || current.acted || !e.isTrusted) return;
+  current.acted = true;
+  // Said now: the message a page sends as it closes can be lost
+  queuePageView({ ...common(current), acted: true });
 };
 
 function addPoint(e: MouseEvent, target: Element, kind: 'click' | 'rage' | 'dead'): void {
@@ -609,6 +617,7 @@ export function pageShown(pathname: string): void {
       scroll: 0,
       docH: 0,
       clicks: 0,
+      acted: false,
       rage: 0,
       dead: 0,
       errors: 0,

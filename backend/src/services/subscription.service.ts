@@ -30,6 +30,7 @@ import { getRazorpayClient, withRazorpaySpan } from '../config/razorpay';
 import { env } from '../config/env';
 import { AppError, NotFoundError, ConflictError, BadRequestError } from '../exceptions';
 import logger from '../config/logger';
+import { assertAccountStays } from '../account-deletion/terms';
 import { resolveGstBuyer, withSubscriptionGst } from './gst-buyer';
 
 // =====================================================================
@@ -225,6 +226,7 @@ export interface CreatedSubscription {
 export async function createSubscription(
   input: CreateSubscriptionInput
 ): Promise<CreatedSubscription> {
+  await assertAccountStays(input.userId, 'buy a plan');
   const plan = await prisma.plan.findUnique({ where: { code: input.planCode } });
   if (!plan) throw new NotFoundError(`Plan ${input.planCode} not found`);
   if (plan.status !== PlanStatus.ACTIVE) {
@@ -590,6 +592,7 @@ export async function resumeSubscription(args: {
   if (sub.status !== SubscriptionStatus.PAUSED) {
     throw new BadRequestError('Only paused subscriptions can be resumed');
   }
+  await assertAccountStays(sub.userId, 'resume this plan');
   const client = getRazorpayClient();
   if (!client) {
     throw new AppError('Razorpay not configured', 503, 'RAZORPAY_NOT_CONFIGURED');
@@ -626,6 +629,7 @@ export async function toggleAutoRenew(args: {
     where: { id: args.subscriptionId, userId: args.userId },
   });
   if (!sub) throw new NotFoundError('Subscription not found');
+  if (args.autoRenew) await assertAccountStays(args.userId, 'turn auto-renew on');
 
   // If turning auto-renew OFF on an active Razorpay subscription, treat as soft-cancel.
   if (

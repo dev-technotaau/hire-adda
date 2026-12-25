@@ -28,6 +28,7 @@ import Badge from '@/components/ui/Badge';
 import Tabs from '@/components/ui/Tabs';
 import Select from '@/components/ui/Select';
 import ApplicantBreakdownPanel from '@/components/matching/employer/ApplicantBreakdownPanel';
+import ApplicationResumeButton from '@/components/candidate-search/ApplicationResumeButton';
 import { recommendationService } from '@/services/recommendation.service';
 import Pagination from '@/components/ui/Pagination';
 import Skeleton from '@/components/ui/Skeleton';
@@ -529,6 +530,20 @@ function ApplicationCard({
             <Badge variant={badgeColor}>
               {APPLICATION_STATUS_LABELS[application.status] || application.status}
             </Badge>
+          </div>
+
+          {/* What they sent */}
+          <div className="flex flex-wrap items-center gap-2">
+            <Link href={ROUTES.EMPLOYER.APPLICATION_DETAIL(application.id)}>
+              <Button
+                variant="ghost"
+                size="sm"
+                tooltip="Their answers, cover letter and the resume they sent"
+              >
+                View application
+              </Button>
+            </Link>
+            <ApplicationResumeButton application={application} />
           </div>
 
           {/* Action Buttons */}

@@ -55,7 +55,7 @@ import JobSafetyNotice from '@/components/jobs/JobSafetyNotice';
 import { experienceText, jobTypeKnown, sourceLogoOf } from '@/lib/external-jobs';
 import SourceLogo from '@/components/jobs/SourceLogo';
 import { employmentTypeFor } from '@/lib/json-ld';
-import { useJob, useApplyJob, useToggleSaveJob, useAppliedJobIds } from '@/hooks/use-jobs';
+import { useJob, useApplyJob, useSaveJob, useAppliedJobIds } from '@/hooks/use-jobs';
 import { useListHref, useUrlParam } from '@/hooks/use-url-state';
 import { useBottomBar } from '@/hooks/use-bottom-bar';
 import { ROUTES } from '@/constants/routes';
@@ -78,6 +78,7 @@ import {
   DRIVING_LICENSE_TYPE_LABELS,
 } from '@/constants/enums';
 import {
+  cn,
   formatSalaryRange,
   formatDate,
   formatRelativeDate,
@@ -207,7 +208,7 @@ export default function JobDetailPage() {
 
   const { data, isLoading, error: jobError } = useJob(id);
   const applyMutation = useApplyJob();
-  const saveMutation = useToggleSaveJob();
+  const { isSaved, setSaved, savingId } = useSaveJob();
   const { applied: appliedJobIds, appliedElsewhere } = useAppliedJobIds();
   // Their years, stage and current pay, for the notes on the job's level and pay
   const stageCandidate = useStageCandidate();
@@ -305,28 +306,20 @@ export default function JobDetailPage() {
     }
   };
 
-  const handleSave = async () => {
-    try {
-      await saveMutation.mutateAsync(id);
-      showToast.success('Job saved!');
-    } catch {
-      showToast.error('Failed to save job');
-    }
-  };
-
   // Post-auth action triggers — when a guest bounces through login from
   // a public job CTA (?action=apply / ?action=save), carry on with what they
-  // started. The hook strips the param after firing. "Apply" follows the
+  // started. The hook strips the param after firing. "Save" only ever saves,
+  // so a job saved before stays saved. "Apply" follows the
   // job's method: the apply form, its walk-in details, or how to apply
   // elsewhere. The job may still be loading when it fires, so the request is
   // held until the job is here (the dialogs below derive from it).
   const [applyRequested, setApplyRequested] = useState(false);
   useActionTrigger('apply', () => setApplyRequested(true));
-  useActionTrigger('save', () => {
-    void handleSave();
-  });
+  useActionTrigger('save', () => void setSaved(id, true));
   const walkInDetailsShown = applyAction?.kind === 'walk_in' && applyAction.hasDetails;
-  const applyFormOpen = showApplyModal || (applyRequested && applyAction?.kind === 'in_platform');
+  // Not to someone who had applied already: the page says "Applied"
+  const applyFormOpen =
+    showApplyModal || (applyRequested && applyAction?.kind === 'in_platform' && !isApplied);
   const howToApplyOpen =
     showHowToApply ||
     (applyRequested && !!applyAction && applyAction.kind !== 'in_platform' && !walkInDetailsShown);
@@ -624,11 +617,13 @@ export default function JobDetailPage() {
               <Button
                 variant="outline"
                 size="sm"
-                onClick={handleSave}
-                disabled={saveMutation.isPending}
-                tooltip="Save this job for later"
+                onClick={() => void setSaved(id, !isSaved(id))}
+                disabled={savingId === id}
+                aria-pressed={isSaved(id)}
+                tooltip={isSaved(id) ? 'Remove from your saved jobs' : 'Save this job for later'}
               >
-                <Bookmark className="mr-1.5 h-4 w-4" /> Save
+                <Bookmark className={cn('mr-1.5 h-4 w-4', isSaved(id) && 'fill-current')} />{' '}
+                {isSaved(id) ? 'Saved' : 'Save'}
               </Button>
               <Button
                 variant="outline"

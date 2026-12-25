@@ -322,6 +322,10 @@ const PLANS: CreatePlanInput[] = [
       },
     ],
     resources: [{ unit: ResourceUnit.BOOST_DAYS, quantity: 7, perPeriodReset: false }],
+    // 3 months at once (23 Dec 2026): the same plan for 90 days with its
+    // credits three times over (21 boost days), ₹98 less than three of 30
+    // days. Live databases got it from migration 20261223180000.
+    terms: [{ months: 3, validityDays: 90, pricePaise: 49_900 }], // ₹499
   },
 
   // ===========================================================

@@ -84,6 +84,17 @@ export async function scanPayment(args: FraudScanArgs): Promise<FraudScanResult>
       flagIds: [],
     };
   }
+  // Emptied when the buyer's account is deleted: nobody left to look into
+  const { userId } = payment;
+  if (!userId) {
+    return {
+      paymentId: args.paymentId,
+      signalsTriggered: 0,
+      highestSeverity: null,
+      appliedAction: FraudAction.NONE,
+      flagIds: [],
+    };
+  }
 
   const rules = await prisma.fraudRule.findMany({ where: { enabled: true } });
   const ruleIndex = new Map<FraudSignal, FraudRule>();
@@ -101,13 +112,13 @@ export async function scanPayment(args: FraudScanArgs): Promise<FraudScanResult>
       by: ['userId'],
       where: {
         cardFingerprint: payment.cardFingerprint,
-        userId: { not: payment.userId }, // distinct OTHER users
+        userId: { not: userId }, // distinct OTHER users
       },
       _count: { userId: true },
     });
     if (distinctUsers.length >= threshold) {
       const flag = await persistFlag({
-        userId: payment.userId,
+        userId,
         orderId: payment.orderId,
         paymentId: payment.id,
         signal: FraudSignal.MULTI_ACCOUNT_SAME_CARD,
@@ -133,11 +144,11 @@ export async function scanPayment(args: FraudScanArgs): Promise<FraudScanResult>
     const threshold = rule?.threshold ?? env.BILLING_FRAUD_VELOCITY_THRESHOLD;
     const since = new Date(Date.now() - windowSeconds * 1000);
     const recentCount = await prisma.payment.count({
-      where: { userId: payment.userId, createdAt: { gte: since } },
+      where: { userId, createdAt: { gte: since } },
     });
     if (recentCount > threshold) {
       const flag = await persistFlag({
-        userId: payment.userId,
+        userId,
         orderId: payment.orderId,
         paymentId: payment.id,
         signal: FraudSignal.VELOCITY_BURST,
@@ -165,7 +176,7 @@ export async function scanPayment(args: FraudScanArgs): Promise<FraudScanResult>
         });
         if (mismatch) {
           const flag = await persistFlag({
-            userId: payment.userId,
+            userId,
             orderId: payment.orderId,
             paymentId: payment.id,
             signal: FraudSignal.GEO_MISMATCH,
@@ -193,7 +204,7 @@ export async function scanPayment(args: FraudScanArgs): Promise<FraudScanResult>
       const list = await getSystemConfigList('fraud.disposable_email_domains');
       if (list.includes(domain)) {
         const flag = await persistFlag({
-          userId: payment.userId,
+          userId,
           orderId: payment.orderId,
           paymentId: payment.id,
           signal: FraudSignal.EMAIL_DOMAIN_DISPOSABLE,
@@ -216,7 +227,7 @@ export async function scanPayment(args: FraudScanArgs): Promise<FraudScanResult>
       const list = await getSystemConfigList('fraud.ip_blacklist');
       if (list.includes(payment.order.ipAddress)) {
         const flag = await persistFlag({
-          userId: payment.userId,
+          userId,
           orderId: payment.orderId,
           paymentId: payment.id,
           signal: FraudSignal.IP_BLACKLIST,
@@ -240,7 +251,7 @@ export async function scanPayment(args: FraudScanArgs): Promise<FraudScanResult>
       const issuerKey = `${payment.cardIssuer}:${payment.cardLast4}`.toUpperCase();
       if (list.some((e) => issuerKey.includes(e.toUpperCase()))) {
         const flag = await persistFlag({
-          userId: payment.userId,
+          userId,
           orderId: payment.orderId,
           paymentId: payment.id,
           signal: FraudSignal.BIN_BLACKLIST,
@@ -262,13 +273,13 @@ export async function scanPayment(args: FraudScanArgs): Promise<FraudScanResult>
     if (rule) {
       const past = await prisma.dispute.count({
         where: {
-          payment: { userId: payment.userId },
+          payment: { userId },
           status: { in: ['OPEN', 'UNDER_REVIEW', 'LOST'] },
         },
       });
       if (past >= rule.threshold) {
         const flag = await persistFlag({
-          userId: payment.userId,
+          userId,
           orderId: payment.orderId,
           paymentId: payment.id,
           signal: FraudSignal.CHARGEBACK_RATE,
@@ -335,8 +346,8 @@ export async function scanPayment(args: FraudScanArgs): Promise<FraudScanResult>
       void notifySuperAdminsOfFraud(payment, flagIds, severities).catch(() => {});
     }
     // Kafka emit
-    void publishEvent(KafkaTopics.BILLING_FRAUD_FLAGGED, payment.userId, {
-      userId: payment.userId,
+    void publishEvent(KafkaTopics.BILLING_FRAUD_FLAGGED, userId, {
+      userId,
       paymentId: payment.id,
       orderId: payment.orderId,
       flagIds,

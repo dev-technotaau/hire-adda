@@ -6,6 +6,7 @@ import {
 } from '@prisma/client';
 import { prisma } from '../config/prisma';
 import logger from '../config/logger';
+import { monthsLabel, termSaving } from './plan-terms';
 
 /**
  * One-time plans ending, and ended (11 Nov 2026)
@@ -45,6 +46,8 @@ const ONE_TIME_ENTITLEMENT: Prisma.EntitlementWhereInput = {
   autoRenew: false,
   sourceSubscriptionId: null,
   plan: NOTICE_PLAN,
+  // "Buy it again" is nothing to someone whose account is being deleted
+  user: { deletionRequestedAt: null },
 };
 
 /** The reminder by days left, and the shortest plan it is sent for. */
@@ -59,7 +62,13 @@ interface EndingPlan {
   userId: string;
   planId: string;
   validUntil: Date;
-  plan: { name: string; code: string; category: PlanCategory };
+  plan: {
+    name: string;
+    code: string;
+    category: PlanCategory;
+    basePricePaise: number;
+    terms: Array<{ months: number; pricePaise: number }>;
+  };
 }
 
 const ENDING_SELECT = {
@@ -67,8 +76,29 @@ const ENDING_SELECT = {
   userId: true,
   planId: true,
   validUntil: true,
-  plan: { select: { name: true, code: true, category: true } },
+  plan: {
+    select: {
+      name: true,
+      code: true,
+      category: true,
+      basePricePaise: true,
+      terms: { where: { isActive: true }, select: { months: true, pricePaise: true } },
+    },
+  },
 } satisfies Prisma.EntitlementSelect;
+
+/**
+ * The plan's best longer option, for its reminder: "Take 3 months for ₹499 and
+ * save ₹98 (16%)." Null for a plan sold only for its own length.
+ */
+export function longerOptionLine(plan: EndingPlan['plan']): string | null {
+  const best = plan.terms
+    .map((term) => ({ ...term, ...termSaving(plan, term) }))
+    .sort((a, b) => b.percent - a.percent)[0];
+  if (!best || best.paise <= 0) return null;
+  const rupees = (paise: number) => `₹${Math.round(paise / 100).toLocaleString('en-IN')}`;
+  return `Take ${monthsLabel(best.months)} for ${rupees(best.pricePaise)} and save ${rupees(best.paise)} (${best.percent}%).`;
+}
 
 /** Where to renew: a new quote for an Enterprise plan, else the plan's page (Buy again). */
 export function renewPath(plan: { code: string; category: PlanCategory }): string {
@@ -144,6 +174,12 @@ export async function remindOneTimePlansEnding(now = new Date()): Promise<number
         const planDays = (ent.validUntil.getTime() - ent.validFrom.getTime()) / DAY_MS;
         if (planDays < reminder.minPlanDays) continue;
         if (await boughtAgain(ent, ent.validUntil)) continue;
+        const longer = longerOptionLine(ent.plan);
+        // Candidate Premium's days add up (plan-days.ts): early is as good as late
+        const daysAddUp = ent.plan.category === PlanCategory.CANDIDATE_PREMIUM;
+        const again = daysAddUp
+          ? 'Buy it again any time before then: the new days start when these end.'
+          : 'Buy it again before then to keep using it without a break.';
         for (const userId of await recipientsOf(ent.userId)) {
           const res = await sendBillingNotification({
             userId,
@@ -151,7 +187,7 @@ export async function remindOneTimePlansEnding(now = new Date()): Promise<number
             refType: 'ENTITLEMENT',
             refId: ent.id,
             title: `Your ${ent.plan.name} plan ends in ${daysWord(daysLeft)}`,
-            message: `It ends on ${shortDate(ent.validUntil)} and doesn't renew by itself. Buy it again before then to keep using it without a break.`,
+            message: `It ends on ${shortDate(ent.validUntil)} and doesn't renew by itself. ${again}${longer ? ` ${longer}` : ''}`,
             link: renewPath(ent.plan),
             metadata: {
               entitlementId: ent.id,
@@ -160,6 +196,8 @@ export async function remindOneTimePlansEnding(now = new Date()): Promise<number
               validUntil: ent.validUntil.toISOString(),
               daysLeft,
               oneTime: true,
+              daysAddUp,
+              ...(longer ? { longerOption: longer } : {}),
             },
           });
           if (res.sent) sent += 1;
@@ -201,6 +239,7 @@ export async function announcePlansEnded(
     for (const ent of ended) {
       try {
         if (await boughtAgain(ent, now)) continue;
+        const longer = longerOptionLine(ent.plan);
         for (const userId of await recipientsOf(ent.userId)) {
           const res = await sendBillingNotification({
             userId,
@@ -208,8 +247,7 @@ export async function announcePlansEnded(
             refType: 'ENTITLEMENT',
             refId: ent.id,
             title: `Your ${ent.plan.name} plan has ended`,
-            message:
-              'Its features and any credits left on it are no longer available. Buy it again to carry on.',
+            message: `Its features and any credits left on it are no longer available. Buy it again to carry on.${longer ? ` ${longer}` : ''}`,
             link: renewPath(ent.plan),
             metadata: {
               entitlementId: ent.id,
@@ -217,6 +255,7 @@ export async function announcePlansEnded(
               planCode: ent.plan.code,
               validUntil: ent.validUntil.toISOString(),
               oneTime: true,
+              ...(longer ? { longerOption: longer } : {}),
             },
           });
           if (res.sent) sent += 1;

@@ -20,6 +20,8 @@ interface Props {
   className?: string;
   /** What the list holds: the wording follows it */
   variant?: 'jobs' | 'companies';
+  /** Where the search is saved after signing in (InlineSignupCard's `saveSearchAt`) */
+  saveSearchAt?: string;
 }
 
 const COPY = {
@@ -39,8 +41,13 @@ export default function SidebarSignupCard({
   headline = 'Save this search and get daily updates',
   className,
   variant = 'jobs',
+  saveSearchAt,
 }: Props) {
-  const { gatedAction } = useAuthGate();
+  const { gatedAction, signInAndReturn } = useAuthGate();
+  const go = (surface: 'register-candidate' | 'login-candidate') =>
+    saveSearchAt
+      ? gatedAction('create_alert', { surface, redirectTo: saveSearchAt })
+      : signInAndReturn(surface);
   const copy = COPY[variant];
 
   return (
@@ -78,7 +85,7 @@ export default function SidebarSignupCard({
           size="md"
           fullWidth
           className="mt-5"
-          onClick={() => gatedAction('create_alert', { surface: 'register-candidate' })}
+          onClick={() => go('register-candidate')}
           leftIcon={<MailPlus className="h-4 w-4" />}
           data-track-cta="listing_sidebar_signup"
         >
@@ -86,7 +93,7 @@ export default function SidebarSignupCard({
         </Button>
         <button
           type="button"
-          onClick={() => gatedAction('create_alert', { surface: 'login-candidate' })}
+          onClick={() => go('login-candidate')}
           className="text-primary mt-2.5 inline-flex w-full items-center justify-center gap-1 rounded-md text-xs font-medium hover:underline focus-visible:outline-2 focus-visible:outline-[var(--primary)]"
           data-track-cta="listing_sidebar_login"
         >

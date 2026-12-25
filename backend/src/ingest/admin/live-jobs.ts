@@ -9,7 +9,7 @@ import { SHARED_COUNT } from '../../services/job-share.service';
 
 /**
  * Live jobs (master §9.12): the published external jobs, with their reach
- * (views, apply clicks, saves, shares, reports). Hide, pin, lock and override,
+ * (visits, apply clicks, saves, shares, reports). Hide, pin, lock and override,
  * re-check and bulk work through the warehouse's record actions; blocklist
  * is here (it blocks the employer or host for every source, then hides).
  */
@@ -34,7 +34,7 @@ export async function listLiveJobs(f: z.infer<typeof liveJobsFilterSchema>) {
         status: true,
         seoMode: true,
         views: true,
-        // Links people shared (job-share.service), beside its views
+        // Links people shared (job-share.service), beside its visits
         _count: { select: { savedBy: true, reports: true, shares: SHARED_COUNT } },
       },
     }),

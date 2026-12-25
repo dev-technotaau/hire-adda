@@ -58,6 +58,18 @@ export interface PlanResource {
   notes?: string | null;
 }
 
+/**
+ * A longer option of a plan (23 Dec 2026): the same plan for more months at
+ * its own price, with its credits that many times over (lib/plan-terms.ts).
+ */
+export interface PlanTerm {
+  months: number;
+  validityDays: number;
+  pricePaise: number;
+  /** Staff only: false while it isn't on sale */
+  isActive?: boolean;
+}
+
 export interface Plan {
   id: string;
   code: string;
@@ -84,6 +96,8 @@ export interface Plan {
   razorpayPlanId: string | null;
   features: PlanFeature[];
   resources: PlanResource[];
+  /** Its longer options, the shortest first; the plan itself is the one-month one */
+  terms?: PlanTerm[];
 }
 
 export interface AdminPlan extends Plan {

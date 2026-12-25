@@ -26,20 +26,10 @@ import { useCallback } from 'react';
 import { useRouter, usePathname, useSearchParams } from 'next/navigation';
 import { useAuthStore } from '@/store/auth.store';
 import { ROUTES } from '@/constants/routes';
+import { continueAddress, type AuthIntent } from '@/lib/auth-intent';
+import { withRedirect } from '@/lib/safe-redirect';
 
-/**
- * The user-intent that drives auto-action restoration after auth.
- * Each value corresponds to a `?action=...` param the destination
- * page consumes on mount.
- */
-export type AuthIntent =
-  | 'apply'
-  | 'save'
-  | 'contact'
-  | 'fetch_more'
-  | 'follow'
-  | 'save_search'
-  | 'create_alert';
+export type { AuthIntent } from '@/lib/auth-intent';
 
 const FILTER_OVERFLOW_KEY = 'ha_intent_filter_overflow';
 const URL_LIMIT_BYTES = 1900;
@@ -85,11 +75,14 @@ interface GateOptions {
     | 'chooser-login'
     | 'chooser-register';
   /**
-   * Override the redirect-back URL. Default = current pathname + query.
-   * Override only if the natural URL is wrong (e.g. clicking apply on a
-   * card preview should redirect to the detail page, not the listing).
+   * Where to come back to, when it isn't this page: a page that finishes the
+   * intent (useActionTrigger). Apply and Save finish on the candidate's own
+   * job page (hooks/use-public-job-actions), a search to save on the
+   * signed-in search. Its own query stays; this page's isn't added.
    */
   redirectTo?: string;
+  /** Which of the page's buttons it was, where it has several (a company to follow) */
+  target?: string;
   /** Filter blob to restore post-auth when URL exceeds ~2KB. */
   filtersToRestore?: Record<string, unknown>;
 }
@@ -121,13 +114,11 @@ export function useAuthGate() {
       const surface = opts.surface ?? 'login-candidate';
       const surfaceHref = SURFACE_HREF[surface];
 
-      // Build the redirect-back URL. Append the action param so the
-      // destination page knows what modal/form to trigger on mount.
-      const baseUrl = opts.redirectTo ?? pathname ?? '/';
-      const params = new URLSearchParams(searchParams?.toString() ?? '');
-      params.set('action', intent);
-
-      let redirectUrl = `${baseUrl}?${params.toString()}`;
+      // Build the redirect-back URL. The action param tells the
+      // destination page what modal/form to trigger on mount.
+      const query = searchParams?.toString();
+      const here = `${pathname ?? '/'}${query ? `?${query}` : ''}`;
+      let redirectUrl = continueAddress(opts.redirectTo ?? here, intent, opts.target);
 
       // Filter-overflow path — when the URL exceeds ~2KB we offload
       // the filter blob to localStorage and pass a key instead.
@@ -136,15 +127,25 @@ export function useAuthGate() {
         const trimmed = new URLSearchParams();
         trimmed.set('action', intent);
         trimmed.set('restoreFilters', key);
-        redirectUrl = `${baseUrl}?${trimmed.toString()}`;
+        redirectUrl = `${(opts.redirectTo ?? pathname ?? '/').split('?')[0]}?${trimmed.toString()}`;
       }
 
-      const authUrl = `${surfaceHref}?redirect=${encodeURIComponent(redirectUrl)}`;
-      router.push(authUrl);
+      router.push(withRedirect(surfaceHref, redirectUrl));
       return true; // Caller should NOT proceed.
     },
     [isAuthenticated, pathname, searchParams, router],
   );
 
-  return { isAuthenticated, gatedAction };
+  /** Sign in or sign up, then this same page again, with nothing to finish. */
+  const signInAndReturn = useCallback(
+    (surface: NonNullable<GateOptions['surface']>) => {
+      const query = searchParams?.toString();
+      router.push(
+        withRedirect(SURFACE_HREF[surface], `${pathname ?? '/'}${query ? `?${query}` : ''}`),
+      );
+    },
+    [pathname, searchParams, router],
+  );
+
+  return { isAuthenticated, gatedAction, signInAndReturn };
 }

@@ -12,6 +12,7 @@ import StatusBadge from '@/components/super-admin/billing/StatusBadge';
 import AdminDetailCard from '@/components/super-admin/billing/AdminDetailCard';
 import { superAdminBillingService } from '@/services/super-admin-billing.service';
 import { formatPaise } from '@/types/billing';
+import { orderPlanName } from '@/lib/plan-terms';
 import { useListHref } from '@/hooks/use-url-state';
 
 interface AdminRefundDetail {
@@ -42,6 +43,7 @@ interface AdminRefundDetail {
     id: string;
     receiptNumber: string | null;
     plan?: { code: string; name: string };
+    termMonths?: number | null;
     user?: { id: string; email: string };
   };
 }
@@ -211,7 +213,7 @@ export default function SuperAdminRefundDetailPage() {
                 ),
                 mono: true,
               },
-              { label: 'Plan', value: refund.order?.plan?.name ?? '—' },
+              { label: 'Plan', value: orderPlanName(refund.order) ?? '—' },
               {
                 label: 'User',
                 value: refund.order?.user?.email ? (

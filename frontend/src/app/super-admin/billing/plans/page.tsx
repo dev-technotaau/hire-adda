@@ -14,6 +14,7 @@ import { superAdminBillingService } from '@/services/super-admin-billing.service
 import { confirmDialog } from '@/components/ui/dialog-service';
 import { showToast } from '@/components/ui/Toast';
 import { formatPaise, type AdminPlan } from '@/types/billing';
+import { priceFor, termOptions } from '@/lib/plan-terms';
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
 
 // Admins reach this page when granted 'billing.plans.view'. The role gate must admit
@@ -140,7 +141,24 @@ export default function SuperAdminPlans() {
       exportValue: (p) => (p.requiresQuote ? 'Custom' : p.basePricePaise / 100),
       headerClassName: 'py-2 text-right',
       cellClassName: 'py-2.5 text-right font-semibold',
-      cell: (p) => (p.requiresQuote ? 'Custom' : formatPaise(p.basePricePaise, p.currency)),
+      cell: (p) =>
+        p.requiresQuote ? (
+          'Custom'
+        ) : (
+          <>
+            {formatPaise(p.basePricePaise, p.currency)}
+            {termOptions(p)
+              .slice(1)
+              .map((o) => (
+                <span
+                  key={o.months}
+                  className="block text-xs font-normal whitespace-nowrap text-[var(--text-muted)]"
+                >
+                  {priceFor(o, p.currency)}
+                </span>
+              ))}
+          </>
+        ),
     },
     {
       id: 'validity',

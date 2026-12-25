@@ -12,36 +12,6 @@ import { readListSort } from '../utils/list-sort';
 import { SHARED_COUNT } from '../services/job-share.service';
 
 /**
- * Get Dashboard Stats
- */
-export const getDashboardStats = async (_req: Request, res: Response, next: NextFunction) => {
-  try {
-    const stats = await adminService.getDashboardStats();
-    res.status(200).json({
-      status: 'success',
-      data: stats,
-    });
-  } catch (error) {
-    next(error);
-  }
-};
-
-/**
- * Get Recent Activity
- */
-export const getRecentActivity = async (_req: Request, res: Response, next: NextFunction) => {
-  try {
-    const activity = await adminService.getRecentActivity();
-    res.status(200).json({
-      status: 'success',
-      data: activity,
-    });
-  } catch (error) {
-    next(error);
-  }
-};
-
-/**
  * Get Users
  */
 export const getUsers = async (req: Request, res: Response, next: NextFunction) => {
@@ -283,19 +253,6 @@ export const getUserDetails = async (req: Request, res: Response, next: NextFunc
 };
 
 /**
- * Get Detailed Analytics
- */
-export const getDetailedAnalytics = async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const period = (req.query.period as 'week' | 'month' | 'quarter') || 'month';
-    const analytics = await adminService.getDetailedAnalytics(period);
-    res.status(200).json({ status: 'success', data: analytics });
-  } catch (error) {
-    next(error);
-  }
-};
-
-/**
  * Get Audit Logs
  */
 export const getAuditLogs = async (req: Request, res: Response, next: NextFunction) => {
@@ -350,31 +307,6 @@ export const getAuditLogs = async (req: Request, res: Response, next: NextFuncti
       sensitive: await hasPermission(req, 'platform.audit_logs.view_sensitive'),
     });
     res.status(200).json({ status: 'success', data: result });
-  } catch (error) {
-    next(error);
-  }
-};
-
-/**
- * Get Comprehensive Stats
- */
-export const getComprehensiveStats = async (_req: Request, res: Response, next: NextFunction) => {
-  try {
-    const stats = await adminService.getComprehensiveStats();
-    res.status(200).json({ status: 'success', data: stats });
-  } catch (error) {
-    next(error);
-  }
-};
-
-/**
- * Get Daily Active Users
- */
-export const getDailyActiveUsers = async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const days = req.query.days ? Math.min(parseInt(req.query.days as string, 10), 90) : 30;
-    const data = await adminService.getDailyActiveUsers(days);
-    res.status(200).json({ status: 'success', data });
   } catch (error) {
     next(error);
   }

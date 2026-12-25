@@ -21,6 +21,7 @@ import {
 } from '@/hooks/use-url-state';
 import { superAdminBillingService } from '@/services/super-admin-billing.service';
 import { formatPaise } from '@/types/billing';
+import { orderPlanName } from '@/lib/plan-terms';
 import type { OrderStatus } from '@/types/order';
 
 const STATUS_OPTIONS: Array<{ label: string; value: OrderStatus | '' }> = [
@@ -52,6 +53,8 @@ interface AdminOrderRow {
   createdAt: string;
   paidAt: string | null;
   plan?: { code?: string; name?: string };
+  /** A longer option of the plan (3: three months) */
+  termMonths?: number | null;
   user?: { id: string; email?: string; firstName?: string | null; lastName?: string | null };
 }
 
@@ -114,7 +117,7 @@ export default function SuperAdminOrdersPage() {
         o.receiptNumber ?? o.id.slice(-8),
         o.razorpayOrderId ?? '',
         o.user?.email ?? '',
-        o.plan?.name ?? '',
+        orderPlanName(o) ?? '',
         o.status,
         (o.totalPaise / 100).toFixed(2),
         o.currency,
@@ -184,10 +187,10 @@ export default function SuperAdminOrdersPage() {
       id: 'plan',
       header: 'Plan',
       sortKey: 'plan',
-      value: (o) => o.plan?.name,
+      value: (o) => orderPlanName(o),
       headerClassName: th,
       cellClassName: 'py-2.5 pr-3 text-[var(--text)]',
-      cell: (o) => o.plan?.name ?? '—',
+      cell: (o) => orderPlanName(o) ?? '—',
     },
     {
       id: 'amount',

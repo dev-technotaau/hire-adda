@@ -56,6 +56,10 @@ export interface ResolvedEntitlement {
   planCategory?: string;
   /** Base price of the granting plan — 0 = free tier. Same caveat. */
   planPricePaise?: number;
+  /** What its order cost; null when no order bought it. Same caveat. */
+  paidPaise?: number | null;
+  /** The longer option it was bought for; null for the plan's own length. Same caveat. */
+  termMonths?: number | null;
   source: EntitlementSource;
   validFrom: string;
   validUntil: string;

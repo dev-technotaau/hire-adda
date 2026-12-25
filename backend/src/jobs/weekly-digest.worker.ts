@@ -11,7 +11,14 @@ export async function handleWeeklyDigest(job: Job) {
 
   const employers = await prisma.companyProfile.findMany({
     where: {
-      user: { role: 'EMPLOYER', isEmailVerified: true },
+      // Not to an account that is closed, suspended or being deleted
+      user: {
+        role: 'EMPLOYER',
+        isEmailVerified: true,
+        isActive: true,
+        isSuspended: false,
+        deletionRequestedAt: null,
+      },
     },
     select: {
       id: true,

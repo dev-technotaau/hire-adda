@@ -118,6 +118,14 @@ describe('where cards lead', () => {
     expect(link(/See what’s included/)).toHaveAttribute('href', '/pricing/candidate-pro');
   });
 
+  it('shows the plan’s longer option and what it saves', () => {
+    const cards = cardsOf();
+    cards.plan = { ...plan, terms: [{ months: 3, validityDays: 90, pricePaise: 49_900 }] };
+    render(<Slots names={['premium']} cards={cards} />);
+    expect(screen.getByText('or ₹499 for 3 months')).toBeInTheDocument();
+    expect(screen.getByText('16% off')).toBeInTheDocument();
+  });
+
   it('never leads job seekers to the employers’ enquiry page', () => {
     render(<Slots names={['alerts', 'resume', 'premium', 'fakeJobs', 'channel', 'hiring']} />);
     for (const a of screen.getAllByRole('link')) {

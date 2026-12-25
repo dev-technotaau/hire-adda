@@ -30,7 +30,7 @@ import { handleStaleProfileCheck } from './stale-profile.worker';
 import { handleUntouchedProfileReminders } from './untouched-profile.worker';
 import { handleEmployerOnboardingReminders } from './employer-onboarding-reminder.worker';
 import { handleContactVerificationReminders } from './contact-verification-reminder.worker';
-import { handleViewCounterFlush } from './view-counter-flush.worker';
+import { handleJobVisits } from './job-visits.worker';
 import { handleKafkaEventRetention } from './kafka-event-retention.worker';
 import { handleJobMatchRetention } from './job-match-retention.worker';
 import { handleCompanyClaimMaintenance } from './company-claim-maintenance.worker';
@@ -177,8 +177,8 @@ export function createSchedulerWorker(): Worker {
               return handleEmployerOnboardingReminders(job);
             case 'remind-contact-verification':
               return handleContactVerificationReminders(job);
-            case 'flush-view-counters':
-              return handleViewCounterFlush(job);
+            case 'count-job-visits':
+              return handleJobVisits(job);
             case 'prune-kafka-events':
               return handleKafkaEventRetention(job);
             case 'prune-job-matches':
@@ -271,6 +271,17 @@ export function createSchedulerWorker(): Worker {
             case 'agent-events-prune': {
               const { pruneAgentEvents } = await import('../agent-traffic/retention');
               return pruneAgentEvents();
+            }
+            // Accounts whose owners asked for them to be deleted (account-deletion/)
+            case 'account-deletion-purge': {
+              const { purgeDeletedAccounts } = await import('../account-deletion/purge');
+              return purgeDeletedAccounts();
+            }
+            // "Download my data" (services/account-export)
+            case 'account-data-export': {
+              const { makeAccountExport } = await import('../services/account-export/requests');
+              const tries = job.opts.attempts ?? 1;
+              return makeAccountExport(String(job.data?.exportId), job.attemptsMade + 1 >= tries);
             }
             // The community feed (jobs/community.queue.ts)
             case 'community-publish-due': {

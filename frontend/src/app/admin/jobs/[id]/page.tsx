@@ -79,6 +79,7 @@ import AuditHistoryLink from '@/components/audit/AuditHistoryLink';
 import JobReviewNote from '@/components/admin/JobReviewNote';
 import JobBenefitsSection, { jobHasOffer } from '@/components/benefits/JobBenefitsSection';
 import { htmlHasWords } from '@/lib/html-words';
+import { jobVisits, STAFF_JOB_VISITS_HELP } from '@/lib/job-visits';
 
 type BadgeVariant = 'success' | 'warning' | 'error' | 'info' | 'neutral';
 type TabKey = 'overview' | 'requirements' | 'applications' | 'activity';
@@ -347,9 +348,11 @@ export default function AdminJobDetailPage() {
                   <Globe className="h-4 w-4" /> {WORK_MODE_LABELS[job.workMode] || job.workMode}
                 </span>
               )}
-              <span className="flex items-center gap-1.5">
-                <Eye className="h-4 w-4" /> {job.views} views
-              </span>
+              <Tooltip content={STAFF_JOB_VISITS_HELP} inline>
+                <span className="flex items-center gap-1.5">
+                  <Eye className="h-4 w-4" /> {jobVisits(job.views)}
+                </span>
+              </Tooltip>
               <span className="flex items-center gap-1.5">
                 <Share2 className="h-4 w-4" /> {job.shareCount ?? 0}{' '}
                 {(job.shareCount ?? 0) === 1 ? 'share' : 'shares'}

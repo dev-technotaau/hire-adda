@@ -27,6 +27,7 @@ import {
   viewFilters,
   type VisitsScope,
 } from './sql';
+import type { Period } from '../scope';
 
 const ENGAGED_MS = 10_000;
 type Raw = Record<string, unknown>;
@@ -36,7 +37,7 @@ type Raw = Record<string, unknown>;
  * landingType, next, nextType, last, lastType, channel, source, campaign,
  * referrer, device, country, day, views, active, reachedKey, firstAt)
  */
-function landingSessions(scope: VisitsScope, period: 'now' | 'before' = 'now'): Prisma.Sql {
+function landingSessions(scope: VisitsScope, period: Period = 'now'): Prisma.Sql {
   const key = scope.by === 'route' ? Prisma.sql`v."route"` : Prisma.sql`v."path"`;
   const first = Prisma.sql`ORDER BY v."seq", v."createdAt"`;
   const last = Prisma.sql`ORDER BY v."seq" DESC, v."createdAt" DESC`;
@@ -91,6 +92,7 @@ export interface LandingRow {
   keyPageRate: number | null;
   topChannel: string | null;
   topSource: string | null;
+  /** The commonest page after it; null: most ended there */
   topNext: string | null;
   trend: number[] | null;
 }
@@ -104,7 +106,7 @@ export interface LandingReport {
   matrix: Array<{ landing: string; source: string; sessions: number }>;
   channels: string[];
   channelMatrix: Array<{ landing: string; channel: string; sessions: number }>;
-  /** Kind of landing page → how the visit ended, for the flow */
+  /** Kind of landing page → how the visit ended (`outcomeOf`), for the flow */
   outcomes: Array<{ landingType: string; outcome: string; sessions: number }>;
   days: string[];
 }
@@ -121,10 +123,13 @@ const OUTCOME_ORDER = [
   'call_click',
   'whatsapp_click',
   'job_apply_external',
-  'login',
 ];
 
-/** How a visit ended: its most telling conversion, else where it was left from */
+/**
+ * How a visit ended: its most telling conversion ("converted:Sign-up"), else
+ * the kind of page it was left from ("left:job"; "left" alone: the landing
+ * page itself). The console words them.
+ */
 export function outcomeOf(
   names: string[] | null,
   views: number,
@@ -135,10 +140,9 @@ export function outcomeOf(
     const best =
       OUTCOME_ORDER.find((n) => names.includes(n)) ??
       [...names].sort((a, b) => a.localeCompare(b))[0];
-    return `Converted: ${labels.get(best) ?? best}`;
+    return `converted:${labels.get(best) ?? best}`;
   }
-  if (views <= 1) return 'Left from the landing page';
-  return `Left from ${lastType ?? 'another'} page`;
+  return views <= 1 ? 'left' : `left:${lastType ?? 'other'}`;
 }
 
 export async function landingReport(scope: VisitsScope, limit = 100): Promise<LandingReport> {
@@ -156,7 +160,7 @@ export async function landingReport(scope: VisitsScope, limit = 100): Promise<La
              COUNT(*) FILTER (WHERE s."reachedKey")::int AS "reachedKey",
              MODE() WITHIN GROUP (ORDER BY s.channel) AS "topChannel",
              MODE() WITHIN GROUP (ORDER BY s.source) AS "topSource",
-             MODE() WITHIN GROUP (ORDER BY s.next) AS "topNext"
+             MODE() WITHIN GROUP (ORDER BY COALESCE(s.next, '')) AS "topNext"
       FROM s LEFT JOIN cs ON cs."sessionId" = s."sessionId"
       WHERE ${filter}
       GROUP BY 1 ORDER BY sessions DESC LIMIT ${limit}`,
@@ -199,7 +203,7 @@ export async function landingReport(scope: VisitsScope, limit = 100): Promise<La
       keyPageRate: rate(num(r.reachedKey), sessions),
       topChannel: (r.topChannel as string | null) ?? null,
       topSource: (r.topSource as string | null) ?? null,
-      topNext: (r.topNext as string | null) ?? null,
+      topNext: (r.topNext as string | null) || null,
       trend: null,
     };
   });
@@ -357,7 +361,7 @@ function onlyThis(scope: VisitsScope): Prisma.Sql {
   return Prisma.sql`s.landing = ${scope.path ?? ''}`;
 }
 
-async function landingKpis(scope: VisitsScope, period: 'now' | 'before'): Promise<LandingKpis> {
+async function landingKpis(scope: VisitsScope, period: Period): Promise<LandingKpis> {
   const [r = {}] = await prisma.$queryRaw<Raw[]>`
     WITH ${convertedCte(scope, period)}, ${landingSessions(scope, period)}
     SELECT COUNT(*)::int AS sessions, COUNT(*) FILTER (WHERE ${BOUNCED})::int AS bounces,
@@ -426,7 +430,8 @@ export async function landingDetail(scope: VisitsScope): Promise<LandingDetail> 
       FROM s WHERE ${here} AND s.views > 1 GROUP BY 1 ORDER BY sessions DESC LIMIT 12`,
     prisma.$queryRaw<Raw[]>`
       ${withS}
-      SELECT n."viaCta" AS cta, n."viaLabel" AS label, n."viaPlace" AS place, COUNT(*)::int AS sessions
+      SELECT n."viaCta" AS cta, n."viaLabel" AS label, n."viaPlace" AS place,
+             COUNT(DISTINCT s."sessionId")::int AS sessions
       FROM s JOIN "PageView" n ON n."sessionId" = s."sessionId" AND n."seq" = 2
       WHERE ${here} AND (n."viaCta" IS NOT NULL OR n."viaLabel" IS NOT NULL)
       GROUP BY 1, 2, 3 ORDER BY sessions DESC LIMIT 15`,

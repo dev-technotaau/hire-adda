@@ -1525,6 +1525,36 @@ export function datasetSchema(input: {
   };
 }
 
+interface ProductOfferInput {
+  pricePaise: number;
+  currency?: string;
+  priceValidUntil?: string;
+  availability?: string;
+  url?: string;
+  priceValidFrom?: string;
+  /** What this price is for, when there are several: "3 months" */
+  name?: string;
+  /** How many days it buys */
+  days?: number;
+}
+
+function offerSchema(offer: ProductOfferInput, url: string): JsonLd {
+  return {
+    '@type': 'Offer',
+    ...(offer.name ? { name: offer.name } : {}),
+    price: (offer.pricePaise / 100).toFixed(2),
+    priceCurrency: offer.currency ?? 'INR',
+    availability: offer.availability ?? 'https://schema.org/InStock',
+    url: abs(offer.url ?? url),
+    ...(offer.days
+      ? { eligibleDuration: { '@type': 'QuantitativeValue', value: offer.days, unitCode: 'DAY' } }
+      : {}),
+    ...(offer.priceValidUntil ? { priceValidUntil: offer.priceValidUntil } : {}),
+    ...(offer.priceValidFrom ? { priceValidFrom: offer.priceValidFrom } : {}),
+    seller: { '@id': ORGANIZATION_ID },
+  };
+}
+
 /** Product — for paid plan pages. */
 export function productSchema(input: {
   url: string;
@@ -1533,14 +1563,8 @@ export function productSchema(input: {
   image?: string | string[];
   brand?: string;
   category?: string;
-  offers: {
-    pricePaise: number;
-    currency?: string;
-    priceValidUntil?: string;
-    availability?: string;
-    url?: string;
-    priceValidFrom?: string;
-  };
+  /** One price, or one for each length a plan is sold for (lib/plan-offers.ts) */
+  offers: ProductOfferInput | ProductOfferInput[];
   aggregateRating?: { ratingValue: number; reviewCount: number };
   sku?: string;
 }): JsonLd {
@@ -1560,16 +1584,11 @@ export function productSchema(input: {
     brand: { '@type': 'Brand', name: input.brand ?? 'Hire Adda' },
     ...(input.category ? { category: input.category } : {}),
     ...(input.sku ? { sku: input.sku } : {}),
-    offers: {
-      '@type': 'Offer',
-      price: (input.offers.pricePaise / 100).toFixed(2),
-      priceCurrency: input.offers.currency ?? 'INR',
-      availability: input.offers.availability ?? 'https://schema.org/InStock',
-      url: abs(input.offers.url ?? input.url),
-      ...(input.offers.priceValidUntil ? { priceValidUntil: input.offers.priceValidUntil } : {}),
-      ...(input.offers.priceValidFrom ? { priceValidFrom: input.offers.priceValidFrom } : {}),
-      seller: { '@id': ORGANIZATION_ID },
-    },
+    offers: Array.isArray(input.offers)
+      ? input.offers.length === 1
+        ? offerSchema(input.offers[0], input.url)
+        : input.offers.map((offer) => offerSchema(offer, input.url))
+      : offerSchema(input.offers, input.url),
     ...(input.aggregateRating
       ? {
           aggregateRating: {

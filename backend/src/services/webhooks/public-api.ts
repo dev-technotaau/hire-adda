@@ -208,11 +208,9 @@ async function cvSourceFor(scope: ViewerScope, applicationId: string) {
   const app = await prisma.jobApplication.findFirst({
     where: { id: applicationId, job: { companyId: scope.companyId } },
     select: {
-      resumeSnapshot: true,
       candidate: {
         select: {
           userId: true,
-          resume: true,
           resumeOriginalName: true,
           user: { select: { firstName: true, lastName: true } },
         },
@@ -234,15 +232,28 @@ async function cvSourceFor(scope: ViewerScope, applicationId: string) {
   // An anonymous candidate's CV names them: only once the company can see them
   const { assertIdentityOpen } = await import('../anonymous-profile.service');
   await assertIdentityOpen(scope.ownerUserId, app.candidate.userId);
-  const resumeUrl = app.resumeSnapshot || app.candidate.resume;
-  if (!resumeUrl) throw new AppError('This application has no CV', 404, 'NO_CV');
+  // The same one the dashboard gives for this application (sent-resume.ts)
+  const { resumeForEmployer } = await import('../sent-resume');
+  const resume = await resumeForEmployer({
+    employerUserId: scope.ownerUserId,
+    candidateUserId: app.candidate.userId,
+    applicationId,
+  }).catch((err: unknown) => {
+    if (err instanceof AppError && err.statusCode === 404) {
+      throw new AppError('This application has no CV', 404, 'NO_CV');
+    }
+    throw err;
+  });
   return {
-    url: resumeUrl,
+    url: resume.url,
+    // Whose application it came with: another of theirs, when this one had none
+    applicationId: resume.applicationId ?? applicationId,
     candidateUserId: app.candidate.userId,
     candidateName:
       [app.candidate.user.firstName, app.candidate.user.lastName].filter(Boolean).join(' ') ||
       'Candidate',
-    originalName: app.candidate.resumeOriginalName,
+    // The profile keeps the name of its own resume only
+    originalName: resume.isCurrent ? app.candidate.resumeOriginalName : null,
   };
 }
 
@@ -299,7 +310,7 @@ export async function cvLinkFile(token: string) {
     candidateUserId: source.candidateUserId,
     candidateName: source.candidateName,
     originalName: source.originalName,
-    applicationId: read.applicationId,
+    applicationId: source.applicationId,
     channel: read.source,
   });
 }

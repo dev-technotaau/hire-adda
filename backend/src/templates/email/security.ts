@@ -200,6 +200,28 @@ export const mobileNumberReauthCode = (otp: string): EmailTemplate => ({
   text: `Your code to add or change the mobile number on your Hire Adda account is: ${otp}. It expires in 10 minutes. If you didn't ask for this, ignore this email (nothing changes without this code) and sign out of your other devices in Settings, Security.`,
 });
 
+/**
+ * Confirming it's them before the account is deleted (reauth.service.ts). Sent
+ * only to an account with no password and no two-factor.
+ */
+export const accountDeletionReauthCode = (otp: string): EmailTemplate => ({
+  subject: 'Your code to delete your account — Hire Adda',
+  html: emailLayout(
+    `
+        ${iconCircle('&#128274;', BRAND.warningLight)}
+        ${heading('Confirm it’s you')}
+        ${subtitle('Use this code to ask for your Hire Adda account to be deleted.')}
+        ${otpBlock(otp)}
+        ${warningBox('This code expires in <strong>10 minutes</strong>. If you didn’t ask to delete your account, ignore this email: nothing is deleted without this code. Then sign out of your other devices in <strong>Settings → Security</strong>.')}
+        ${divider()}
+        ${smallText('Never share this code with anyone. Hire Adda will never ask you for it.')}
+        ${signature()}
+    `,
+    'Your code to delete your Hire Adda account.'
+  ),
+  text: `Your code to ask for your Hire Adda account to be deleted is: ${otp}. It expires in 10 minutes. If you didn't ask for this, ignore this email (nothing is deleted without this code) and sign out of your other devices in Settings, Security.`,
+});
+
 /** `minutes`: how long this code lasts */
 export const mfaRecoveryOtp = (otp: string, minutes: number): EmailTemplate => ({
   subject: 'MFA Recovery Code — Hire Adda',

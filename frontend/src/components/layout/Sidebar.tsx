@@ -89,6 +89,7 @@ import {
   Bot,
   Search,
   Send,
+  Server,
   Settings,
   Share2,
   Shield,
@@ -783,16 +784,18 @@ function adminConsoleStructure(role: string | undefined): NavStructure {
             label: 'Company Claims',
             href: ROUTES.SUPER_ADMIN.COMPANY_CLAIMS,
             icon: BadgeCheck,
-            notificationCategory: 'company_claim',
             requiresPermission: PERM.COMPANY_CLAIMS_VIEW,
+            // What waits for a decision (it was the viewer's unread notices
+            // until 24 Dec 2026, which went once read, with the claim undecided)
+            counters: ['companyClaims'],
           },
           {
             // Duplicate and impersonating companies (cases, holds, blocklist)
             label: 'Company Integrity',
             href: ROUTES.SUPER_ADMIN.COMPANY_INTEGRITY,
             icon: Fingerprint,
-            notificationCategory: 'company_integrity',
             requiresPermission: PERM.COMPANY_INTEGRITY_VIEW,
+            counters: ['companyIntegrity'],
           },
           {
             label: 'Moderation',
@@ -804,8 +807,8 @@ function adminConsoleStructure(role: string | undefined): NavStructure {
             label: 'Reviews',
             href: '/super-admin/reviews',
             icon: Star,
-            notificationCategory: 'review_auto_flagged',
             requiresPermission: PERM.REVIEWS_VIEW,
+            counters: ['reviewsToModerate', 'reviewReports'],
           },
           {
             label: 'Curated Listings',
@@ -1364,6 +1367,14 @@ function adminConsoleStructure(role: string | undefined): NavStructure {
             href: ROUTES.SUPER_ADMIN.FEATURE_FLAGS,
             icon: ToggleLeft,
             requiresPermission: PERM.PLATFORM_FEATURE_FLAGS_VIEW,
+          },
+          {
+            // The database, search and the job queues; events that couldn't be
+            // handled, and replaying events (24 Dec 2026)
+            label: 'System',
+            href: ROUTES.SUPER_ADMIN.SYSTEM,
+            icon: Server,
+            superAdminOnly: true,
           },
           // Every admin needs their own security/settings page — it is where
           // MFA and sessions live, so it is never permission-gated.

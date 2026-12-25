@@ -33,6 +33,7 @@ import { DIGEST_CATEGORIES } from './digest-policy.service';
 import { workItem } from './staff-work-items';
 import { describeUserAgent } from '../utils/user-agent';
 import { istDate, istTime } from '../utils/ist-time';
+import type { CandidateCompanyName } from './public-sanitiser';
 import {
   applicationStatusUpdate as appStatusEmailTemplate,
   newApplicationForEmployer as newAppEmailTemplate,
@@ -52,6 +53,7 @@ import {
   accountReactivated as reactivatedEmailTemplate,
   accountDeactivated as deactivatedEmailTemplate,
   accountDeletionRequested as deletionRequestedEmailTemplate,
+  accountKept as accountKeptEmailTemplate,
   suspiciousSignIn as suspiciousSignInEmailTemplate,
 } from '../templates/email/auth';
 import {
@@ -369,7 +371,8 @@ class NotificationService {
   async notifyJobMatch(
     candidateUserId: string,
     jobTitle: string,
-    companyName: string,
+    /** From `companyNameForCandidate`: never a confidential job's own company */
+    companyName: CandidateCompanyName,
     jobId: string,
     matchScore: number,
     /**
@@ -467,7 +470,7 @@ class NotificationService {
     matches: Array<{
       jobId: string;
       title: string;
-      companyName: string;
+      companyName: CandidateCompanyName;
       location?: string | null;
       score: number;
     }>,
@@ -625,7 +628,7 @@ class NotificationService {
 
     if (user.isEmailVerified) {
       channels.push('email');
-      const appLink = `${process.env.FRONTEND_URL}/employer/jobs/${jobId}/applications/${applicationId}`;
+      const appLink = `${process.env.FRONTEND_URL || 'https://hireadda.in'}/employer/applications/${applicationId}`;
       const tmpl = newAppEmailTemplate(
         user.firstName || 'Hiring Manager',
         candidateName,
@@ -666,7 +669,7 @@ class NotificationService {
   async notifyApplicationStatusChange(
     candidateUserId: string,
     jobTitle: string,
-    companyName: string,
+    companyName: CandidateCompanyName,
     newStatus: string,
     jobId: string
   ): Promise<void> {
@@ -776,7 +779,7 @@ class NotificationService {
   async notifyApplicationSubmitted(
     candidateUserId: string,
     jobTitle: string,
-    companyName: string,
+    companyName: CandidateCompanyName,
     jobId: string
   ): Promise<void> {
     const user = await prisma.user.findUnique({
@@ -1737,9 +1740,10 @@ class NotificationService {
   }
 
   /**
-   * Notify user that their account deletion was requested (inline email + in-app)
+   * Tell someone their account will be deleted, and until when they can keep
+   * it (account-deletion/request.ts): in the app, by email and on WhatsApp.
    */
-  async notifyAccountDeletionRequested(userId: string): Promise<void> {
+  async notifyAccountDeletionRequested(userId: string, deletesAt: Date): Promise<void> {
     const user = await prisma.user.findUnique({
       where: { id: userId },
       select: {
@@ -1760,7 +1764,7 @@ class NotificationService {
 
     if (user.isEmailVerified) {
       channels.push('email');
-      const tmpl = deletionRequestedEmailTemplate(user.firstName || 'there');
+      const tmpl = deletionRequestedEmailTemplate(user.firstName || 'there', istDate(deletesAt));
       emailOptions = { to: user.email, subject: tmpl.subject, html: tmpl.html, text: tmpl.text };
     }
 
@@ -1768,7 +1772,7 @@ class NotificationService {
     if (whatsappTarget) {
       channels.push('whatsapp');
       const waTmpl = accountStatusChangedWhatsapp(
-        'Your account deletion request has been received. It will be deleted in 30 days. Log in to cancel'
+        `Your account will be deleted on ${istDate(deletesAt)}. To keep it, sign in before then and choose Keep my account in Settings`
       );
       whatsappOptions = {
         to: whatsappTarget,
@@ -1779,15 +1783,37 @@ class NotificationService {
 
     await this.send({
       userId,
-      title: 'Account Deletion Requested',
-      message:
-        'Your account deletion request has been received. Your account will be deleted in 30 days. Log in to cancel.',
+      title: 'Your account will be deleted',
+      message: `It is deleted on ${istDate(deletesAt)}. To keep it, choose Keep my account in Settings before then.`,
       type: NotificationType.WARNING,
       category: 'account',
-      link: settingsLinkForRole(user.role),
+      link: '/settings/account',
       channels,
       emailOptions,
       whatsappOptions,
+      isEssential: true,
+    });
+  }
+
+  /** The deletion was taken back in time: their account stays (in the app and by email). */
+  async notifyAccountKept(userId: string): Promise<void> {
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { email: true, firstName: true, isEmailVerified: true },
+    });
+    if (!user) return;
+    const tmpl = accountKeptEmailTemplate(user.firstName || 'there');
+    await this.send({
+      userId,
+      title: 'Your account stays',
+      message: 'You chose to keep your account, so it won’t be deleted.',
+      type: NotificationType.SUCCESS,
+      category: 'account',
+      link: '/settings/account',
+      channels: user.isEmailVerified ? ['in_app', 'email'] : ['in_app'],
+      ...(user.isEmailVerified && {
+        emailOptions: { to: user.email, subject: tmpl.subject, html: tmpl.html, text: tmpl.text },
+      }),
       isEssential: true,
     });
   }
@@ -2174,7 +2200,11 @@ class NotificationService {
   /**
    * Notify applicants that a job has been closed (in-app, push, email, WhatsApp)
    */
-  async notifyJobClosed(jobId: string, jobTitle: string, companyName: string): Promise<void> {
+  async notifyJobClosed(
+    jobId: string,
+    jobTitle: string,
+    companyName: CandidateCompanyName
+  ): Promise<void> {
     // The applicants still in the running: someone hired, turned down or who
     // withdrew has their answer already. Every path that ends a job calls
     // this since 11 Nov 2026 (closed, expired, filled, taken down), not only

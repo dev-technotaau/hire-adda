@@ -6,10 +6,17 @@
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { CONVERSIONS } from '../catalog';
-import { conversionsQuerySchema, conversionsScopeOf, type ConversionsScope } from '../reports';
+import { mediumSql, sourceSql } from '../click-ids';
+import { realVisit } from '../real-visits';
+import {
+  TZ,
+  conversionsQuerySchema,
+  conversionsScopeOf,
+  spanOf,
+  type ConversionsScope,
+  type Period,
+} from '../scope';
 import { CHANNELS } from './classify';
-
-export const TZ = 'Asia/Kolkata';
 
 const text = (max: number) =>
   z.preprocess(
@@ -73,26 +80,87 @@ export function visitsScopeOf(q: VisitsQuery, now = new Date()): VisitsScope {
   };
 }
 
-/** The visit's source as the conversion reports group it (utm_source, else the referrer, else direct) */
-export const VIEW_SOURCE = Prisma.sql`COALESCE(NULLIF(v."utmSource", ''), v."referrer", '(direct)')`;
+/** The visit's source and medium, as every report names them */
+export const VIEW_SOURCE = sourceSql('v');
+export const VIEW_MEDIUM = mediumSql('v');
 /** The India day a page view fell on */
 export const VIEW_DAY = Prisma.sql`to_char(((v."createdAt" AT TIME ZONE 'UTC') AT TIME ZONE ${TZ})::date, 'YYYY-MM-DD')`;
 
+/** The conversion reports have no channel or country filter */
+type ViewScope = ConversionsScope & Partial<Pick<VisitsScope, 'channel' | 'country'>>;
+
 /**
  * The period and the visit's filters (device, source, channel, country: the
- * same on every page of a visit), over page views aliased `v` (`before`: the
- * period just before). The kind-of-page filter is the pages' own
- * (`pageFilter`), so a visit's totals still count all its pages.
+ * same on every page of a visit; and whether someone made it), over page views
+ * aliased `v` (`before`: the period just before). The kind-of-page filter is
+ * the pages' own (`pageFilter`), so a visit's totals still count all its pages.
  */
-export function viewFilters(scope: VisitsScope, period: 'now' | 'before' = 'now'): Prisma.Sql {
-  const [from, to] = period === 'now' ? [scope.from, scope.to] : [scope.prevFrom, scope.prevTo];
+export function viewFilters(scope: ViewScope, period: Period = 'now'): Prisma.Sql {
+  const [from, to] = spanOf(scope, period);
   const parts: Prisma.Sql[] = [Prisma.sql`v."createdAt" >= ${from} AND v."createdAt" < ${to}`];
   if (scope.device) parts.push(Prisma.sql`v."device" = ${scope.device}`);
   if (scope.source) parts.push(Prisma.sql`${VIEW_SOURCE} = ${scope.source}`);
   if (scope.channel) parts.push(Prisma.sql`v."channel" = ${scope.channel}`);
   if (scope.country) parts.push(Prisma.sql`v."country" = ${scope.country}`);
+  if (scope.visits === 'real') parts.push(realVisit(scope, Prisma.sql`v."sessionId"`, period));
   return Prisma.join(parts, ' AND ');
 }
+
+/** The heatmap clicks of the page views the filters keep, aliased `c` */
+export const clickFilters = (scope: ViewScope, period: Period = 'now'): Prisma.Sql =>
+  Prisma.sql`c."pageViewId" IN (SELECT v."id" FROM "PageView" v WHERE ${viewFilters(scope, period)})`;
+
+/** Not a staff member's doing, over events aliased `e` */
+const NOT_STAFF = Prisma.sql`COALESCE(e."props"->>'byStaff', 'false') <> 'true'`;
+
+/**
+ * The same filters over the visits' events, aliased `e`. An event knows its
+ * device and source; the channel and country are its visit's page views'.
+ */
+export function eventFilters(scope: ViewScope, period: Period = 'now'): Prisma.Sql {
+  const [from, to] = spanOf(scope, period);
+  const parts = [Prisma.sql`e."createdAt" >= ${from} AND e."createdAt" < ${to}`, NOT_STAFF];
+  if (scope.channel || scope.country) {
+    parts.push(
+      Prisma.sql`e."sessionId" IN (SELECT v."sessionId" FROM "PageView" v WHERE ${viewFilters(scope, period)})`
+    );
+  } else {
+    if (scope.device) parts.push(Prisma.sql`e."device" = ${scope.device}`);
+    if (scope.source) parts.push(Prisma.sql`${sourceSql('e')} = ${scope.source}`);
+    parts.push(realVisit(scope, Prisma.sql`e."sessionId"`, period));
+  }
+  return Prisma.join(parts, ' AND ');
+}
+
+/** The cookie choice each visit ended with: the one saved on the way, else the one it began with */
+export function cookieChoicesSql(scope: ViewScope): Prisma.Sql {
+  const [from, to] = spanOf(scope);
+  return Prisma.sql`
+    SELECT choice, COUNT(*)::int AS n FROM (
+      SELECT (ARRAY_AGG(
+                CASE WHEN e."name" <> 'consent_update' THEN e."props"->>'consent'
+                     WHEN e."props"->>'analytics' = 'true' AND e."props"->>'marketing' = 'true' THEN 'all'
+                     WHEN e."props"->>'analytics' = 'true' THEN 'analytics'
+                     WHEN e."props"->>'marketing' = 'true' THEN 'marketing' ELSE 'none' END
+                ORDER BY (e."name" = 'consent_update') DESC, e."createdAt" DESC))[1] AS choice
+      FROM "TrackingEvent" e
+      WHERE e."name" IN ('session_start', 'consent_update')
+        AND e."createdAt" >= ${from} AND e."createdAt" < ${to}
+        AND e."sessionId" IN (SELECT v."sessionId" FROM "PageView" v WHERE ${viewFilters(scope)})
+      GROUP BY e."sessionId"
+    ) x
+    GROUP BY 1 ORDER BY n DESC`;
+}
+
+/** The filtered page views with what came before and after each in its visit, as a table */
+export const viewsInOrder = (scope: ViewScope): Prisma.Sql => Prisma.sql`(
+        SELECT v.*, LAG(v."route") OVER w AS "prevRoute", LAG(v."pageType") OVER w AS "prevType",
+               LEAD(v."id") OVER w AS "nextId", LEAD(v."path") OVER w AS "next",
+               LEAD(v."viaCta") OVER w AS "nextCta", LEAD(v."viaLabel") OVER w AS "nextLabel",
+               LEAD(v."viaPlace") OVER w AS "nextPlace"
+        FROM "PageView" v WHERE ${viewFilters(scope)}
+        WINDOW w AS (PARTITION BY v."sessionId" ORDER BY v."seq", v."createdAt")
+      )`;
 
 /** The kind of page and the text searched for, over page views aliased `v` (TRUE without them) */
 export function pageFilter(scope: VisitsScope): Prisma.Sql {
@@ -117,7 +185,7 @@ export function onePage(scope: VisitsScope): Prisma.Sql {
 }
 
 /** The conversions each visit made, latest first: `cs ("sessionId", last, first, names)` */
-export function convertedCte(scope: VisitsScope, period: 'now' | 'before' = 'now'): Prisma.Sql {
+export function convertedCte(scope: ConversionsScope, period: Period = 'now'): Prisma.Sql {
   return Prisma.sql`cs AS (
     SELECT x."sessionId", MAX(x."at") AS last, MIN(x."at") AS first, ARRAY_AGG(DISTINCT x."name") AS names
     FROM (${sessionConversionsSql(scope, period)}) x
@@ -135,27 +203,32 @@ export const KEY_PAGE_TYPES = [
   'checkout',
 ] as const;
 
-/** Percentiles of a column, as Postgres has them (p75 is what Web Vitals judge by) */
-export const p75 = (column: Prisma.Sql) =>
-  Prisma.sql`percentile_cont(0.75) WITHIN GROUP (ORDER BY ${column})`;
-
-/** The event names that are conversions (any copy, web or server, links a visit) */
-export const CONVERSION_NAMES = CONVERSIONS.map((c) => c.name);
+/** Percentiles of a column, as Postgres has them (p75 is what Web Vitals judge by); null with fewer than `least` */
+export const p75 = (column: Prisma.Sql, least = 1) =>
+  Prisma.sql`CASE WHEN COUNT(${column}) >= ${least}::int THEN percentile_cont(0.75) WITHIN GROUP (ORDER BY ${column}) END`;
 
 /**
  * The conversions each visit made in the period: one row per session and
  * conversion name, staff's own actions left out. A visit is linked by its
- * session id (the page load's, without consent, for the browser's copy).
+ * session id (the page load's, without consent, for the browser's copy); any
+ * copy, web or server, links it. Signing in is coming back, so it makes no
+ * visit "converted"; only what asks how people sign in counts it
+ * (`signIn`).
  */
-export function sessionConversionsSql(scope: VisitsScope, period: 'now' | 'before' = 'now') {
-  const [from, to] = period === 'now' ? [scope.from, scope.to] : [scope.prevFrom, scope.prevTo];
+export function sessionConversionsSql(
+  scope: ConversionsScope,
+  period: Period = 'now',
+  { signIn = false } = {}
+) {
+  const [from, to] = spanOf(scope, period);
+  const names = CONVERSIONS.map((c) => c.name).filter((name) => signIn || name !== 'login');
   return Prisma.sql`
     SELECT e."sessionId", e."name", MIN(e."createdAt") AS "at"
     FROM "TrackingEvent" e
     WHERE e."createdAt" >= ${from} AND e."createdAt" < ${to}
       AND e."sessionId" IS NOT NULL
-      AND e."name" IN (${Prisma.join(CONVERSION_NAMES)})
-      AND COALESCE(e."props"->>'byStaff', 'false') <> 'true'
+      AND e."name" IN (${Prisma.join(names)})
+      AND ${NOT_STAFF}
     GROUP BY e."sessionId", e."name"`;
 }
 

@@ -46,6 +46,7 @@ import DashboardHeader from './DashboardHeader';
 import Sidebar from './Sidebar';
 import MobileSidebar from './MobileSidebar';
 import WhatsAppFloatingButton from '@/components/common/WhatsAppFloatingButton';
+import LaunchBar from '@/components/launch/LaunchBar';
 import { useAuthStore } from '@/store/auth.store';
 import { useUIStore } from '@/store/ui.store';
 import ApplyReturnPrompt from '@/components/candidate/ApplyReturnPrompt';
@@ -87,6 +88,9 @@ function PublicChrome({
 
   return (
     <div className="flex flex-1 flex-col">
+      {/* Until the end of January 2027 (lib/launch.ts). It takes its own room
+          above the header, so the overlay below works the same with or without it */}
+      <LaunchBar />
       <Header />
       {/*
         `-mt-20` pulls the body up under the still-`sticky` header so the first

@@ -41,6 +41,7 @@ import { ROUTES } from '@/constants/routes';
 import { QUERY_KEYS, PAGINATION } from '@/constants/config';
 import { JOB_STATUS_LABELS, JOB_TYPE_LABELS, WORK_MODE_LABELS } from '@/constants/enums';
 import { formatRelativeDate, formatSalaryRange, jobPostedAt } from '@/lib/utils';
+import { JOB_VISITS_HELP, jobVisits } from '@/lib/job-visits';
 import { formatSalaryAsLPA } from '@/utils/format';
 import type { Job } from '@/types/job';
 import type { ApiError } from '@/types/api';
@@ -373,9 +374,11 @@ function JobCard({
                     <MapPin className="h-3 w-3" /> {job.location}
                   </span>
                 )}
-                <span className="flex items-center gap-1">
-                  <Eye className="h-3 w-3" /> {job.views} views
-                </span>
+                <Tooltip content={JOB_VISITS_HELP} inline>
+                  <span className="flex items-center gap-1">
+                    <Eye className="h-3 w-3" /> {jobVisits(job.views)}
+                  </span>
+                </Tooltip>
                 <span className="flex items-center gap-1">
                   <Share2 className="h-3 w-3" /> {job.shareCount ?? 0}{' '}
                   {(job.shareCount ?? 0) === 1 ? 'share' : 'shares'}

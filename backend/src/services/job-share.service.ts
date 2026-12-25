@@ -20,7 +20,7 @@
  * - The sharer opening their own link is left out of every count.
  *
  * Read at /super-admin/job-shares (permission `analytics.shares`), and as
- * share counts beside views on the employer and admin job pages and the
+ * share counts beside visits on the employer and admin job pages and the
  * external jobs pages. Counts come from this table, never a JobPost column:
  * a JobPost write would re-sync the job to search.
  */

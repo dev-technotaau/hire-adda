@@ -558,23 +558,6 @@ export const getProfileViews = async (
 };
 
 /**
- * Get Engagement Metrics
- */
-export const getEngagementMetrics = async (
-  req: Request,
-  res: Response,
-  next: NextFunction
-): Promise<void> => {
-  try {
-    if (!req.user) throw new AppError('Not authorized', 401);
-    const data = await employerService.getEngagementMetrics(req.user.id);
-    res.status(200).json({ status: 'success', data });
-  } catch (error) {
-    next(error);
-  }
-};
-
-/**
  * Get Employer Dashboard Analytics
  */
 export const getDashboard = async (
@@ -586,53 +569,6 @@ export const getDashboard = async (
     if (!req.user) throw new AppError('Not authorized', 401);
     const analytics = await employerService.getDashboardAnalytics(req.user.id);
     res.status(200).json({ status: 'success', data: analytics });
-  } catch (error) {
-    next(error);
-  }
-};
-
-/**
- * Get Employer Analytics (detailed, with date filtering)
- */
-export const getAnalytics = async (
-  req: Request,
-  res: Response,
-  next: NextFunction
-): Promise<void> => {
-  try {
-    if (!req.user) throw new AppError('Not authorized', 401);
-    const { startDate, endDate, groupBy } = req.query as Record<string, string>;
-    const { employerAnalyticsService } = await import('../services/employer-analytics.service');
-    const data = await employerAnalyticsService.getAnalytics(req.user.id, {
-      startDate,
-      endDate,
-      groupBy: groupBy as 'day' | 'week' | 'month',
-    });
-    res.status(200).json({ status: 'success', data });
-  } catch (error) {
-    next(error);
-  }
-};
-
-/**
- * Export Employer Analytics as CSV
- */
-export const exportAnalytics = async (
-  req: Request,
-  res: Response,
-  next: NextFunction
-): Promise<void> => {
-  try {
-    if (!req.user) throw new AppError('Not authorized', 401);
-    const { startDate, endDate } = req.query as Record<string, string>;
-    const { employerAnalyticsService } = await import('../services/employer-analytics.service');
-    const csv = await employerAnalyticsService.exportAnalyticsCsv(req.user.id, {
-      startDate,
-      endDate,
-    });
-    res.setHeader('Content-Type', 'text/csv');
-    res.setHeader('Content-Disposition', 'attachment; filename="employer-analytics.csv"');
-    res.send(csv);
   } catch (error) {
     next(error);
   }

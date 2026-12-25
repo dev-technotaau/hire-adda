@@ -11,6 +11,8 @@ import { useResumeParseQuota } from '@/hooks/use-resume-parse-quota';
 import { useClickOutside } from '@/hooks/use-click-outside';
 import { useBillingStore } from '@/store/billing.store';
 import { usePricingHref } from '@/lib/pricing-href';
+import { PremiumAddMonths } from '@/components/billing/plan-terms/PremiumOffer';
+import { CANDIDATE_PREMIUM_CODE } from '@/constants/billing';
 import { ROUTES } from '@/constants/routes';
 import {
   attentionItems,
@@ -275,6 +277,11 @@ export default function PlanCreditsMenu({
                     key={`${item.kind}-${i}`}
                     item={item}
                     pricingHref={pricingHref}
+                    renewHref={
+                      role === 'CANDIDATE'
+                        ? ROUTES.BILLING.PLAN_DETAIL('CANDIDATE_PREMIUM', CANDIDATE_PREMIUM_CODE)
+                        : ROUTES.BILLING.MY_PLANS
+                    }
                     canManageBilling={canManageBilling}
                     onNavigate={close}
                   />
@@ -340,13 +347,17 @@ export default function PlanCreditsMenu({
             </Link>
             {canManageBilling ? (
               <>
-                <Link
-                  href={pricingHref}
-                  onClick={close}
-                  className="text-primary inline-flex items-center gap-1 font-medium hover:underline"
-                >
-                  Buy more <ArrowRight className="h-3.5 w-3.5" />
-                </Link>
+                {role === 'CANDIDATE' ? (
+                  <PremiumAddMonths onClick={close} className="text-primary hover:underline" />
+                ) : (
+                  <Link
+                    href={pricingHref}
+                    onClick={close}
+                    className="text-primary inline-flex items-center gap-1 font-medium hover:underline"
+                  >
+                    Buy more <ArrowRight className="h-3.5 w-3.5" />
+                  </Link>
+                )}
                 <Link
                   href={ROUTES.BILLING.MY_PLANS}
                   onClick={close}
@@ -370,11 +381,14 @@ export default function PlanCreditsMenu({
 function AttentionRow({
   item,
   pricingHref,
+  renewHref,
   canManageBilling,
   onNavigate,
 }: {
   item: AttentionItem;
   pricingHref: string;
+  /** Where a plan that is ending is bought again: a candidate's one plan, or the list */
+  renewHref: string;
   canManageBilling: boolean;
   onNavigate: () => void;
 }) {
@@ -385,7 +399,7 @@ function AttentionRow({
       ? { href: ROUTES.BILLING.PAYMENT_METHODS, label: 'Update' }
       : item.kind === 'credit'
         ? { href: pricingHref, label: 'Buy more' }
-        : { href: ROUTES.BILLING.MY_PLANS, label: 'Renew' };
+        : { href: renewHref, label: 'Renew' };
   return (
     <li
       className={cn(

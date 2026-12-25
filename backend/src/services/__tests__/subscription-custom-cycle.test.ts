@@ -10,6 +10,7 @@ const prisma = {
   plan: { findUnique: jest.fn(), update: jest.fn() },
   subscription: { findFirst: jest.fn(), create: jest.fn(), update: jest.fn() },
   billingAddress: { findFirst: jest.fn() },
+  user: { findUnique: jest.fn() },
 };
 const plansCreate = jest.fn();
 const subscriptionsCreate = jest.fn();
@@ -51,6 +52,7 @@ const VENDOR_CONNECT = {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  prisma.user.findUnique.mockResolvedValue({ deletionRequestedAt: null });
   prisma.plan.findUnique.mockResolvedValue(VENDOR_CONNECT);
   prisma.subscription.findFirst.mockResolvedValue(null);
   prisma.plan.update.mockResolvedValue({});
@@ -112,6 +114,18 @@ describe('subscribing to Vendor Connect', () => {
       plan_id: 'plan_rzp_15d',
       total_count: 24,
     });
+  });
+
+  it('is refused to an account that is being deleted: it would be charged after it is gone', async () => {
+    prisma.user.findUnique.mockResolvedValue({ deletionRequestedAt: new Date('2026-12-23') });
+    await expect(
+      createSubscription({
+        userId: 'vendor-owner',
+        planCode: 'VENDOR_CONNECT',
+        totalCount: null,
+      })
+    ).rejects.toMatchObject({ code: 'ACCOUNT_DELETION_PENDING' });
+    expect(subscriptionsCreate).not.toHaveBeenCalled();
   });
 
   it('a monthly plan keeps 12 cycles', async () => {

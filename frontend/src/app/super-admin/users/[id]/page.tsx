@@ -2608,6 +2608,13 @@ export default function SuperAdminUserDetailPage() {
                       ) : (
                         <Badge variant="neutral">Inactive</Badge>
                       )}
+                      {/* They asked for it to be deleted, and can keep it by
+                          signing in until then */}
+                      {user.deletesAt && (
+                        <Badge variant="error">
+                          Will be deleted {formatDate(user.deletesAt, 'd MMM yyyy')}
+                        </Badge>
+                      )}
                       {user.isEmailVerified && (
                         <Badge variant="info" size="sm">
                           Email Verified

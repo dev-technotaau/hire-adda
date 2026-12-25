@@ -34,6 +34,7 @@ import { showToast } from '@/components/ui/Toast';
 import { useEntitlements } from '@/hooks/use-entitlements';
 import { useUrlNumber, useUrlPageSize, useUrlParam } from '@/hooks/use-url-state';
 import { useUpgradeModal } from '@/components/billing/UpgradeModal';
+import { PremiumPriceLine } from '@/components/billing/plan-terms/PremiumOffer';
 import Pagination from '@/components/ui/Pagination';
 import Skeleton from '@/components/ui/Skeleton';
 import EmptyState from '@/components/ui/EmptyState';
@@ -755,8 +756,9 @@ function CandidatePremiumBanner() {
                 Boosted profiles get 4× more recruiter views. Includes the Match Coach on every job,
                 instant alerts for strong matches, your own priorities in every list, Verified
                 badge, the Premium Resume Builder, top search visibility, recruiter contact when
-                shortlisted, Call or WhatsApp HR and priority WhatsApp support — ₹199/month.
+                shortlisted, Call or WhatsApp HR and priority WhatsApp support.
               </p>
+              <PremiumPriceLine className="mt-2" />
             </div>
           </div>
           <button

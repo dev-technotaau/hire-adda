@@ -60,6 +60,7 @@ export async function handleJobRecommendationDigest(job: Job) {
         role: 'CANDIDATE',
         isActive: true,
         isSuspended: false,
+        deletionRequestedAt: null,
         // No point scoring someone we cannot reach on any durable channel.
         OR: [{ isEmailVerified: true }, { isWhatsappVerified: true }],
       },

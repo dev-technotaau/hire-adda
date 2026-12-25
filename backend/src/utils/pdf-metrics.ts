@@ -11,7 +11,14 @@
 import client from 'prom-client';
 
 /** What a Chromium job draws */
-export type PdfKind = 'resume_pdf' | 'resume_picture' | 'invoice' | 'word_to_pdf' | 'share_picture';
+export type PdfKind =
+  | 'resume_pdf'
+  | 'resume_picture'
+  | 'invoice'
+  | 'word_to_pdf'
+  | 'share_picture'
+  /** "Download my data", as a document (services/account-export) */
+  | 'account_data';
 
 /**
  * How a job ended:

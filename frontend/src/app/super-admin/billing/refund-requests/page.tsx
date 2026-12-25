@@ -31,6 +31,7 @@ import { showToast } from '@/components/ui/Toast';
 import { PERM } from '@/constants/permissions';
 import { superAdminBillingService } from '@/services/super-admin-billing.service';
 import { formatPaise } from '@/types/billing';
+import { orderPlanName } from '@/lib/plan-terms';
 import { ROUTES } from '@/constants/routes';
 import {
   REFUND_REQUEST_STATUS_LABEL,
@@ -357,7 +358,7 @@ export default function SuperAdminRefundRequests() {
                             {!row.withinWindow && <Badge variant="error">Outside {'window'}</Badge>}
                           </div>
                           <p className="text-sm text-[var(--text)]">
-                            {row.order.plan.name}{' '}
+                            {orderPlanName(row.order)}{' '}
                             <span className="text-[var(--text-muted)]">
                               · order {row.order.receiptNumber} ·{' '}
                               {formatPaise(row.order.totalPaise, row.order.currency)} paid{' '}

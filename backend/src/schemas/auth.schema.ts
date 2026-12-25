@@ -388,22 +388,28 @@ export type ConfirmChangeEmailInput = z.infer<typeof confirmChangeEmailSchema>['
 // ===============================
 // Change Mobile (2-step: initiate → confirm)
 // ===============================
-/** The new number, and proof it's the owner (services/reauth.service.ts) */
+/** Proof it's the account's owner (services/reauth.service.ts): one of the three */
+const reauthProof = {
+  password: z.string().min(1).max(256).optional(),
+  mfaCode: z.string().trim().min(6).max(12).optional(),
+  emailCode: z
+    .string()
+    .trim()
+    .regex(/^\d{4,8}$/)
+    .optional(),
+};
+const hasProof = (body: { password?: string; mfaCode?: string; emailCode?: string }) =>
+  !!(body.password || body.mfaCode || body.emailCode);
+const NO_PROOF = { message: 'Enter your password or a verification code.' };
+
+/** The new number, and proof it's the owner */
 export const initiateChangeMobileSchema = z.object({
-  body: z
-    .object({
-      newMobileNumber: e164Phone,
-      password: z.string().min(1).max(256).optional(),
-      mfaCode: z.string().trim().min(6).max(12).optional(),
-      emailCode: z
-        .string()
-        .trim()
-        .regex(/^\d{4,8}$/)
-        .optional(),
-    })
-    .refine((body) => !!(body.password || body.mfaCode || body.emailCode), {
-      message: 'Enter your password or a verification code.',
-    }),
+  body: z.object({ newMobileNumber: e164Phone, ...reauthProof }).refine(hasProof, NO_PROOF),
+});
+
+/** Deleting the account: proof it's the owner (account-deletion/request.ts) */
+export const requestAccountDeletionSchema = z.object({
+  body: z.object(reauthProof).refine(hasProof, NO_PROOF),
 });
 
 export type InitiateChangeMobileInput = z.infer<typeof initiateChangeMobileSchema>['body'];

@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useContext, useMemo, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, ExternalLink, Flame, Loader2, X } from 'lucide-react';
 import Button from '@/components/ui/Button';
@@ -11,6 +11,7 @@ import {
   BarList,
   ChangeChip,
   ColumnChart,
+  Comparable,
   Donut,
   Empty,
   Kpi,
@@ -24,6 +25,7 @@ import {
   TrendChart,
   VIZ,
   countryName,
+  fmtCount,
   fmtDay,
   fmtMs,
   fmtNum,
@@ -86,6 +88,8 @@ export default function Pages({
       }),
     [data.rows, sort],
   );
+  const comparable = useContext(Comparable);
+  const columns = comparable ? COLUMNS : COLUMNS.filter((c) => c.key !== 'change');
   const w = data.scoreWeights;
   const t = data.totals;
   const by = data.by;
@@ -101,61 +105,7 @@ export default function Pages({
         <Kpi label="Visits that converted" value={fmtPct(t.conversionRate, 1)} />
       </div>
 
-      <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-4">
-        <Panel title="Growing" note="The most views gained on the period before.">
-          <BarList
-            colour={VIZ.good}
-            rows={data.rising.map((m) => ({
-              key: m.key,
-              label: m.key,
-              value: m.views,
-              sub: `from ${fmtNum(m.prevViews)}`,
-              change: m.change,
-              onClick: () => setSelected(m.key),
-            }))}
-            empty="Nothing grew."
-          />
-        </Panel>
-        <Panel title="Falling" note="The most views lost on the period before.">
-          <BarList
-            colour={VIZ.critical}
-            rows={data.falling.map((m) => ({
-              key: m.key,
-              label: m.key,
-              value: m.prevViews - m.views,
-              sub: `${fmtNum(m.views)} now`,
-              change: m.change,
-              onClick: () => setSelected(m.key),
-            }))}
-            format={(n) => `−${fmtNum(n)}`}
-            empty="Nothing fell."
-          />
-        </Panel>
-        <Panel title="New this period" note="Views where there were none before.">
-          <BarList
-            rows={data.fresh.map((m) => ({
-              key: m.key,
-              label: m.key,
-              value: m.views,
-              isNew: true,
-              onClick: () => setSelected(m.key),
-            }))}
-            empty="No new pages."
-          />
-        </Panel>
-        <Panel title="Gone quiet" note="Views before, none now.">
-          <BarList
-            colour={VIZ.other}
-            rows={data.gone.map((m) => ({
-              key: m.key,
-              label: m.key,
-              value: m.prevViews,
-              sub: 'before',
-            }))}
-            empty="Every page still has views."
-          />
-        </Panel>
-      </div>
+      {comparable && <Moves data={data} onOpen={setSelected} />}
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Panel
@@ -183,7 +133,9 @@ export default function Pages({
                   ))}
                 </ul>
               ) : (
-                <Empty>Too few views to score yet.</Empty>
+                <Empty>
+                  {data.worst.length ? 'No strong page yet.' : 'Too few views to score yet.'}
+                </Empty>
               )}
             </div>
             <div>
@@ -206,7 +158,9 @@ export default function Pages({
                   ))}
                 </ul>
               ) : (
-                <Empty>Too few views to score yet.</Empty>
+                <Empty>
+                  {data.best.length ? 'No weak or fair page.' : 'Too few views to score yet.'}
+                </Empty>
               )}
             </div>
           </div>
@@ -242,8 +196,8 @@ export default function Pages({
             <thead className="bg-[var(--bg-secondary)]">
               <tr>
                 <th className={th}>Page</th>
-                <th className={th}>Last {data.days.length} days</th>
-                {COLUMNS.map((c) => (
+                <th className={th}>By day</th>
+                {columns.map((c) => (
                   <th key={c.key} className={c.key === 'change' || c.key === 'score' ? th : thNum}>
                     <Tooltip content={c.title} inline>
                       <button
@@ -285,7 +239,7 @@ export default function Pages({
                         {r.key}
                       </button>
                     </Tooltip>
-                    <span className="text-[11px] text-[var(--text-muted)]">
+                    <span className="block text-[11px] text-[var(--text-muted)]">
                       {pageTypeLabel(r.pageType)}
                     </span>
                   </td>
@@ -293,9 +247,11 @@ export default function Pages({
                     <Sparkline values={r.trend} />
                   </td>
                   <td className={tdNum}>{fmtNum(r.views)}</td>
-                  <td className={td}>
-                    <ChangeChip change={r.change} isNew={r.prevViews === 0 && r.views > 0} />
-                  </td>
+                  {comparable && (
+                    <td className={td}>
+                      <ChangeChip change={r.change} isNew={r.prevViews === 0 && r.views > 0} />
+                    </td>
+                  )}
                   <td className={tdNum}>{fmtNum(r.sessions)}</td>
                   <td className={tdNum}>{fmtNum(r.entries)}</td>
                   <td className={tdNum}>{fmtPct(r.exitRate)}</td>
@@ -313,7 +269,7 @@ export default function Pages({
                   <td className={tdNum}>
                     {problemsOf(r) ? (
                       <Tooltip
-                        content={`${r.rageClicks} rage clicks, ${r.deadClicks} dead clicks, ${r.errors} script errors, ${r.notFound} not found`}
+                        content={`${fmtCount(r.rageClicks, 'rage click')}, ${fmtCount(r.deadClicks, 'dead click')}, ${fmtCount(r.errors, 'script error')}, ${r.notFound} not found`}
                         inline
                       >
                         <span className="text-[var(--text)]">{fmtNum(problemsOf(r))}</span>
@@ -332,6 +288,67 @@ export default function Pages({
         ) : (
           <Empty>No page views in this period yet.</Empty>
         )}
+      </Panel>
+    </div>
+  );
+}
+
+/** What grew, fell, appeared and went quiet against the period before */
+function Moves({ data, onOpen }: { data: PagesReport; onOpen: (key: string) => void }) {
+  return (
+    <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-4">
+      <Panel title="Growing" note="The most views gained on the period before.">
+        <BarList
+          colour={VIZ.good}
+          rows={data.rising.map((m) => ({
+            key: m.key,
+            label: m.key,
+            value: m.views,
+            sub: `from ${fmtNum(m.prevViews)}`,
+            change: m.change,
+            onClick: () => onOpen(m.key),
+          }))}
+          empty="Nothing grew."
+        />
+      </Panel>
+      <Panel title="Falling" note="The most views lost on the period before.">
+        <BarList
+          colour={VIZ.critical}
+          rows={data.falling.map((m) => ({
+            key: m.key,
+            label: m.key,
+            value: m.prevViews - m.views,
+            sub: `${fmtNum(m.views)} now`,
+            change: m.change,
+            onClick: () => onOpen(m.key),
+          }))}
+          format={(n) => `−${fmtNum(n)}`}
+          empty="Nothing fell."
+        />
+      </Panel>
+      <Panel title="New this period" note="Views where there were none before.">
+        <BarList
+          rows={data.fresh.map((m) => ({
+            key: m.key,
+            label: m.key,
+            value: m.views,
+            isNew: true,
+            onClick: () => onOpen(m.key),
+          }))}
+          empty="No new pages."
+        />
+      </Panel>
+      <Panel title="Gone quiet" note="Views before, none now.">
+        <BarList
+          colour={VIZ.other}
+          rows={data.gone.map((m) => ({
+            key: m.key,
+            label: m.key,
+            value: m.prevViews,
+            sub: 'before',
+          }))}
+          empty="Every page still has views."
+        />
       </Panel>
     </div>
   );
@@ -439,6 +456,7 @@ const VITALS: Array<{
 ];
 
 function PageReportBody({ d }: { d: PageDetail }) {
+  const comparable = useContext(Comparable);
   const n = d.now;
   const b = d.before;
   const ch = (a: number | null, z: number | null) =>
@@ -474,13 +492,15 @@ function PageReportBody({ d }: { d: PageDetail }) {
           label="Converted after"
           value={fmtPct(n.conversionRate, 1)}
           change={ch(n.conversionRate, b.conversionRate)}
-          sub={`${fmtNum(n.converting)} visits`}
+          sub={fmtCount(n.converting, 'visit')}
         />
       </div>
 
       <Panel
         title="Views by day"
-        note="This period, and the period before at the same point (dashed)."
+        note={
+          comparable ? 'This period, and the period before at the same point (dashed).' : undefined
+        }
       >
         <TrendChart
           data={days}
@@ -488,7 +508,9 @@ function PageReportBody({ d }: { d: PageDetail }) {
           height={220}
           series={[
             { key: 'views', name: 'Views', colour: VIZ.series[0] },
-            { key: 'before', name: 'Period before', colour: VIZ.muted, dashed: true },
+            ...(comparable
+              ? [{ key: 'before', name: 'Period before', colour: VIZ.muted, dashed: true }]
+              : []),
           ]}
         />
       </Panel>
@@ -589,13 +611,14 @@ function PageReportBody({ d }: { d: PageDetail }) {
         </Panel>
         <Panel
           title="Speed (Web Vitals, 75th percentile)"
-          note={`${fmtNum(d.vitals.samples)} measured views.`}
+          note={`${fmtCount(d.vitals.samples, 'measured view')}${d.vitals.samples < 5 ? ': too few to judge by.' : '.'}`}
         >
           <ul className="space-y-2 text-sm">
             {VITALS.map((v) => {
               const value = d.vitals[v.key];
+              // One slow load says little of a page
               const rating =
-                value === null
+                value === null || d.vitals.samples < 5
                   ? null
                   : value <= v.limits[0]
                     ? 'good'
@@ -659,8 +682,9 @@ function PageReportBody({ d }: { d: PageDetail }) {
 
       {(n.rageClicks || n.deadClicks || n.errors || n.notFound) > 0 && (
         <p className="text-xs text-[var(--text-secondary)]">
-          Problems on this page: {fmtNum(n.rageClicks)} rage clicks, {fmtNum(n.deadClicks)} dead
-          clicks, {fmtNum(n.errors)} script errors, {fmtNum(n.notFound)} not found.
+          Problems on this page: {fmtCount(n.rageClicks, 'rage click')},{' '}
+          {fmtCount(n.deadClicks, 'dead click')}, {fmtCount(n.errors, 'script error')},{' '}
+          {fmtNum(n.notFound)} not found.
         </p>
       )}
     </div>

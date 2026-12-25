@@ -192,12 +192,17 @@ export interface FunnelStepDef {
   optional?: boolean;
   /** Counted from this event (any subject) instead of a funnel_step */
   event?: string;
+  /** Another event that gets as far */
+  or?: string;
 }
 
 export interface FunnelDef {
   id: string;
   label: string;
+  /** What it is, in words for the staff page */
   description: string;
+  /** Done once: a person counts once over all their visits (otherwise each visit counts) */
+  byPerson?: boolean;
   steps: FunnelStepDef[];
 }
 
@@ -206,7 +211,7 @@ export const FUNNELS: FunnelDef[] = [
     id: 'register',
     label: 'Sign-up: choosing a role',
     description:
-      'The sign-up page that asks “candidate or employer?”: shown, and a role picked. The candidate and employer sign-up funnels follow from there.',
+      'The sign-up page that asks “candidate or employer?”. The candidate and employer sign-ups carry on from there.',
     steps: [
       { key: 'choose', label: 'Role chooser' },
       { key: 'chosen', label: 'Role picked' },
@@ -215,7 +220,7 @@ export const FUNNELS: FunnelDef[] = [
   {
     id: 'register_candidate',
     label: 'Candidate registration',
-    description: 'The candidate sign-up form, step by step (components/auth/RoleRegisterForm).',
+    description: 'The candidate sign-up form.',
     steps: [
       { key: 'info', label: 'Details' },
       { key: 'password', label: 'Password' },
@@ -227,7 +232,7 @@ export const FUNNELS: FunnelDef[] = [
     id: 'register_employer',
     label: 'Employer registration',
     description:
-      'The employer sign-up form, step by step; the company step shows only when the company matches one already here.',
+      'The employer sign-up form. The company step shows only when the company may already be on Hire Adda.',
     steps: [
       { key: 'info', label: 'Details' },
       { key: 'company', label: 'Company match', optional: true },
@@ -239,8 +244,7 @@ export const FUNNELS: FunnelDef[] = [
   {
     id: 'login',
     label: 'Sign-in',
-    description:
-      'The sign-in form: shown, sent, a code to verify the number or confirm the email (when not yet), two-factor (when on), signed in.',
+    description: 'The sign-in form. The two code steps show only to those who need them.',
     steps: [
       { key: 'form', label: 'Sign-in form' },
       { key: 'submitted', label: 'Sent' },
@@ -252,10 +256,11 @@ export const FUNNELS: FunnelDef[] = [
   {
     id: 'onboarding_candidate',
     label: 'Candidate onboarding',
-    description: 'The candidate onboarding wizard after sign-up.',
+    description: 'The steps that set up a new candidate’s profile.',
+    byPerson: true,
     steps: [
       { key: 'welcome', label: 'Welcome' },
-      { key: 'candidateType', label: 'I am' },
+      { key: 'candidateType', label: 'Fresher or experienced' },
       { key: 'avatar', label: 'Photo', optional: true },
       { key: 'resume', label: 'Resume', optional: true },
       { key: 'personal', label: 'Personal details', optional: true },
@@ -273,7 +278,8 @@ export const FUNNELS: FunnelDef[] = [
   {
     id: 'onboarding_employer',
     label: 'Employer onboarding',
-    description: 'The employer onboarding wizard after sign-up.',
+    description: 'The steps that set up a new employer’s company.',
+    byPerson: true,
     steps: [
       { key: 'welcome', label: 'Welcome' },
       { key: 'accountType', label: 'Account type' },
@@ -289,7 +295,7 @@ export const FUNNELS: FunnelDef[] = [
   {
     id: 'job_post',
     label: 'Job posting',
-    description: 'The new job wizard, step by step, to the job sent.',
+    description: 'Posting a new job.',
     steps: [
       { key: 'basics', label: 'Basics' },
       { key: 'description', label: 'Description' },
@@ -304,7 +310,7 @@ export const FUNNELS: FunnelDef[] = [
     id: 'checkout',
     label: 'Checkout',
     description:
-      'From the plans (pricing) pages and a plan’s checkout or upgrade page to a payment that went through. Not every checkout starts on a plans page.',
+      'From a pricing page to a payment that went through. Some come straight to the checkout page.',
     steps: [
       { key: 'plans', label: 'Plans viewed', optional: true },
       { key: 'checkout', label: 'Checkout page' },
@@ -316,7 +322,7 @@ export const FUNNELS: FunnelDef[] = [
     id: 'company_claim',
     label: 'Company claim',
     description:
-      'An employer claiming its company page: about them, the company, the documents, review, sent. The account is set up later from the emailed link.',
+      'An employer claiming its company page. The account is set up later, from a link in an email.',
     steps: [
       { key: 'you', label: 'About you' },
       { key: 'company', label: 'Company' },
@@ -328,11 +334,18 @@ export const FUNNELS: FunnelDef[] = [
   {
     id: 'apply',
     label: 'Job application',
-    description: 'A job opened, Apply clicked, the application sent.',
+    description:
+      'From a job’s page to applying: here, or on the employer’s own site, where opening it is the last thing seen from here.',
     steps: [
       { key: 'job_view', label: 'Job viewed', event: 'job_view' },
       { key: 'job_apply_click', label: 'Apply clicked', event: 'job_apply_click' },
-      { key: 'application_submitted', label: 'Applied', event: 'application_submitted' },
+      {
+        key: 'application_submitted',
+        label: 'Applied, here or on the employer’s site',
+        event: 'application_submitted',
+        // Without it, everyone who applied to an outside job "left at Apply clicked" (until 24 Dec 2026)
+        or: 'job_apply_external',
+      },
     ],
   },
 ];
@@ -371,20 +384,6 @@ export const FORM_LABELS: Record<string, string> = {
   external_apply_lead: 'Details before applying on an employer’s site',
   claim_info: 'Company claim: more information',
   claim_onboarding: 'Company claim: account set-up',
+  assisted_hiring_quote: 'Assisted Hiring quote',
+  employer_connect_request: 'Request to connect with a candidate',
 };
-
-/** The ad-click ids recognised on landing (their kind is kept, never the id itself) */
-export const CLICK_ID_TYPES = [
-  'gclid',
-  'gbraid',
-  'wbraid',
-  'fbclid',
-  'msclkid',
-  'ttclid',
-  'li_fat_id',
-  'twclid',
-  'rdt_cid',
-  'ScCid',
-  'epik',
-  'qclid',
-] as const;

@@ -82,6 +82,7 @@ const createMockRedis = (): Redis => {
     zadd: () => Promise.resolve(0),
     zincrby: () => Promise.resolve('0'),
     zrevrange: () => Promise.resolve([]),
+    zunionstore: () => Promise.resolve(0),
     zremrangebyrank: () => Promise.resolve(0),
     // Scan (cache invalidation)
     scan: () => Promise.resolve(['0', []]),

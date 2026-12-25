@@ -18,6 +18,8 @@ import FunnelStepMarker from '@/components/analytics/FunnelStepMarker';
 import CandidatePremiumShowcase from '@/components/billing/candidate-premium/CandidatePremiumShowcase';
 import PremiumComparison from '@/components/billing/candidate-premium/PremiumComparison';
 import { PREMIUM_COMPARISON_ID } from '@/components/billing/candidate-premium/catalog';
+import { monthsParam } from '@/lib/plan-terms';
+import { planOffers } from '@/lib/plan-offers';
 
 const PAGE_DESCRIPTION =
   'Hire Adda Candidate Premium: a Match Coach on every job, instant alerts for strong matches, top visibility, a Verified Badge, Profile Boost, the Premium Resume Builder and a direct line to recruiters.';
@@ -33,7 +35,7 @@ export const revalidate = 300;
 export default async function CandidatePricingPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ upgrade?: string }>;
+  searchParams?: Promise<{ upgrade?: string; months?: string }>;
 }) {
   const plans = await fetchPublicPlans();
   const params = (await searchParams) ?? {};
@@ -67,12 +69,7 @@ export default async function CandidatePricingPage({
           p.shortDescription ?? `${p.name} — ${p.category} subscription plan from Hire Adda.`,
         category: p.category,
         sku: p.code,
-        offers: {
-          pricePaise: p.basePricePaise,
-          currency: p.currency,
-          availability: 'https://schema.org/InStock',
-          url: `/pricing/${p.slug}`,
-        },
+        offers: planOffers(p),
       }),
     ),
   );
@@ -110,6 +107,7 @@ export default async function CandidatePricingPage({
           upgradeMode={upgradeMode}
           // Free and Premium side by side, further down (PremiumComparison)
           comparisonLinks={{ CANDIDATE_PREMIUM: `#${PREMIUM_COMPARISON_ID}` }}
+          initialMonths={monthsParam(params.months)}
         />
 
         {candidatePlans.length === 0 && (
@@ -129,7 +127,7 @@ export default async function CandidatePricingPage({
           pageContext="pricing-candidate"
           audience="candidate"
           heading="Candidate Premium FAQ"
-          subheading="What you get for ₹199, how billing works, and how to get help."
+          subheading="What you get, for one month or three, how billing works, and how to get help."
           jsonLdId="jsonld-faq-pricing-candidate"
         />
 

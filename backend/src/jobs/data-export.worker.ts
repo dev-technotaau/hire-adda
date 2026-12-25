@@ -1,6 +1,5 @@
 import type { Job } from 'bullmq';
 import logger from '../config/logger';
-import { collectUserData } from '../services/data-export.service';
 import {
   deleteOldExports,
   EXPORT_DELETE_DAYS,
@@ -10,11 +9,7 @@ import {
 } from '../services/data-export-files';
 import { emailQueue } from './email.queue';
 import { prisma } from '../config/prisma';
-import {
-  userDataExportReady,
-  candidateExportReady,
-  resumeExportReady,
-} from '../templates/email/data-export';
+import { candidateExportReady, resumeExportReady } from '../templates/email/data-export';
 import { notificationService } from '../services/notification.service';
 import { NotificationType } from '@prisma/client';
 import { istDate } from '../utils/ist-time';
@@ -44,7 +39,7 @@ function notifyExportReady(userId: string, exportType: string, appUrl: string): 
 interface DataExportJob {
   userId: string;
   email?: string;
-  exportType: 'USER_DATA' | 'CANDIDATE_EXPORT' | 'RESUME_EXPORT';
+  exportType: 'CANDIDATE_EXPORT' | 'RESUME_EXPORT';
   format?: 'csv' | 'xlsx' | 'json';
   candidateIds?: string[];
   /** Requester's role — admins bypass the contact paywall in exports. */
@@ -57,50 +52,11 @@ export async function handleDataExport(job: Job<DataExportJob>) {
     /* safety net */
   }, TIMEOUT_MS);
   try {
-    const { userId, email, exportType, format, candidateIds } = job.data;
+    const { userId, exportType, format, candidateIds } = job.data;
     logger.info(`Processing ${exportType} export for user ${userId}`);
 
     const processExport = async () => {
       switch (exportType) {
-        case 'USER_DATA': {
-          const data = await collectUserData(userId);
-          const jsonStr = JSON.stringify(data, null, 2);
-
-          const exportEmail = userDataExportReady(data.exportedAt);
-          await emailQueue.add('send-email', {
-            to: email!,
-            subject: exportEmail.subject,
-            html: exportEmail.html,
-            attachments: [
-              {
-                filename: `hire-adda-data-export-${new Date().toISOString().split('T')[0]}.json`,
-                content: jsonStr,
-                contentType: 'application/json',
-              },
-            ],
-          });
-
-          notificationService
-            .send({
-              userId,
-              title: 'Data Export Ready',
-              message: 'Your personal data export has been sent to your email.',
-              type: NotificationType.SUCCESS,
-              category: 'export',
-              // Role-less: proxy.ts sends each role to its own settings page
-              link: '/settings',
-              // Pushed too (11 Nov 2026): they asked for it and may have left the page
-              channels: ['in_app', 'fcm', 'web_push'],
-            })
-            .catch(() => {});
-
-          // Also notify via WhatsApp (fire-and-forget)
-          notifyExportReady(userId, 'account data', `${APP_URL}/settings`);
-
-          logger.info(`User data export completed and emailed for user ${userId}`);
-          return { success: true };
-        }
-
         case 'CANDIDATE_EXPORT': {
           if (!candidateIds || candidateIds.length === 0) {
             throw new Error('candidateIds required for CANDIDATE_EXPORT');
@@ -280,13 +236,25 @@ export async function handleDataExport(job: Job<DataExportJob>) {
             },
           });
 
-          const { extractR2KeyFromUrl, downloadFileFromR2, putBufferToR2 } =
-            await import('../services/storage.service');
+          // An employer's export holds the resume each applicant sent the
+          // company, as its pages open it (services/sent-resume.ts); anyone
+          // else's, and every one in a staff export, is their profile's
+          const { insteadOfMissing, resumesSentTo } = await import('../services/sent-resume');
+          const sentTo =
+            job.data.requesterRole === 'ADMIN' || job.data.requesterRole === 'SUPER_ADMIN'
+              ? new Map<string, never>()
+              : await resumesSentTo(
+                  userId,
+                  resumeCandidates.map((c) => c.user?.id).filter((id): id is string => Boolean(id))
+                );
+
+          const { putBufferToR2 } = await import('../services/storage.service');
           const archiver = (await import('archiver')).default;
           const path = await import('path');
           // Each CV carries the employer's footer and its own reference
           // (cv-trace.service); staff exports go out as they are
-          const { companyOf, stampAndRecord } = await import('../services/cv-trace.service');
+          const { companyOf, readResume, stampAndRecord } =
+            await import('../services/cv-trace.service');
           const staff =
             job.data.requesterRole === 'ADMIN' || job.data.requesterRole === 'SUPER_ADMIN';
           const company = staff ? null : await companyOf(userId);
@@ -312,22 +280,31 @@ export async function handleDataExport(job: Job<DataExportJob>) {
               );
 
           for (const c of resumeCandidates) {
-            if (!c.resume || (c.user?.id && anonymousNow.has(c.user.id))) {
-              skippedCount++;
-              continue;
-            }
-
-            const r2Key = extractR2KeyFromUrl(c.resume);
-            if (!r2Key) {
+            let sent = c.user?.id ? sentTo.get(c.user.id)?.[0] : undefined;
+            let resume = sent?.url ?? c.resume;
+            if (!resume || (c.user?.id && anonymousNow.has(c.user.id))) {
               skippedCount++;
               continue;
             }
 
             try {
-              let fileBuffer = await downloadFileFromR2(r2Key);
-              let ext = c.resumeOriginalName
-                ? path.extname(c.resumeOriginalName)
-                : path.extname(r2Key) || '.pdf';
+              let fileBuffer: Buffer;
+              try {
+                fileBuffer = await readResume(resume);
+              } catch (err) {
+                // The one they sent is no longer stored: their profile's, where
+                // the company may open it
+                const instead =
+                  sent && c.user?.id ? await insteadOfMissing(userId, c.user.id, resume) : null;
+                if (!instead) throw err;
+                sent = undefined;
+                resume = instead.url;
+                fileBuffer = await readResume(resume);
+              }
+              // The profile keeps the name of its own resume only
+              const originalName = sent ? null : c.resumeOriginalName;
+              let ext =
+                path.extname(originalName ?? new URL(resume, 'https://x').pathname) || '.pdf';
               if (company && c.user?.id) {
                 const stamped = await stampAndRecord(fileBuffer, {
                   company,
@@ -335,8 +312,8 @@ export async function handleDataExport(job: Job<DataExportJob>) {
                   candidateUserId: c.user.id,
                   candidateName:
                     [c.user.firstName, c.user.lastName].filter(Boolean).join(' ') || 'Candidate',
-                  originalName: c.resumeOriginalName,
-                  applicationId: null,
+                  originalName,
+                  applicationId: sent?.applicationId ?? null,
                   channel: 'bulk',
                 });
                 fileBuffer = stamped.buffer;
@@ -445,7 +422,8 @@ export async function handleDataExport(job: Job<DataExportJob>) {
 /**
  * Cleanup handler — deletes export files older than EXPORT_DELETE_DAYS (a day
  * after the page stops offering them), from `exports/` (CSV/XLSX) and
- * `resume-exports/` (ZIP), in whichever bucket they are.
+ * `resume-exports/` (ZIP), in whichever bucket they are, and the account data
+ * downloads whose week is up (services/account-export).
  */
 export async function handleExportCleanup(
   job: Job
@@ -454,7 +432,9 @@ export async function handleExportCleanup(
   const timeoutId = setTimeout(() => {}, CLEANUP_TIMEOUT_MS);
   try {
     logger.info(`Processing export cleanup ${job.id}`);
-    const deleted = await deleteOldExports();
+    // "Download my data" files past their week, with the employers' exports
+    const { deleteExpiredAccountExports } = await import('../services/account-export/requests');
+    const deleted = (await deleteOldExports()) + (await deleteExpiredAccountExports());
     logger.info(
       `Export cleanup completed: deleted ${deleted} file(s) older than ${EXPORT_DELETE_DAYS} days`
     );

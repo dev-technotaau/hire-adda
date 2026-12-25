@@ -16,6 +16,7 @@ import { useBillingAccess } from '@/hooks/use-billing-access';
 import { useListHref } from '@/hooks/use-url-state';
 import { orderService } from '@/services/order.service';
 import { formatPaise } from '@/types/billing';
+import { checkoutHref, orderPlanName } from '@/lib/plan-terms';
 import { ROUTES } from '@/constants/routes';
 import type { OrderDetail, OrderStatus } from '@/types/order';
 import { REFUND_STATUS_LABEL } from '@/types/refund';
@@ -206,7 +207,7 @@ export default function OrderDetailPage() {
           <Card padding="lg" className="min-w-0">
             <h2 className="text-base font-semibold text-[var(--text)]">Order details</h2>
             <div className="mt-3 space-y-2 text-sm">
-              <Row k="Plan" v={order.plan?.name ?? 'Plan'} />
+              <Row k="Plan" v={orderPlanName(order) ?? 'Plan'} />
               <Row k="Plan code" v={order.plan?.code ?? '—'} />
               {(order.quantity ?? 1) > 1 && <Row k="Quantity" v={`× ${order.quantity}`} />}
               <Row k="Place of supply" v={order.placeOfSupplyState ?? '—'} />
@@ -374,7 +375,10 @@ export default function OrderDetailPage() {
                 order.status === 'CANCELLED') &&
                 order.plan?.code &&
                 billing.canManage && (
-                  <Link href={`/billing/checkout/${order.plan.code}`} className="block">
+                  <Link
+                    href={checkoutHref(order.plan.code, order.termMonths ?? 1)}
+                    className="block"
+                  >
                     <Button variant="primary" className="w-full">
                       Buy this plan again
                     </Button>

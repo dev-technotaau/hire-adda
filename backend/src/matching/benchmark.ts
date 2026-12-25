@@ -8,8 +8,8 @@
  * - must-have skills: how many it asks beside them;
  * - applicant quality: its share of good matches (55%+) among its
  *   applicants, beside theirs (jobs here with enough scored applicants);
- * - interest: its applications per view, beside theirs (jobs here with
- *   enough views).
+ * - interest: its applications per visit, beside theirs (jobs here with
+ *   enough visits).
  *
  * A measure with fewer than BENCHMARK_MIN jobs to compare with, or a job
  * with too little of its own yet, says so instead. Kept a day per version of
@@ -65,7 +65,7 @@ export interface JobBenchmark {
 const BENCHMARK_MIN = 5;
 /** A job's applicants are compared from this many scored ones. */
 const APPLICANTS_MIN = 5;
-/** A job's interest is compared from this many views. */
+/** A job's interest is compared from this many visits to its page. */
 const VIEWS_MIN = 30;
 /** How long a job's comparison is kept (seconds). */
 const BENCHMARK_TTL = 24 * 60 * 60;
@@ -423,7 +423,7 @@ export async function jobBenchmark(jobId: string): Promise<JobBenchmark | null> 
   } else {
     measures.push(
       measure('interest', 'Interest', 'higher', null, INTEREST_TEXT, {
-        tooFewText: 'Too few views yet to compare',
+        tooFewText: 'Too few visits yet to compare',
       })
     );
   }

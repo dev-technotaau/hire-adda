@@ -19,13 +19,16 @@ import Modal from '@/components/ui/Modal';
 import PhoneInput from '@/components/ui/PhoneInput';
 import Tabs from '@/components/ui/Tabs';
 import { showToast } from '@/components/ui/Toast';
+import DeleteAccountCard from '@/components/settings/DeleteAccountCard';
 import DigestPreferences, { type DigestPrefsValue } from '@/components/settings/DigestPreferences';
+import DownloadMyDataCard from '@/components/settings/DownloadMyDataCard';
 import Tooltip from '@/components/ui/Tooltip';
 import { QUERY_KEYS } from '@/constants/config';
 import { ROUTES } from '@/constants/routes';
 import { useAuth } from '@/hooks/use-auth';
 import { useOtpConfig } from '@/hooks/use-otp-config';
 import { usePasswordRules } from '@/hooks/use-security-config';
+import { useUrlParam } from '@/hooks/use-url-state';
 import { formatRelativeDate } from '@/lib/utils';
 import { authService } from '@/services/auth.service';
 import { employerService } from '@/services/employer.service';
@@ -50,7 +53,6 @@ import {
   Check,
   CheckCircle,
   Copy,
-  Download,
   Eye,
   FileText,
   Fingerprint,
@@ -69,7 +71,6 @@ import {
   User,
 } from 'lucide-react';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 
 const TABS = [
@@ -80,32 +81,18 @@ const TABS = [
   { key: 'privacy', label: 'Privacy' },
   { key: 'legal', label: 'Legal' },
 ];
+const TAB_KEYS = TABS.map((t) => t.key);
 
 export default function EmployerSettingsPage() {
   const { user } = useAuth();
   const team = useTeamContext();
-  // Company-wide settings follow the team role: webhooks are integrations,
-  // privacy is the company page's
-  const tabs = TABS.filter((t) =>
-    t.key === 'webhooks'
-      ? team.can('integrations.manage')
-      : t.key === 'privacy'
-        ? team.can('company.edit')
-        : true,
-  );
-  const searchParams = useSearchParams();
-  const tabParam = searchParams.get('tab');
-  const [chosenTab, setActiveTab] = useState(() =>
-    tabParam && TABS.some((t) => t.key === tabParam) ? tabParam : 'account',
-  );
+  // Company-wide settings follow the team role: webhooks are integrations, and
+  // on Privacy the company page's switch (everyone can download their own data)
+  const tabs = TABS.filter((t) => t.key !== 'webhooks' || team.can('integrations.manage'));
+  // In the address, so a link to another tab from this page (the delete
+  // dialog's "Download your data") opens it too
+  const [chosenTab, setActiveTab] = useUrlParam('tab', 'account', TAB_KEYS);
   const activeTab = tabs.some((t) => t.key === chosenTab) ? chosenTab : 'account';
-
-  const handleTabChange = (tab: string) => {
-    setActiveTab(tab);
-    const url = new URL(window.location.href);
-    url.searchParams.set('tab', tab);
-    window.history.replaceState({}, '', url.toString());
-  };
 
   return (
     <DashboardLayout requiredRole={['EMPLOYER']}>
@@ -117,12 +104,17 @@ export default function EmployerSettingsPage() {
           </p>
         </div>
 
-        <Tabs tabs={tabs} activeTab={activeTab} onChange={handleTabChange}>
+        <Tabs tabs={tabs} activeTab={activeTab} onChange={setActiveTab}>
           {activeTab === 'account' && <AccountTab />}
           {activeTab === 'security' && <SecurityTab user={user} />}
           {activeTab === 'webhooks' && <WebhooksTab />}
           {activeTab === 'notifications' && <NotificationsTab />}
-          {activeTab === 'privacy' && <PrivacyTab />}
+          {activeTab === 'privacy' && (
+            <div className="space-y-6">
+              {team.can('company.edit') && <CompanyPrivacySection />}
+              <DownloadMyDataCard />
+            </div>
+          )}
           {activeTab === 'legal' && <LegalTab />}
         </Tabs>
       </div>
@@ -142,7 +134,7 @@ function AccountTab() {
       <MobileNumberSection />
       <WhatsAppVerificationSection />
       <ChangePasswordSection />
-      <DangerZoneSection />
+      <DeleteAccountCard />
     </div>
   );
 }
@@ -1215,114 +1207,6 @@ function ChangePasswordSection() {
   );
 }
 
-function DangerZoneSection() {
-  const [showDeleteModal, setShowDeleteModal] = useState(false);
-  const [confirmText, setConfirmText] = useState('');
-  const team = useTeamContext();
-
-  return (
-    <>
-      <Card variant="bordered" className="border-opacity-30 border-[var(--error)]">
-        <div className="mb-4 flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[var(--error-light)]">
-            <Trash2 className="text-error h-5 w-5" />
-          </div>
-          <div>
-            <h2 className="text-error text-lg font-semibold">Danger Zone</h2>
-            <p className="text-sm text-[var(--text-secondary)]">
-              Irreversible and destructive actions
-            </p>
-          </div>
-        </div>
-
-        <div className="border-opacity-30 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--error)] p-4">
-          <div>
-            <p className="font-medium text-[var(--text)]">Delete Account</p>
-            <p className="text-sm text-[var(--text-secondary)]">
-              Permanently delete your account, job postings, and all associated data. This action
-              cannot be undone.
-            </p>
-            {team.isOwner && (team.data?.seats?.used ?? 1) > 1 && (
-              <p className="mt-1 text-sm text-amber-700">
-                {team.context?.company.name} has team members: hand the company over to one of them
-                (Team → Members) before deleting your account.
-              </p>
-            )}
-            {team.isMember && (
-              <p className="mt-1 text-sm text-[var(--text-secondary)]">
-                Your seat on {team.context?.company.name}&apos;s team ends; the company&apos;s jobs
-                and data stay with it.
-              </p>
-            )}
-          </div>
-          <Button
-            variant="destructive"
-            size="sm"
-            leftIcon={<Trash2 className="h-4 w-4" />}
-            onClick={() => setShowDeleteModal(true)}
-            tooltip="Permanently delete your account"
-          >
-            Delete Account
-          </Button>
-        </div>
-      </Card>
-
-      <Modal
-        isOpen={showDeleteModal}
-        onClose={() => {
-          setShowDeleteModal(false);
-          setConfirmText('');
-        }}
-        title="Delete Account"
-        size="sm"
-        footer={
-          <div className="flex justify-end gap-3">
-            <Button
-              variant="outline"
-              onClick={() => {
-                setShowDeleteModal(false);
-                setConfirmText('');
-              }}
-              tooltip="Cancel account deletion"
-            >
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              disabled={confirmText !== 'DELETE'}
-              tooltip="Permanently delete your account"
-              onClick={() => {
-                showToast.info('Account deletion is not yet available. Please contact support.');
-                setShowDeleteModal(false);
-                setConfirmText('');
-              }}
-            >
-              Delete Account
-            </Button>
-          </div>
-        }
-      >
-        <div className="space-y-4">
-          <div className="flex items-start gap-3">
-            <AlertTriangle className="text-error h-5 w-5 shrink-0" />
-            <p className="text-sm text-[var(--text-secondary)]">
-              This action is <strong className="text-error">permanent</strong> and cannot be undone.
-              All your data, including your company profile, job postings, and applications will be
-              permanently deleted.
-            </p>
-          </div>
-          <Input
-            label='Type "DELETE" to confirm'
-            value={confirmText}
-            onChange={(e) => setConfirmText(e.target.value)}
-            placeholder="DELETE"
-          />
-        </div>
-      </Modal>
-    </>
-  );
-}
-
 // ---------------------------------------------------------------------------
 // Security Tab
 // ---------------------------------------------------------------------------
@@ -2317,10 +2201,10 @@ function NotificationsTab() {
 }
 
 // ---------------------------------------------------------------------------
-// Privacy Tab
+// Privacy Tab: the company page's switch
 // ---------------------------------------------------------------------------
 
-function PrivacyTab() {
+function CompanyPrivacySection() {
   const queryClient = useQueryClient();
   const { data: companyData } = useQuery({
     queryKey: QUERY_KEYS.EMPLOYERS.COMPANY,
@@ -2334,7 +2218,6 @@ function PrivacyTab() {
   const held = Boolean(company?.integrityStatus && company.integrityStatus !== 'CLEAR');
   const [showCompany, setShowCompany] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
-  const [isExporting, setIsExporting] = useState(false);
 
   useEffect(() => {
     setShowCompany(saved);
@@ -2446,45 +2329,6 @@ function PrivacyTab() {
             Save Privacy Settings
           </Button>
         </div>
-      </Card>
-
-      {/* Download My Data */}
-      <Card variant="bordered">
-        <div className="mb-4 flex items-center gap-3">
-          <div className="bg-primary-light flex h-10 w-10 items-center justify-center rounded-lg">
-            <Download className="text-primary h-5 w-5" />
-          </div>
-          <div>
-            <h2 className="text-lg font-semibold text-[var(--text)]">Download My Data</h2>
-            <p className="text-sm text-[var(--text-secondary)]">
-              Export a copy of all your personal data stored on Hire Adda
-            </p>
-          </div>
-        </div>
-        <p className="mb-4 text-sm text-[var(--text-muted)]">
-          You&apos;ll receive a JSON file via email containing your profile, company details, job
-          postings, notifications, and other account data. This may take a few minutes to prepare.
-        </p>
-        <Button
-          variant="outline"
-          isLoading={isExporting}
-          onClick={async () => {
-            setIsExporting(true);
-            try {
-              await authService.exportMyData();
-              showToast.success('Data export requested! Check your email shortly.');
-            } catch (err) {
-              const error = err as ApiError;
-              showToast.error(error.message || 'Failed to request data export');
-            } finally {
-              setIsExporting(false);
-            }
-          }}
-          tooltip="Export your data as JSON"
-        >
-          <Download className="mr-1.5 h-4 w-4" />
-          Request Data Export
-        </Button>
       </Card>
     </div>
   );

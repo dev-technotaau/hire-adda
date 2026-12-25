@@ -1964,28 +1964,34 @@ export const PERMISSION_TREE: PermissionNode[] = [
     children: [
       {
         segment: 'overview',
-        label: 'Overview dashboard',
-        description: 'The headline admin dashboard stats.',
+        label: 'Overview',
+        description:
+          'The Analytics page: its overview, how much every feature is used and the messages sent. The other tabs go by the permission of what they show. Also the sign-ups and applications on the dashboard.',
       },
       {
         segment: 'users',
         label: 'User analytics',
-        description: 'Signup, activation and retention metrics.',
+        description:
+          'The Candidates and Employers tabs of the Analytics page: who joins, how far they get, who comes back and who they are.',
       },
-      { segment: 'jobs', label: 'Job analytics', description: 'Posting and fill-rate metrics.' },
+      {
+        segment: 'jobs',
+        label: 'Job analytics',
+        description:
+          'The Jobs tab of the Analytics page: what is open, what arrives and closes, and what it pays.',
+      },
       {
         segment: 'applications',
         label: 'Application analytics',
-        description: 'Funnel and conversion metrics.',
+        description:
+          'The Applications tab of the Analytics page: applications here and on employers’ own sites, how fast they are answered and what follows.',
       },
-      // No `revenue` node: the admin analytics service returns no monetisation
-      // data at all (revenue lives entirely behind `billing.dashboard`), so
-      // this was an inert toggle the Access Matrix presented as real. Add it
-      // back if and when analytics starts carrying revenue figures.
+      // No `revenue` node: the Analytics page's Money tab goes by
+      // `billing.dashboard`, as every figure of money does.
       {
         segment: 'live',
         label: 'Live counters',
-        description: 'Real-time online users and activity counters.',
+        description: 'Who is on the site at this moment (the staff dashboard).',
       },
       {
         segment: 'trending',
@@ -2029,9 +2035,8 @@ export const PERMISSION_TREE: PermissionNode[] = [
         description:
           'What AI agents ask of the website’s agent features (/super-admin/ai-agents): searches, pages read as Markdown, MCP calls and the discovery files; which agents ask, what they got, fallbacks and their reasons, tokens saved, speed, a live view and the events themselves, with CSV export. Reading or exporting the events list is in the audit trail.',
       },
-      // Analytics exports are gated by `reports.exports.*` (the endpoints
-      // live on the reports router), so a second `analytics.export` node
-      // would be an inert duplicate. Deliberately absent.
+      // No `export` node: downloads are gated by `reports.exports.*`, the
+      // Analytics page's own by `reports.exports.analytics`.
     ],
   },
 

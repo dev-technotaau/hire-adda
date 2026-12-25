@@ -108,7 +108,8 @@ const KIND_CONFIG: Record<BillingNotificationKind, KindConfig> = {
 // =====================================================================
 
 export interface SendBillingNotificationArgs {
-  userId: string;
+  /** Null: the buyer deleted their account (their orders stay), so nobody is told */
+  userId: string | null;
   kind: BillingNotificationKind;
   /** ORDER | SUBSCRIPTION | INVOICE | REFUND | ENTITLEMENT | QUOTE | OFFER */
   refType: string;
@@ -127,6 +128,8 @@ export interface SendBillingNotificationArgs {
 export async function sendBillingNotification(
   args: SendBillingNotificationArgs
 ): Promise<{ sent: boolean; deduplicated: boolean }> {
+  const { userId } = args;
+  if (!userId) return { sent: false, deduplicated: false };
   const config = KIND_CONFIG[args.kind];
   const channels = args.channels ?? config.channels;
 
@@ -140,7 +143,7 @@ export async function sendBillingNotification(
   // window; and a call without metadata wrote no rows at all (a plain null
   // Json value is refused), so it was never deduplicated.
   const rows = channels.map((c) => ({
-    userId: args.userId,
+    userId,
     kind: args.kind,
     refType: args.refType,
     refId: args.refId,
@@ -168,7 +171,7 @@ export async function sendBillingNotification(
 
   // Render channel-specific templates from billing template files
   const rendered = await renderBillingTemplates({
-    userId: args.userId,
+    userId,
     kind: args.kind,
     title: args.title,
     message: args.message,
@@ -180,7 +183,7 @@ export async function sendBillingNotification(
   const { notificationService } = await import('./notification.service');
   await notificationService
     .send({
-      userId: args.userId,
+      userId,
       title: args.title,
       message: args.message,
       type: config.type,
@@ -195,8 +198,8 @@ export async function sendBillingNotification(
 
   // Kafka emission for analytics consumers
   const topic = mapKindToTopic(args.kind);
-  void publishEvent(topic, args.userId, {
-    userId: args.userId,
+  void publishEvent(topic, userId, {
+    userId,
     kind: args.kind,
     refType: args.refType,
     refId: args.refId,
@@ -209,7 +212,7 @@ export async function sendBillingNotification(
     const meta = (args.metadata ?? {}) as Record<string, unknown>;
     await enqueueBillingBigQueryEvent({
       eventType: topic,
-      userId: args.userId,
+      userId,
       refType: args.refType,
       refId: args.refId,
       amountPaise: typeof meta.totalPaise === 'number' ? meta.totalPaise : undefined,
@@ -554,6 +557,8 @@ async function renderBillingTemplates(args: RenderArgs): Promise<RenderedTemplat
         expiresAt: validUntilStr,
         renewUrl: link,
         oneTime: meta.oneTime === true,
+        daysAddUp: meta.daysAddUp === true,
+        longerOption: typeof meta.longerOption === 'string' ? meta.longerOption : undefined,
       });
       if (emailDest) {
         out.emailOptions = { to: emailDest, subject: e.subject, html: e.html, text: e.text };
@@ -570,7 +575,12 @@ async function renderBillingTemplates(args: RenderArgs): Promise<RenderedTemplat
       break;
     }
     case BillingNotificationKind.PLAN_EXPIRED: {
-      const e = billingEmail.planExpiredEmail({ name, planName, renewUrl: link });
+      const e = billingEmail.planExpiredEmail({
+        name,
+        planName,
+        renewUrl: link,
+        longerOption: typeof meta.longerOption === 'string' ? meta.longerOption : undefined,
+      });
       if (emailDest) {
         out.emailOptions = { to: emailDest, subject: e.subject, html: e.html, text: e.text };
       }

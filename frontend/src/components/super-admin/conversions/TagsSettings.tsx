@@ -9,6 +9,8 @@ import Switch from '@/components/ui/Switch';
 import { showToast } from '@/components/ui/Toast';
 import { fmtNum, fmtPct } from '@/components/super-admin/resume-insights/Overview';
 import { Panel } from '@/components/super-admin/search-insights/Overview';
+import { CHOICE_LABEL } from '@/components/super-admin/visits/labels';
+import { fmtCount } from '@/components/super-admin/visits/viz';
 import {
   META_EVENTS,
   PINTEREST_EVENTS,
@@ -155,22 +157,12 @@ const AD_CONVERSIONS = [
   'vendor_lead',
 ];
 
-const CONSENT_LABEL: Record<string, string> = {
-  all: 'Accepted all',
-  analytics: 'Analytics only',
-  marketing: 'Marketing only',
-  none: 'Declined',
-  unset: 'Not chosen yet',
-  signal: 'Browser asked not to track',
-  unknown: 'Unknown',
-};
-
 function Health({ data }: { data: TagHealthReport }) {
   return (
-    <div className="grid gap-6 lg:grid-cols-2">
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
       <Panel
         title="Which tags loaded"
-        note={`Checked a few seconds into ${fmtNum(data.checkedVisits)} visits. Google's tags, Meta's pixel and Cloudflare's beacon count only once their script ran, so the gap to the visits with consent is mostly ad blockers. Cloudflare and PostHog also run without consent (no cookies), so they reach more visits than the rest.`}
+        note={`Checked a few seconds into ${fmtCount(data.checkedVisits, 'visit')}. Google's tags, Meta's pixel and Cloudflare's beacon count only once their script ran, so the gap to the visits with consent is mostly ad blockers. Cloudflare and PostHog also run without consent (no cookies), so they reach more visits than the rest.`}
       >
         {data.tags.length ? (
           <ul className="space-y-2">
@@ -201,14 +193,14 @@ function Health({ data }: { data: TagHealthReport }) {
       </Panel>
       <Panel
         title="Consent"
-        note={`${fmtNum(data.choices.total)} cookie choices saved in the period: ${fmtNum(data.choices.analytics)} allowed analytics, ${fmtNum(data.choices.marketing)} allowed marketing.`}
+        note={`The choice in force a few seconds into the visit. ${fmtCount(data.choices.total, 'choice was', 'choices were')} saved in the period: ${fmtNum(data.choices.analytics)} allowed analytics, ${fmtNum(data.choices.marketing)} allowed marketing.`}
       >
         {data.consent.length ? (
           <table className="w-full">
             <tbody>
               {data.consent.map((c) => (
                 <tr key={c.choice} className="border-t border-[var(--border)] first:border-t-0">
-                  <td className={td}>{CONSENT_LABEL[c.choice] ?? c.choice}</td>
+                  <td className={td}>{CHOICE_LABEL[c.choice] ?? c.choice}</td>
                   <td className={`${td} text-right tabular-nums`}>{fmtNum(c.visits)}</td>
                   <td className={`${td} text-right tabular-nums`}>{fmtPct(c.share)}</td>
                 </tr>

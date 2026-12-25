@@ -63,13 +63,13 @@ const EVENT_TO_TOPIC: Record<KafkaTopics, string> = {
  * Publish an event to the appropriate consolidated Kafka topic.
  * The eventType is embedded in the message payload for consumer-side routing.
  */
-export const publishEvent = async (
+export const sendEvent = async (
   eventType: KafkaTopics,
   key: string,
   data: any,
   /** skipWebhooks: a replay re-publishes an event its webhooks already announced */
   opts: { skipWebhooks?: boolean } = {}
-): Promise<void> => {
+): Promise<boolean> => {
   // Webhooks (services/webhooks/emit.ts, 11 Nov 2026) go from here, whether or
   // not Kafka takes the event: before, the Kafka consumer sent them, and an
   // event Kafka didn't take was never announced. Loaded on first use.
@@ -81,7 +81,7 @@ export const publishEvent = async (
 
   if (!producer) {
     logger.debug(`Kafka producer not available - skipping event: ${eventType}`);
-    return;
+    return false;
   }
 
   const topic = EVENT_TO_TOPIC[eventType];
@@ -119,6 +119,7 @@ export const publishEvent = async (
     void import('../services/kafka-replay.service')
       .then(({ kafkaReplayService }) => kafkaReplayService.storeEvent(eventType, key, payload))
       .catch(() => {});
+    return true;
   } catch (error: any) {
     // If disconnected, reconnect once and retry
     if (error?.name === 'KafkaJSError' && error?.message?.includes('disconnected')) {
@@ -126,13 +127,19 @@ export const publishEvent = async (
         await producer.connect();
         await producer.send(message);
         logger.debug(`Kafka event published (after reconnect): ${eventType} → ${topic} [${key}]`);
-        return;
+        return true;
       } catch (retryError) {
         logger.error(`Failed to publish Kafka event ${eventType} after reconnect:`, retryError);
-        return;
+        return false;
       }
     }
     // Non-disconnection errors — log and move on
     logger.error(`Failed to publish Kafka event ${eventType}:`, error);
+    return false;
   }
+};
+
+/** Announce something that happened. It never throws: the action itself is done. */
+export const publishEvent = async (...args: Parameters<typeof sendEvent>): Promise<void> => {
+  await sendEvent(...args);
 };

@@ -15,6 +15,7 @@ import {
   type PremiumCapability,
 } from './catalog';
 import { PREMIUM_ART } from './premium-art';
+import PremiumOffer from '@/components/billing/plan-terms/PremiumOffer';
 
 /**
  * CandidatePremiumShowcase (20 Nov 2026): every Candidate Premium capability
@@ -375,7 +376,7 @@ const COPY: Record<Mode, { badge: string; title: string; subtitle: string }> = {
     badge: 'Candidate Premium',
     title: 'Get understood, not just matched',
     subtitle:
-      'Premium shows you exactly how you fit every job and what would make you fit better, tells you first about the jobs that fit you best, and puts you ahead when recruiters look. ₹199 for 30 days.',
+      'Premium shows you exactly how you fit every job and what would make you fit better, tells you first about the jobs that fit you best, and puts you ahead when recruiters look.',
   },
   buy: {
     badge: 'Everything in Premium',
@@ -459,6 +460,17 @@ export default function CandidatePremiumShowcase({
             {subtitle ?? copy.subtitle}
           </p>
         </motion.div>
+
+        {/* What it costs, for one month or several (the sign-in and sign-up
+            pages; the pricing pages have the plan's own card) */}
+        {mode === 'discover' && (
+          <PremiumOffer
+            className="mt-10"
+            hrefFor={(months) =>
+              `${ROUTES.BILLING.PRICING_CANDIDATE}${months > 1 ? `?months=${months}` : ''}#candidate_premium`
+            }
+          />
+        )}
 
         <div
           className={cn(

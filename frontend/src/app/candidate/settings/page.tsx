@@ -19,13 +19,16 @@ import Modal from '@/components/ui/Modal';
 import PhoneInput from '@/components/ui/PhoneInput';
 import Tabs from '@/components/ui/Tabs';
 import { showToast } from '@/components/ui/Toast';
+import DeleteAccountCard from '@/components/settings/DeleteAccountCard';
 import DigestPreferences, { type DigestPrefsValue } from '@/components/settings/DigestPreferences';
+import DownloadMyDataCard from '@/components/settings/DownloadMyDataCard';
 import Tooltip from '@/components/ui/Tooltip';
 import { QUERY_KEYS } from '@/constants/config';
 import { ROUTES } from '@/constants/routes';
 import { useAuth } from '@/hooks/use-auth';
 import { useOtpConfig } from '@/hooks/use-otp-config';
 import { usePasswordRules } from '@/hooks/use-security-config';
+import { useUrlParam } from '@/hooks/use-url-state';
 import { formatRelativeDate } from '@/lib/utils';
 import { authService } from '@/services/auth.service';
 import { candidateService } from '@/services/candidate.service';
@@ -41,7 +44,6 @@ import {
   Check,
   CheckCircle,
   Copy,
-  Download,
   Eye,
   EyeOff,
   FileText,
@@ -61,7 +63,6 @@ import {
   Users,
 } from 'lucide-react';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 
 const TABS = [
@@ -71,6 +72,7 @@ const TABS = [
   { key: 'privacy', label: 'Privacy' },
   { key: 'legal', label: 'Legal' },
 ];
+const TAB_KEYS = TABS.map((t) => t.key);
 
 /** Who may see the profile (backend candidate-visibility.ts) */
 type ProfileVisibility = 'EMPLOYERS' | 'PRIVATE';
@@ -78,18 +80,9 @@ type ProfileVisibility = 'EMPLOYERS' | 'PRIVATE';
 export default function CandidateSettingsPage() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
-  const searchParams = useSearchParams();
-  const tabParam = searchParams.get('tab');
-  const [activeTab, setActiveTab] = useState(() =>
-    tabParam && TABS.some((t) => t.key === tabParam) ? tabParam : 'account',
-  );
-
-  const handleTabChange = (tab: string) => {
-    setActiveTab(tab);
-    const url = new URL(window.location.href);
-    url.searchParams.set('tab', tab);
-    window.history.replaceState({}, '', url.toString());
-  };
+  // In the address, so a link to another tab from this page (the delete
+  // dialog's "Download your data") opens it too
+  const [activeTab, setActiveTab] = useUrlParam('tab', 'account', TAB_KEYS);
 
   return (
     <DashboardLayout requiredRole={['CANDIDATE']}>
@@ -101,7 +94,7 @@ export default function CandidateSettingsPage() {
           </p>
         </div>
 
-        <Tabs tabs={TABS} activeTab={activeTab} onChange={handleTabChange}>
+        <Tabs tabs={TABS} activeTab={activeTab} onChange={setActiveTab}>
           {activeTab === 'account' && <AccountTab />}
           {activeTab === 'security' && <SecurityTab user={user} />}
           {activeTab === 'notifications' && <NotificationsTab />}
@@ -124,7 +117,7 @@ function AccountTab() {
       <MobileNumberSection />
       <WhatsAppVerificationSection />
       <ChangePasswordSection />
-      <DangerZoneSection />
+      <DeleteAccountCard />
     </div>
   );
 }
@@ -879,97 +872,6 @@ function ChangePasswordSection() {
         </div>
       )}
     </Card>
-  );
-}
-
-function DangerZoneSection() {
-  const [showDeleteModal, setShowDeleteModal] = useState(false);
-  const [confirmText, setConfirmText] = useState('');
-
-  return (
-    <>
-      <Card variant="bordered" className="border-opacity-30 border-[var(--error)]">
-        <div className="mb-4 flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[var(--error-light)]">
-            <Trash2 className="text-error h-5 w-5" />
-          </div>
-          <div>
-            <h2 className="text-error text-lg font-semibold">Danger Zone</h2>
-            <p className="text-sm text-[var(--text-secondary)]">
-              Irreversible and destructive actions
-            </p>
-          </div>
-        </div>
-
-        <div className="border-opacity-30 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--error)] p-4">
-          <div>
-            <p className="font-medium text-[var(--text)]">Delete Account</p>
-            <p className="text-sm text-[var(--text-secondary)]">
-              Permanently delete your account and all associated data. This action cannot be undone.
-            </p>
-          </div>
-          <Button
-            variant="destructive"
-            size="sm"
-            leftIcon={<Trash2 className="h-4 w-4" />}
-            onClick={() => setShowDeleteModal(true)}
-            tooltip="Permanently delete your account"
-          >
-            Delete Account
-          </Button>
-        </div>
-      </Card>
-
-      <Modal
-        isOpen={showDeleteModal}
-        onClose={() => {
-          setShowDeleteModal(false);
-          setConfirmText('');
-        }}
-        title="Delete Account"
-        size="sm"
-        footer={
-          <div className="flex justify-end gap-3">
-            <Button
-              variant="outline"
-              onClick={() => {
-                setShowDeleteModal(false);
-                setConfirmText('');
-              }}
-              tooltip="Cancel account deletion"
-            >
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              disabled={confirmText !== 'DELETE'}
-              onClick={() => {
-                showToast.info('Account deletion is not yet available. Please contact support.');
-                setShowDeleteModal(false);
-                setConfirmText('');
-              }}
-              tooltip="Confirm account deletion"
-            >
-              Delete Account
-            </Button>
-          </div>
-        }
-      >
-        <div className="space-y-4">
-          <p className="text-sm text-[var(--text-secondary)]">
-            This action is <strong className="text-error">permanent</strong> and cannot be undone.
-            All your data, including your profile, applications, and saved jobs will be permanently
-            deleted.
-          </p>
-          <Input
-            label='Type "DELETE" to confirm'
-            value={confirmText}
-            onChange={(e) => setConfirmText(e.target.value)}
-            placeholder="DELETE"
-          />
-        </div>
-      </Modal>
-    </>
   );
 }
 
@@ -1952,7 +1854,6 @@ function PrivacyTab() {
   const [profileVisibility, setProfileVisibility] = useState<ProfileVisibility>('EMPLOYERS');
   const [resumeSearchable, setResumeSearchable] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
-  const [isExporting, setIsExporting] = useState(false);
 
   useEffect(() => {
     const p = profileData?.data as unknown as Record<string, unknown> | undefined;
@@ -2101,45 +2002,6 @@ function PrivacyTab() {
         </label>
       </Card>
 
-      {/* Download My Data */}
-      <Card variant="bordered">
-        <div className="mb-4 flex items-center gap-3">
-          <div className="bg-primary-light flex h-10 w-10 items-center justify-center rounded-lg">
-            <Download className="text-primary h-5 w-5" />
-          </div>
-          <div>
-            <h2 className="text-lg font-semibold text-[var(--text)]">Download My Data</h2>
-            <p className="text-sm text-[var(--text-secondary)]">
-              Export a copy of all your personal data stored on Hire Adda
-            </p>
-          </div>
-        </div>
-        <p className="mb-4 text-sm text-[var(--text-muted)]">
-          You&apos;ll receive a JSON file via email containing your profile, applications, saved
-          jobs, notifications, and other account data. This may take a few minutes to prepare.
-        </p>
-        <Button
-          variant="outline"
-          isLoading={isExporting}
-          tooltip="Request a copy of all your personal data"
-          onClick={async () => {
-            setIsExporting(true);
-            try {
-              await authService.exportMyData();
-              showToast.success('Data export requested! Check your email shortly.');
-            } catch (err) {
-              const error = err as ApiError;
-              showToast.error(error.message || 'Failed to request data export');
-            } finally {
-              setIsExporting(false);
-            }
-          }}
-        >
-          <Download className="mr-1.5 h-4 w-4" />
-          Request Data Export
-        </Button>
-      </Card>
-
       {/* Save Button */}
       <div className="flex justify-end">
         <Button
@@ -2151,6 +2013,8 @@ function PrivacyTab() {
           Save Privacy Settings
         </Button>
       </div>
+
+      <DownloadMyDataCard />
     </div>
   );
 }

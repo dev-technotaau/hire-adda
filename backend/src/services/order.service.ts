@@ -14,6 +14,8 @@ import { nextReceiptNumber } from './receipt-sequence.service';
 import { validateCoupon, recordRedemption, pickBestCouponForOrder } from './coupon.service';
 import { gstBuyerOfAddress } from './gst-buyer';
 import { gstinProblem, normalizeGstin } from '../utils/gstin';
+import { monthsLabel, planForTerm, planNameOf } from './plan-terms';
+import { assertAccountStays } from '../account-deletion/terms';
 import { env } from '../config/env';
 import { AppError, NotFoundError, ConflictError, BadRequestError } from '../exceptions';
 import logger from '../config/logger';
@@ -31,6 +33,11 @@ export interface CreateOrderInput {
    * Only plans in MULTI_QUANTITY_PLAN_CODES accept quantity > 1.
    */
   quantity?: number;
+  /**
+   * A longer option of the plan (plan-terms.ts; Candidate Premium: 3 months).
+   * Left out, or 1, for the plan's own length.
+   */
+  months?: number;
   /** Optional billing-address row (must belong to the user). */
   billingAddressId?: string | null;
   /** Optional buyer state code override (used when no billing address yet). */
@@ -87,8 +94,10 @@ function buildRazorpayReceipt(formatted: string): string {
  * order, return that one.
  */
 export async function createOrder(input: CreateOrderInput): Promise<OrderWithRazorpay> {
+  await assertAccountStays(input.userId, 'buy a plan');
   // Idempotency short-circuit — if we've already produced an order for this
   // exact key, reuse it. Avoids double-charging on retried POSTs.
+  const termMonths = input.months && input.months > 1 ? Math.floor(input.months) : null;
   const existing = await prisma.order.findUnique({
     where: { idempotencyKey: input.idempotencyKey },
     include: { plan: true },
@@ -107,7 +116,11 @@ export async function createOrder(input: CreateOrderInput): Promise<OrderWithRaz
     const requestedQty = Number.isFinite(input.quantity)
       ? Math.max(1, Math.floor(input.quantity as number))
       : 1;
-    if (existing.plan.code !== input.planCode || existing.quantity !== requestedQty) {
+    if (
+      existing.plan.code !== input.planCode ||
+      existing.quantity !== requestedQty ||
+      existing.termMonths !== termMonths
+    ) {
       throw new ConflictError(
         'This idempotency key was already used for a different plan/quantity. Use a fresh key.'
       );
@@ -160,6 +173,23 @@ export async function createOrder(input: CreateOrderInput): Promise<OrderWithRaz
     throw new BadRequestError(`Plan ${plan.code} can only be purchased one unit at a time.`);
   }
 
+  // A longer option: the same plan at its price and length from here on
+  const term = termMonths
+    ? await prisma.planTerm.findUnique({
+        where: { planId_months: { planId: plan.id, months: termMonths } },
+      })
+    : null;
+  if (termMonths && !term?.isActive) {
+    throw new BadRequestError(
+      `${plan.name} isn't sold for ${monthsLabel(termMonths)} any more. Reload the page to see what it is sold for.`
+    );
+  }
+  if (term && quantity > 1) {
+    throw new BadRequestError(`Plan ${plan.code} can only be purchased one unit at a time.`);
+  }
+  const sold = planForTerm(plan, term);
+  const soldName = planNameOf({ termMonths, plan });
+
   // Resolve billing address (state code drives CGST/SGST vs IGST).
   let buyerStateCode = input.buyerStateCode;
   const billingAddressId = input.billingAddressId ?? null;
@@ -210,14 +240,14 @@ export async function createOrder(input: CreateOrderInput): Promise<OrderWithRaz
       code: input.couponCode,
       userId: input.userId,
       planCode: plan.code,
-      orderAmountPaise: plan.basePricePaise * quantity,
+      orderAmountPaise: sold.basePricePaise * quantity,
     });
   } else {
     const best = await pickBestCouponForOrder({
       userId: input.userId,
       planId: plan.id,
       planCode: plan.code,
-      orderAmountPaise: plan.basePricePaise * quantity,
+      orderAmountPaise: sold.basePricePaise * quantity,
     });
     if (best) {
       validatedCoupon = {
@@ -230,7 +260,7 @@ export async function createOrder(input: CreateOrderInput): Promise<OrderWithRaz
 
   // Compute pricing — full breakdown including tax split.
   const pricing = computePricing({
-    plan,
+    plan: sold,
     buyerStateCode,
     buyerIsIndian: input.buyerIsIndian ?? true,
     coupon: validatedCoupon?.coupon,
@@ -273,8 +303,9 @@ export async function createOrder(input: CreateOrderInput): Promise<OrderWithRaz
           ...(input.notes ?? {}),
           userId: input.userId,
           planCode: plan.code,
-          planName: plan.name,
+          planName: soldName,
           quantity,
+          ...(termMonths ? { months: termMonths } : {}),
         },
       }),
     { plan: plan.code, amount: pricing.totalPaise, quantity }
@@ -292,10 +323,11 @@ export async function createOrder(input: CreateOrderInput): Promise<OrderWithRaz
       data: {
         userId: input.userId,
         planId: plan.id,
-        planSnapshot: serialisePlan(plan),
+        planSnapshot: serialisePlan(sold),
         couponId: validatedCoupon?.coupon.id ?? null,
         billingAddressId,
         quantity,
+        termMonths,
         originalAmountPaise: pricing.originalAmountPaise,
         discountPaise: pricing.discountPaise,
         prorationPaise: pricing.prorationPaise,
@@ -362,9 +394,16 @@ export async function createOrder(input: CreateOrderInput): Promise<OrderWithRaz
       refType: 'ORDER',
       refId: order.id,
       title: `Order ${order.receiptNumber} created`,
-      message: `Complete your payment of ${formatINR(order.totalPaise)} for ${plan.name}.`,
+      message: `Complete your payment of ${formatINR(order.totalPaise)} for ${soldName}.`,
       link: `/billing/orders/${order.id}`,
-      metadata: { planCode: plan.code, totalPaise: order.totalPaise },
+      // What the email says it is for (it said "your plan, 30 days" for every one)
+      metadata: {
+        planCode: plan.code,
+        planName: soldName,
+        orderId: order.id,
+        validityDays: sold.validityDays ?? 30,
+        totalPaise: order.totalPaise,
+      },
     });
   })().catch((err) => logger.warn('Order-placed notification failed', { err }));
 
@@ -392,6 +431,7 @@ export async function createOrder(input: CreateOrderInput): Promise<OrderWithRaz
       performedBy: input.userId,
       details: {
         planCode: plan.code,
+        ...(termMonths ? { months: termMonths } : {}),
         totalPaise: order.totalPaise,
         couponId: validatedCoupon?.coupon.id ?? null,
         razorpayOrderId: razorpayOrder.id,

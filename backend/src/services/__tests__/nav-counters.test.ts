@@ -37,20 +37,7 @@ const prisma = new Proxy(
   { get: (target, prop: string) => (prop in target ? target[prop] : model(prop)) }
 );
 
-const queue = (key: string, permission: string) => ({
-  key,
-  label: key,
-  permission,
-  count: jest.fn().mockResolvedValue(2),
-});
-const NEEDS_ATTENTION_QUEUES = [
-  queue('assistedHiring', 'assisted_hiring.view'),
-  queue('refundRequests', 'billing.refunds.view'),
-  queue('disputes', 'billing.disputes.view'),
-  queue('quoteRequests', 'billing.quotes.view'),
-  queue('fraudFlags', 'billing.fraud.view'),
-  queue('failedWebhooks', 'billing.webhooks.view'),
-];
+let engineState = 'RUNNING';
 
 jest.mock('../../config/logger', () => ({
   __esModule: true,
@@ -64,7 +51,9 @@ jest.mock('../../middleware/require-permission', () => ({
 jest.mock('../../middleware/team-permission', () => ({
   loadEmployerContext: (...args: unknown[]) => loadEmployerContext(...args),
 }));
-jest.mock('../admin-insights.service', () => ({ NEEDS_ATTENTION_QUEUES }));
+jest.mock('../../ingest/policy/global-settings', () => ({
+  getGlobalSettings: async () => ({ state: engineState }),
+}));
 jest.mock('../gst-recheck.service', () => ({
   dueGstRechecks: jest.fn().mockResolvedValue([{ companyId: 'c1' }]),
 }));
@@ -84,6 +73,10 @@ const STAFF_KEYS = [
   'verifications',
   'gstRechecksDue',
   'jobsToReview',
+  'companyClaims',
+  'companyIntegrity',
+  'reviewsToModerate',
+  'reviewReports',
   'suggestionsToReview',
   'assistedHiring',
   'supportTickets',
@@ -114,7 +107,10 @@ const STAFF_KEYS = [
 beforeEach(() => {
   granted.clear();
   cache.clear();
+  engineState = 'RUNNING';
   models.clear();
+  model('dispute').count.mockResolvedValue(2);
+  model('quoteRequest').count.mockResolvedValue(2);
   jest.clearAllMocks();
   loadEmployerContext.mockResolvedValue(null);
 });
@@ -126,6 +122,20 @@ describe('staff', () => {
     expect(counts.disputes).toBe(2);
     expect(counts.xjSourcesFailing).toBe(1);
     expect(counts.gstRechecksDue).toBe(1);
+  });
+
+  it('calls no source failing while the engine is stopped: they are silent on purpose', async () => {
+    granted.add('external_jobs.sources.view');
+    engineState = 'STOPPED';
+    expect(await navCountersFor(asUser('ADMIN'))).toEqual({ xjSourcesFailing: 0 });
+  });
+
+  it('counts the claims that wait on staff, not those waiting on the claimant', async () => {
+    granted.add('company_claims.view');
+    await navCountersFor(asUser('ADMIN'));
+    expect(model('companyClaim').count).toHaveBeenCalledWith({
+      where: { status: { in: ['SUBMITTED', 'RESUBMITTED'] } },
+    });
   });
 
   it('GSTIN re-checks are counted for super admins only, whatever an admin holds', async () => {
@@ -174,7 +184,7 @@ describe('staff', () => {
     cache.set('nav:count:disputes:all', '7');
     const counts = await navCountersFor(asUser('ADMIN'));
     expect(counts.disputes).toBe(7);
-    expect(NEEDS_ATTENTION_QUEUES.find((q) => q.key === 'disputes')!.count).not.toHaveBeenCalled();
+    expect(model('dispute').count).not.toHaveBeenCalled();
     expect(redis.set).not.toHaveBeenCalledWith(
       'nav:count:disputes:all',
       expect.anything(),

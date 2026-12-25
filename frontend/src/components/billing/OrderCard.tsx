@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { CheckCircle2, Clock, XCircle, RotateCw } from 'lucide-react';
 import type { OrderListItem } from '@/types/order';
 import { formatPaise } from '@/types/billing';
+import { orderPlanName } from '@/lib/plan-terms';
 import {
   BILLING_CARD_INTERACTIVE,
   BILLING_CARD_SHELL,
@@ -102,7 +103,7 @@ const STATUS_TONE: Record<
 export default function OrderCard({ order, href }: Props) {
   const tone = STATUS_TONE[order.status] ?? STATUS_TONE.CREATED;
   const Icon = tone.icon;
-  const planName = order.plan?.name ?? 'Plan purchase';
+  const planName = orderPlanName(order) ?? 'Plan purchase';
   const styles = getBillingTone(tone.tone);
 
   const inner = (

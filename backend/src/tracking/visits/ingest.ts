@@ -5,7 +5,9 @@
  *
  * A page view is sent when the page shows (`start`) and again when it is
  * left or hidden (`leave`, with how long it held the visitor, the scroll, the
- * clicks, the errors and the Web Vitals). Both carry the page's own id: the
+ * clicks, the errors and the Web Vitals), and once more when the visitor first
+ * moves, touches or presses something (`acted`): what a robot never does
+ * (tracking/real-visits.ts). All carry the page's own id: the
  * first to arrive makes the row, the next only adds to it (time, scroll and
  * counts never go down), so a lost or late beacon costs nothing. An id can't
  * be moved to another visit. Robots and the switched-off first-party record
@@ -60,6 +62,8 @@ export const pageViewSchema = z.object({
   scroll: z.number().int().min(0).max(100).optional(),
   docH: z.number().int().min(0).max(5_000_000).optional(),
   clicks: count.optional(),
+  /** The mouse moved, or a key, a wheel or a finger was used on it */
+  acted: z.boolean().optional(),
   rage: count.optional(),
   dead: count.optional(),
   errors: count.optional(),
@@ -175,6 +179,7 @@ export function pageViewRow(beacon: PageViewBeacon, sender: ViewSender, now = ne
     maxScroll: beacon.scroll ?? 0,
     docHeight: beacon.docH ?? null,
     clicks: beacon.clicks ?? 0,
+    acted: beacon.acted ?? null,
     rageClicks: beacon.rage ?? 0,
     deadClicks: beacon.dead ?? 0,
     jsErrors: beacon.errors ?? 0,
@@ -210,7 +215,7 @@ export async function recordPageViews(rows: Row[]): Promise<number> {
         "seq", "entry", "fromPath", "viaCta", "viaLabel", "viaPlace", "referrer", "utmSource",
         "utmMedium", "utmCampaign", "utmTerm", "utmContent", "clickIdType", "landingPath",
         "channel", "device", "browser", "os", "viewport", "country", "region", "city", "geoLat",
-        "geoLon", "status", "activeMs", "durationMs", "maxScroll", "docHeight", "clicks",
+        "geoLon", "status", "activeMs", "durationMs", "maxScroll", "docHeight", "clicks", "acted",
         "rageClicks", "deadClicks", "jsErrors", "lcpMs", "inpMs", "cls", "ttfbMs", "fcpMs",
         "nextPath", "exitKind", "leftAt", "createdAt"
       ) VALUES (
@@ -220,7 +225,7 @@ export async function recordPageViews(rows: Row[]): Promise<number> {
         ${r.utmCampaign}, ${r.utmTerm}, ${r.utmContent}, ${r.clickIdType}, ${r.landingPath},
         ${r.channel}, ${r.device}, ${r.browser}, ${r.os}, ${r.viewport}, ${r.country},
         ${r.region}, ${r.city}, ${r.geoLat}, ${r.geoLon}, ${r.status}, ${r.activeMs},
-        ${r.durationMs}, ${r.maxScroll}, ${r.docHeight}, ${r.clicks}, ${r.rageClicks},
+        ${r.durationMs}, ${r.maxScroll}, ${r.docHeight}, ${r.clicks}, ${r.acted}, ${r.rageClicks},
         ${r.deadClicks}, ${r.jsErrors}, ${r.lcpMs}, ${r.inpMs}, ${r.cls}, ${r.ttfbMs},
         ${r.fcpMs}, ${r.nextPath}, ${r.exitKind}, ${r.leftAt}, ${r.createdAt}
       )
@@ -230,6 +235,7 @@ export async function recordPageViews(rows: Row[]): Promise<number> {
         "maxScroll" = GREATEST("PageView"."maxScroll", EXCLUDED."maxScroll"),
         "docHeight" = COALESCE(EXCLUDED."docHeight", "PageView"."docHeight"),
         "clicks" = GREATEST("PageView"."clicks", EXCLUDED."clicks"),
+        "acted" = GREATEST("PageView"."acted", EXCLUDED."acted"),
         "rageClicks" = GREATEST("PageView"."rageClicks", EXCLUDED."rageClicks"),
         "deadClicks" = GREATEST("PageView"."deadClicks", EXCLUDED."deadClicks"),
         "jsErrors" = GREATEST("PageView"."jsErrors", EXCLUDED."jsErrors"),

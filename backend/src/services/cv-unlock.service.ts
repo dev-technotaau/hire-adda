@@ -263,6 +263,69 @@ export async function unlockForPipeline(args: {
 }
 
 /**
+ * Of these candidates, the ones the employer's company has from the CV
+ * database: it spent a CV unlock on them, or Hire Adda's Assisted Hiring team
+ * delivered them to it (the Assisted Hiring order paid for the shortlist).
+ */
+async function haveFromCvDatabase(
+  employerUserId: string,
+  candidateUserIds: string[]
+): Promise<Set<string>> {
+  const unlockWhere = await companyUnlockWhere(employerUserId);
+  const [unlocked, delivered] = await Promise.all([
+    prisma.resourceLedger.findMany({
+      where: { ...unlockWhere, refId: { in: candidateUserIds } },
+      select: { refId: true },
+    }),
+    prisma.assistedHiringMatchedProfile.findMany({
+      where: {
+        candidateUserId: { in: candidateUserIds },
+        deliveredAt: { not: null },
+        request: {
+          OR: [
+            { company: companyAccessWhere(employerUserId) },
+            { companyId: null, employerId: employerUserId },
+          ],
+        },
+      },
+      select: { candidateUserId: true },
+      distinct: ['candidateUserId'],
+    }),
+  ]);
+  const have = new Set<string>();
+  for (const r of unlocked) if (r.refId) have.add(r.refId);
+  for (const d of delivered) if (d.candidateUserId) have.add(d.candidateUserId);
+  return have;
+}
+
+/**
+ * Whether the employer may open this candidate's resume as it is today, not
+ * only the one they sent with an application (sent-resume.ts): its plan
+ * unlocks every candidate, or it has them from the CV database. An
+ * application alone shares the resume sent. Fails closed.
+ */
+export async function mayOpenCurrentCv(
+  employerUserId: string,
+  candidateUserId: string
+): Promise<boolean> {
+  try {
+    const snapshot = await getActiveEntitlementsForUser(employerUserId);
+    if (snapshot.features['feature.cv_unlock_unlimited']) return true;
+  } catch {
+    /* fall through to the per-candidate check */
+  }
+  try {
+    return (await haveFromCvDatabase(employerUserId, [candidateUserId])).has(candidateUserId);
+  } catch (err) {
+    logger.warn('Current resume check failed — defaulting to the one sent', {
+      employerUserId,
+      err: err instanceof Error ? err.message : err,
+    });
+    return false;
+  }
+}
+
+/**
  * Resolve which of `candidateUserIds` this employer may see contact
  * details (email/phone) for. Contact visibility is the product CV-unlock
  * paywall — a candidate's contacts are visible iff one of:
@@ -296,12 +359,9 @@ export async function getContactVisibilitySet(
   if (candidateUserIds.length === 0) return { all: false, visible };
 
   try {
-    const unlockWhere = await companyUnlockWhere(employerUserId);
-    const [unlocked, applicants, delivered] = await Promise.all([
-      prisma.resourceLedger.findMany({
-        where: { ...unlockWhere, refId: { in: candidateUserIds } },
-        select: { refId: true },
-      }),
+    const [have, applicants] = await Promise.all([
+      // 2 and 4. An unlock, or an Assisted Hiring delivery
+      haveFromCvDatabase(employerUserId, candidateUserIds),
       // 3. Their own application to one of its jobs, while that job is open
       prisma.jobApplication.findMany({
         where: {
@@ -311,25 +371,9 @@ export async function getContactVisibilitySet(
         select: { candidate: { select: { userId: true } } },
         distinct: ['candidateId'],
       }),
-      // 4. Assisted Hiring delivered them to the company (the order paid for it)
-      prisma.assistedHiringMatchedProfile.findMany({
-        where: {
-          candidateUserId: { in: candidateUserIds },
-          deliveredAt: { not: null },
-          request: {
-            OR: [
-              { company: companyAccessWhere(employerUserId) },
-              { companyId: null, employerId: employerUserId },
-            ],
-          },
-        },
-        select: { candidateUserId: true },
-        distinct: ['candidateUserId'],
-      }),
     ]);
-    for (const r of unlocked) if (r.refId) visible.add(r.refId);
+    for (const id of have) visible.add(id);
     for (const a of applicants) visible.add(a.candidate.userId);
-    for (const d of delivered) if (d.candidateUserId) visible.add(d.candidateUserId);
   } catch (err) {
     logger.warn('Contact visibility lookup failed — defaulting to locked', {
       employerUserId,

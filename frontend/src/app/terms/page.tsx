@@ -66,7 +66,7 @@ const sections = [
   {
     title: 'Termination',
     content:
-      'Either party may terminate this agreement at any time. You may deactivate your account through your account settings or by contacting our support team. Hire Adda reserves the right to suspend or terminate your account immediately, without prior notice, if we reasonably believe that you have violated these terms, engaged in fraudulent activity, or pose a risk to other users or the platform. Upon termination, your right to access and use the platform ceases immediately. Provisions of these terms that by their nature should survive termination, including intellectual property, limitation of liability, indemnification, and governing law, shall continue in effect after termination. We may retain certain data as required by law or for legitimate business purposes.',
+      'Either party may terminate this agreement at any time. You may delete your account through your account settings or by contacting our support team. Hire Adda reserves the right to suspend or terminate your account immediately, without prior notice, if we reasonably believe that you have violated these terms, engaged in fraudulent activity, or pose a risk to other users or the platform. Upon termination, your right to access and use the platform ceases immediately. Provisions of these terms that by their nature should survive termination, including intellectual property, limitation of liability, indemnification, and governing law, shall continue in effect after termination. We may retain certain data as required by law or for legitimate business purposes.',
   },
   {
     title: 'Governing Law',

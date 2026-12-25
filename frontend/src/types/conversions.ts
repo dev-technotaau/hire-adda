@@ -8,6 +8,8 @@ export interface ConversionsQuery {
   to?: string;
   device?: 'mobile' | 'tablet' | 'desktop';
   source?: string;
+  /** Every visit, automated ones too; without it, those someone made */
+  visits?: 'all';
   name?: string;
 }
 
@@ -30,12 +32,21 @@ export interface ConversionsOverview {
   previousVisits: number;
   visitors: number;
   conversions: ConversionRow[];
+  /** Visits that converted (signing in doesn't count), and their share of all */
+  convertingVisits: number;
   conversionRate: number | null;
   revenue: number;
   previousRevenue: number;
   signUpsByRole: { role: string; count: number }[];
-  daily: { day: string; visits: number; conversions: Record<string, number> }[];
-  topSources: { source: string; medium: string; visits: number; conversions: number }[];
+  daily: { day: string; conversions: Record<string, number> }[];
+  /** `converting`: visits that converted. One visit can make several conversions */
+  topSources: {
+    source: string;
+    medium: string;
+    visits: number;
+    converting: number;
+    conversions: number;
+  }[];
   consent: { choice: string; visits: number }[];
   devices: { device: string; visits: number; conversions: number }[];
 }
@@ -47,17 +58,23 @@ export interface FunnelSummary {
   completed: number;
   completionRate: number | null;
   previousRate: number | null;
-  biggestDropStep: string | null;
+  /** The step most left at, and how many had got there */
+  biggestDrop: { step: string; left: number; of: number } | null;
 }
 
 export interface FunnelStepReport {
   key: string;
   label: string;
   optional: boolean;
+  /** Everyone who got at least this far: `leftHere` + `skippedHere` + the next step's `journeys` */
   journeys: number;
   fromStart: number | null;
   fromPrevious: number | null;
   leftHere: number;
+  /** Chose "Skip for now" here (onboarding) */
+  skippedHere: number;
+  /** Fewer than `journeys` where some go straight past the step */
+  shownTo: number;
   medianSeconds: number | null;
 }
 
@@ -68,6 +85,10 @@ export interface FunnelReport {
   started: number;
   completed: number;
   completionRate: number | null;
+  /** Each person counted once over all their visits */
+  byPerson: boolean;
+  /** Visits left out: nobody made them */
+  idleVisits: number;
   steps: FunnelStepReport[];
   byDevice: { device: string; started: number; completed: number }[];
   bySource: { source: string; started: number; completed: number }[];
@@ -78,11 +99,15 @@ export interface FunnelReport {
 export interface FormReport {
   form: string;
   label: string;
+  /** Visits: `successes` + `abandons` */
   starts: number;
-  submits: number;
   successes: number;
-  errors: number;
   abandons: number;
+  /** Of `abandons` */
+  leftAfterError: number;
+  skipped: number;
+  /** Times */
+  errors: number;
   completionRate: number | null;
   medianSecondsToSubmit: number | null;
   topErrors: { code: string; count: number }[];
@@ -102,6 +127,8 @@ export interface EventsReport {
   recent: {
     at: string;
     name: string;
+    label: string;
+    byStaff: boolean;
     subject: string | null;
     step: string | null;
     source: string;
@@ -116,6 +143,8 @@ export interface EventsReport {
 export interface AttributionRow {
   key: string;
   visits: number;
+  /** Visits that converted. One visit can make several conversions */
+  converting: number;
   conversions: Record<string, number>;
   total: number;
   revenue: number;
@@ -126,6 +155,7 @@ export interface AttributionReport {
   sources: AttributionRow[];
   campaigns: AttributionRow[];
   landingPages: AttributionRow[];
+  /** Visits from ads, by the click tag they arrived with */
   paidClicks: { type: string; visits: number; conversions: number }[];
 }
 

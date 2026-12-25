@@ -586,7 +586,7 @@ function JobTab({ d }: { d: RecordDetail }) {
               ['Status', <StatusBadge key="s" value={j.status} />],
               ['SEO', SEO_MODE_LABEL[j.seoMode]],
               ['Published', fmtDateTime(j.publishedAt)],
-              ['Views', fmtNum(j.views)],
+              ['Visits', fmtNum(j.views)],
               ['Apply clicks', fmtNum(j._count.outboundClicks)],
               ['Saves', fmtNum(j._count.savedBy)],
               ['Shares', fmtNum(j._count.shares ?? 0)],

@@ -11,7 +11,7 @@ import { validate } from '../validators/validate';
 import { z } from 'zod';
 import * as ctrl from '../controllers/tracking.controller';
 import * as visitsCtrl from '../controllers/visits.controller';
-import { conversionsQuerySchema } from '../tracking/reports';
+import { conversionsQuerySchema } from '../tracking/scope';
 import { trackingSettingsUpdateSchema } from '../tracking/settings';
 import { visitsQuerySchema } from '../tracking/visits/sql';
 import { campaignLinkInputSchema, campaignLinkUpdateSchema } from '../tracking/visits/campaigns';
@@ -59,6 +59,7 @@ const visits = [
   validate({ query: visitsQuerySchema }),
   cache({ ttl: 60 }),
 ];
+router.get('/visits/period', ...visits, visitsCtrl.period);
 router.get('/visits/traffic', ...visits, visitsCtrl.traffic);
 router.get('/visits/pages', ...visits, visitsCtrl.pages);
 router.get('/visits/page', ...visits, visitsCtrl.page);

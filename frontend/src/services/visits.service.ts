@@ -12,6 +12,7 @@ import type {
   LandingReport,
   PageDetail,
   PagesReport,
+  PeriodReport,
   ProblemsReport,
   SessionList,
   SessionTimeline,
@@ -44,6 +45,7 @@ async function read<T>(path: string, q: VisitsQuery = {}): Promise<T> {
 }
 
 export const visitsService = {
+  period: (q: VisitsQuery) => read<PeriodReport>('/period', q),
   traffic: (q: VisitsQuery) => read<TrafficReport>('/traffic', q),
   pages: (q: VisitsQuery) => read<PagesReport>('/pages', q),
   page: (q: VisitsQuery) => read<PageDetail>('/page', q),

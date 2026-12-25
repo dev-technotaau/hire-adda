@@ -675,7 +675,7 @@ visibility, and the engineering standards behind the build.
 - [25.6 Output formats](#256-output-formats)
 - [25.7 Long-running exports and the export monitor](#257-long-running-exports-and-the-export-monitor)
 - [25.8 Recurring reports delivered by email](#258-recurring-reports-delivered-by-email)
-- [25.9 Live counters](#259-live-counters)
+- [25.9 Platform Analytics](#259-platform-analytics)
 - [25.10 The analytics warehouse: Google BigQuery](#2510-the-analytics-warehouse-google-bigquery)
 - [25.11 Operational reporting on the staff themselves](#2511-operational-reporting-on-the-staff-themselves)
 - [25.12 What reporting deliberately will not do](#2512-what-reporting-deliberately-will-not-do)
@@ -1650,7 +1650,7 @@ The nineteen domains, and what each covers:
 | Reports              | 11 permissions | The report builder, its datasets and its export monitor                                   |
 | Vendors              | 9 permissions  | Partner records, verification, visibility, leads and review moderation                    |
 | Reviews              | 7 permissions  | Company review moderation                                                                 |
-| Analytics            | 7 permissions  | Dashboards, live counters, trending data                                                  |
+| Analytics            | 13 permissions | Platform Analytics, search insights, conversions, visitor journeys, AI agents             |
 | Curated listings     | 6 permissions  | The editorial listing and landing-page system                                             |
 | Admin control centre | 6 permissions  | The permission system itself — never grantable                                            |
 | Moderation           | 5 permissions  | The banned-keyword list                                                                   |
@@ -2342,7 +2342,8 @@ but not the boost weight — the boost is spent, not assumed.
 
 #### Profile boost
 
-Candidate Premium costs ₹199 per month and includes a pool of **seven boost days**. The
+Candidate Premium costs ₹199 for 30 days, or ₹499 for 3 months, and includes a pool of **seven
+boost days** a month (21 with the 3-month option, all usable from the first day). The
 candidate spends them one day at a time rather than having the boost run continuously through
 the plan period, which lets them concentrate their visibility on the days they are actually
 looking.
@@ -2398,14 +2399,13 @@ figure honest:
 Tracking never interferes with the read itself. If recording a view fails for any reason, the
 profile still loads.
 
-Candidates see the result in three places:
+Candidates see the result in two places:
 
-- **On the dashboard**, as a Profile Views tile showing the last 30 days with a week-on-week
-  change indicator and a small trend line.
-- **In the who-viewed-me list**, a paginated record showing each viewer's name, photograph, role
-  and company name, newest first.
-- **In personal analytics**, plotted against applications over time and included in the CSV
-  export.
+- **On the dashboard**, as a Profile Views tile showing the last 30 days, the last seven days
+  beside the seven before, and a small trend line.
+- **On the Analytics page, under "Who sees you"**: the views and the different employers behind
+  them for any dates, the companies that looked last, and the industries they are in. It names the
+  company, never the person who looked, and a company hiring confidentially isn't named at all.
 
 Candidates can also receive a **weekly digest** summarising the recruiters who viewed their
 profile, and can switch that digest to daily or off independently of every other notification
@@ -2835,7 +2835,7 @@ the interface is bypassed.
 | Tech      | Candidate Premium | Monospaced headings and a project-first ordering — about, stack, projects, experience, education, certifications, awards, languages |
 
 Classic is the default and is free to everyone. The four premium designs are part of **Candidate
-Premium at ₹199 per month**. The picker shows all five as a gallery with the locked ones behind a
+Premium, at ₹199 for 30 days or ₹499 for 3 months**. The picker shows all five as a gallery with the locked ones behind a
 crown badge and the copy stated plainly — "The Classic template is free. Unlock 4 premium designs
 with Candidate Premium." Clicking a locked design opens the upgrade flow rather than an error.
 Premium subscribers see "All 5 templates unlocked — choose any."
@@ -3864,9 +3864,8 @@ rather than a fabricated one.
 #### Trending
 
 A trending strip on the public site surfaces the most-viewed jobs of the last twenty-four
-hours alongside the most-run searches. Job views are counted in Redis rather than written to
-the database on every page view, and flushed to the database in batches every five minutes.
-Jobs that have since closed are dropped from the trending list before it is shown.
+hours alongside the most-run searches. Jobs that have since closed are dropped from the
+trending list before it is shown.
 
 ---
 
@@ -4335,74 +4334,76 @@ so differences are what the eye lands on. A fourth selection is refused with a c
 
 ### 6.19 Tracking the search as a whole
 
-Individual applications answer "where do I stand". The candidate analytics page answers "is my
-search working".
+Individual applications answer "where do I stand". The candidate's Analytics page answers "is my
+search working, and what should I do next".
 
-It covers a date range the candidate chooses — last seven days, last thirty, last ninety, this
-quarter, this year, or explicit start and end dates — grouped by day, week or month, and the whole
-dataset can be exported to a spreadsheet file in one click.
+It has five tabs and one choice of days for all of them: the last 7, 30 or 90 days, 6 or 12
+months, this month, last month, this quarter, this year, or the candidate's own dates, with today
+always included. Every figure stands beside the same length of time just before, or the same dates a year
+earlier, and says what the number was ("Up from 16") instead of a percentage of a handful.
 
-| Panel                       | What it tells the candidate                                                                                                                    |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| Seven summary tiles         | Total applications, active applications, offer rate, profile views, profile score, saved jobs, and average employer response time in days      |
-| Period-over-period deltas   | Whether applications and profile views are up or down against the previous equivalent period                                                   |
-| Application funnel          | Applied, viewed, shortlisted, offered and hired as proportional bars with the conversion between each step, plus rejected and withdrawn counts |
-| Application trends          | Applications and profile views over time                                                                                                       |
-| Status distribution         | The current shape of the pipeline as a ring chart                                                                                              |
-| Application sources         | Where the applications came from                                                                                                               |
-| Skills in demand            | The most requested skills in the roles applied to, split into those the candidate has and those they do not                                    |
-| Salary insights             | Expected salary against the average of jobs applied to and the average of offers received                                                      |
-| Applications by day of week | When the candidate actually applies                                                                                                            |
-| Employer response time      | How long employers took, bucketed as same day, one to three days, four to seven days, one to two weeks, and two weeks or more                  |
-| Source effectiveness        | Per source: applications, interviews, offers, hires and the interview rate                                                                     |
-| Applications by location    | Which cities the applications went to                                                                                                          |
-| Recent activity             | The latest movements, job by job                                                                                                               |
+| Tab           | What it tells the candidate                                                                                                                                                                                                                                                                                           |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Overview      | Applications here and on employers' own sites, jobs opened, employers who opened the profile, applications looked at, times shortlisted and selected, offers and strong matches; the way from a job page to an offer; and up to five things to do next, worked out from the candidate's own records                   |
+| Applications  | How many were looked at and shortlisted, and the typical wait for a first look; where each stands today; whether better matches do better; what has been open the longest; the jobs applied to on employers' own sites and what the candidate said about them; and where, for which kind of work, and when they apply |
+| Who sees you  | Profile views and the different employers behind them, openings from the candidate search, saves, unlocked contacts, resume downloads and requests to connect; the companies that looked last; the industries that look; and what still makes the profile hard to find, each with the way to change it                |
+| Your market   | Open jobs at the candidate's level, the skills those jobs ask for and which of them are on the profile, pay for the role beside what the candidate expects, how well new jobs matched, and how crowded the jobs they applied to are (as a band, never a number)                                                       |
+| Your activity | Days here, jobs opened, searches, jobs saved and shared, companies followed and suggestions turned down; what they search for and what it found; their job alerts; new jobs at the companies they follow; their resume tools and plan; and the hours they look for work                                               |
 
-The candidate dashboard carries a condensed version of the same data on every login: application
-and saved-job counts, profile views with a week-on-week delta and a small trend line, the status
-ring, skills in demand, the most recent applications with their statuses, and a five-row activity
-timeline.
+An application counts as looked at from the moment someone in the company opens it, the
+candidate's profile or the resume sent with it. The Applications page then shows Viewed, with the
+date; no message is sent about it. This has been kept since 25 December 2026, so comparisons with
+an earlier period leave it out and say so.
+
+The open tab downloads as a spreadsheet file (CSV), and every tab as one Excel workbook with a
+sheet for each. A tab, its dates and its comparison are in the page's address, so a reload or a
+bookmark opens the same view.
+
+The candidate dashboard carries a condensed version of the same counts on every login, over the
+last twelve weeks: application and saved-job counts, profile views with the last seven days beside
+the seven before and a small trend line, the status ring, skills in demand, the most recent applications with their
+statuses, and a five-row activity timeline.
 
 ### 6.20 Capability inventory
 
-| Capability                                 | Who it serves       | What it does                                                                                                                    |
-| ------------------------------------------ | ------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| Five-path apply resolution                 | Candidate           | Presents exactly one correct action: already applied, positions filled, external site, email, or on-platform                    |
-| Quick apply                                | Candidate           | One-tap application from a results card where the employer set no screening questions                                           |
-| Apply dialog                               | Candidate           | Cover letter plus screening answers, with required questions validated by name before submission                                |
-| Screening questions                        | Employer            | Up to twenty questions per posting in four types, with required and deal-breaker flags and a fixed order                        |
-| Ideal-answer masking                       | Employer, candidate | Candidates see the question, never the employer's ideal answer or deal-breaker flag                                             |
-| Five acceptance checks                     | Both                | Job exists, job open, seats remain, employer's application cap not reached, candidate profile complete                          |
-| Per-job application cap                    | Employer            | Fifty on free postings, two hundred and fifty on standard, unlimited on premium                                                 |
-| Duplicate protection                       | Both                | One application per candidate per job, enforced in the database                                                                 |
-| Resume snapshot                            | Employer            | Freezes the CV as submitted so a later CV change cannot rewrite history                                                         |
-| Match score on the application             | Employer            | Lets a large applicant list be sorted by fit rather than only by date                                                           |
-| Application confirmation                   | Candidate           | In-app and email acknowledgement at submission                                                                                  |
-| New-application alert                      | Employer            | Immediate notification naming the candidate and the role                                                                        |
-| Nine-status pipeline                       | Both                | Applied, viewed, shortlisted, selected, interview scheduled, offered, hired, rejected, withdrawn                                |
-| Per-status date stamps                     | Both                | Viewed, selected, offered and hired each keep their own date; rejection keeps its reason                                        |
-| Multi-channel status announcements         | Candidate           | In-app, browser notification, email when verified, WhatsApp when verified                                                       |
-| WhatsApp interview and offer messages      | Candidate           | Purpose-built messages for the two moments that matter most                                                                     |
-| Status-change locking                      | Employer            | Thirty-second exclusive lock per application; the second writer is told, not silently overruled                                 |
-| Employer-initiated shortlist               | Employer            | Pulls a candidate from CV search straight into a job at the shortlisted stage                                                   |
-| Employer-initiated selection               | Employer            | The same at the selected stage, with its own date and source marker                                                             |
-| Automatic close when full                  | Employer, candidate | The last hire closes the posting, removes it from search, and tells the employer                                                |
-| Off-platform hire recording                | Employer            | Absolute, bounded, ownership-checked count that keeps advertised seats honest                                                   |
-| Applications list with eight tabs          | Candidate           | Fifteen per page, filtered on the server by status                                                                              |
-| Six-step progress widget                   | Candidate           | Visual position in the pipeline, replaced by a status panel on rejection or withdrawal                                          |
-| Dated timeline                             | Candidate           | Applied, viewed, selected, offered and hired, each with a real date or a dash                                                   |
-| Offer details card                         | Candidate           | Role, salary, location and joining date once an offer exists                                                                    |
-| Rejection reason                           | Candidate           | The employer's own words, where they gave any                                                                                   |
-| Withdrawal                                 | Candidate           | Available up to the selected stage, confirmed in a dialog, notified to the employer                                             |
-| Resume link stripping                      | Candidate           | Employers and administrators get a presence flag, never the file address; downloads go through a separate authorised step       |
-| Cross-job applicant inbox                  | Employer            | Filter by status, job and candidate; search by name or email; sort by newest, oldest or match score                             |
-| Applied state across surfaces              | Candidate           | Applied pills on search, saved jobs, recommendations and the dashboard, updated instantly                                       |
-| Save toggle and swipe actions              | Candidate           | Bookmark or dismiss from any card, including a swipe gesture on phones                                                          |
-| Three-way job comparison                   | Candidate           | Side-by-side table across fifteen attributes with differences highlighted                                                       |
-| Twenty-four-hour follow-up after applying  | Candidate           | One message with up to five similar roles, excluding the same employer and anything already applied to                          |
-| Twenty-four-hour follow-up after rejection | Candidate           | The same mechanism with its own wording, one message no matter how many rejections land at once                                 |
-| Candidate analytics                        | Candidate           | Funnel, trends, status mix, sources, source effectiveness, response times, salary insights, day-of-week and location breakdowns |
-| Analytics export                           | Candidate           | The full dataset as a spreadsheet file                                                                                          |
+| Capability                                 | Who it serves       | What it does                                                                                                                   |
+| ------------------------------------------ | ------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Five-path apply resolution                 | Candidate           | Presents exactly one correct action: already applied, positions filled, external site, email, or on-platform                   |
+| Quick apply                                | Candidate           | One-tap application from a results card where the employer set no screening questions                                          |
+| Apply dialog                               | Candidate           | Cover letter plus screening answers, with required questions validated by name before submission                               |
+| Screening questions                        | Employer            | Up to twenty questions per posting in four types, with required and deal-breaker flags and a fixed order                       |
+| Ideal-answer masking                       | Employer, candidate | Candidates see the question, never the employer's ideal answer or deal-breaker flag                                            |
+| Five acceptance checks                     | Both                | Job exists, job open, seats remain, employer's application cap not reached, candidate profile complete                         |
+| Per-job application cap                    | Employer            | Fifty on free postings, two hundred and fifty on standard, unlimited on premium                                                |
+| Duplicate protection                       | Both                | One application per candidate per job, enforced in the database                                                                |
+| Resume snapshot                            | Employer            | Freezes the CV as submitted so a later CV change cannot rewrite history                                                        |
+| Match score on the application             | Employer            | Lets a large applicant list be sorted by fit rather than only by date                                                          |
+| Application confirmation                   | Candidate           | In-app and email acknowledgement at submission                                                                                 |
+| New-application alert                      | Employer            | Immediate notification naming the candidate and the role                                                                       |
+| Nine-status pipeline                       | Both                | Applied, viewed, shortlisted, selected, interview scheduled, offered, hired, rejected, withdrawn                               |
+| Per-status date stamps                     | Both                | Viewed, selected, offered and hired each keep their own date; rejection keeps its reason                                       |
+| Multi-channel status announcements         | Candidate           | In-app, browser notification, email when verified, WhatsApp when verified                                                      |
+| WhatsApp interview and offer messages      | Candidate           | Purpose-built messages for the two moments that matter most                                                                    |
+| Status-change locking                      | Employer            | Thirty-second exclusive lock per application; the second writer is told, not silently overruled                                |
+| Employer-initiated shortlist               | Employer            | Pulls a candidate from CV search straight into a job at the shortlisted stage                                                  |
+| Employer-initiated selection               | Employer            | The same at the selected stage, with its own date and source marker                                                            |
+| Automatic close when full                  | Employer, candidate | The last hire closes the posting, removes it from search, and tells the employer                                               |
+| Off-platform hire recording                | Employer            | Absolute, bounded, ownership-checked count that keeps advertised seats honest                                                  |
+| Applications list with eight tabs          | Candidate           | Fifteen per page, filtered on the server by status                                                                             |
+| Six-step progress widget                   | Candidate           | Visual position in the pipeline, replaced by a status panel on rejection or withdrawal                                         |
+| Dated timeline                             | Candidate           | Applied, viewed, selected, offered and hired, each with a real date or a dash                                                  |
+| Offer details card                         | Candidate           | Role, salary, location and joining date once an offer exists                                                                   |
+| Rejection reason                           | Candidate           | The employer's own words, where they gave any                                                                                  |
+| Withdrawal                                 | Candidate           | Available up to the selected stage, confirmed in a dialog, notified to the employer                                            |
+| Resume link stripping                      | Candidate           | Employers and administrators get a presence flag, never the file address; downloads go through a separate authorised step      |
+| Cross-job applicant inbox                  | Employer            | Filter by status, job and candidate; search by name or email; sort by newest, oldest or match score                            |
+| Applied state across surfaces              | Candidate           | Applied pills on search, saved jobs, recommendations and the dashboard, updated instantly                                      |
+| Save toggle and swipe actions              | Candidate           | Bookmark or dismiss from any card, including a swipe gesture on phones                                                         |
+| Three-way job comparison                   | Candidate           | Side-by-side table across fifteen attributes with differences highlighted                                                      |
+| Twenty-four-hour follow-up after applying  | Candidate           | One message with up to five similar roles, excluding the same employer and anything already applied to                         |
+| Twenty-four-hour follow-up after rejection | Candidate           | The same mechanism with its own wording, one message no matter how many rejections land at once                                |
+| Candidate analytics                        | Candidate           | Five tabs: the search at a glance with what to do next, applications, who sees the profile, the market, and their own activity |
+| Analytics export                           | Candidate           | The open tab as CSV, or every tab as an Excel workbook                                                                         |
 
 ---
 
@@ -5272,7 +5273,7 @@ this chapter is allowed to take down a page load.
 
 ## 8. Premium for Job Seekers
 
-Hire Adda sells one paid tier to job seekers: **Candidate Premium, ₹199 for 30 days, 18% GST included in the price**. There is no second candidate tier, no annual contract, and no automatic charge unless the job seeker deliberately asks for one. It is the smallest purchase on the platform and the one with the shortest path from interest to payment — a job seeker can go from a locked button to an active plan in under a minute, on a phone, paying by UPI.
+Hire Adda sells one paid tier to job seekers: **Candidate Premium, ₹199 for 30 days or ₹499 for 3 months, 18% GST included in the price**. The 3-month option is the same plan with the same benefits, three times the credits and a 16% saving, chosen on the plan's own card. There is no second candidate tier, no annual contract, and no automatic charge unless the job seeker deliberately asks for one. It is the smallest purchase on the platform and the one with the shortest path from interest to payment — a job seeker can go from a locked button to an active plan in under a minute, on a phone, paying by UPI.
 
 Everything a job seeker does to _find_ work is free. Premium does not sell access to jobs; it sells **visibility, credibility and presentation** — being seen first by recruiters, being marked as verified, and producing a better-looking resume. That distinction is deliberate and it is enforced in the product: no application, no search, no job alert and no recruiter contact is ever behind the paywall.
 
@@ -5295,8 +5296,8 @@ Before describing what Premium adds, it is worth stating plainly what it does no
 | Profile                           | The full profile editor, completeness scoring and section-by-section guidance                                                               |
 | Resume upload                     | Upload a resume, have it read automatically by Google Document AI, and review the extracted fields before they are saved                    |
 | Resume builder                    | The Classic template — a clean, recruiter-friendly, single-column PDF generated from the profile                                            |
-| Who viewed me                     | Profile view counts over the last 7 and 30 days                                                                                             |
-| Personal analytics                | Application funnel, response rates and activity trends with date-range controls                                                             |
+| Who sees you                      | Profile views, the companies behind them and their industries, for any dates                                                                |
+| Personal analytics                | Applications, who sees the profile, the market for the role and own activity, for any dates                                                 |
 | Saved searches and search history | Both, with one-tap re-run                                                                                                                   |
 | Following companies               | Follow employers and see their new postings                                                                                                 |
 | Company reviews                   | Write and manage reviews                                                                                                                    |
@@ -5386,19 +5387,19 @@ The benefit is also honoured behind the scenes: a support ticket raised by an ac
 
 Premium is sold from inside the product, at the exact moment a job seeker touches something it would improve. Every one of these surfaces disappears automatically for someone who already holds the plan — a paying customer is never shown an advertisement for what they have already bought.
 
-| Surface                                               | What triggers it                                                                          | What it offers                                                                                                                                                                      |
-| ----------------------------------------------------- | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Dashboard banner                                      | Shown while the job seeker holds none of the visibility, badge or premium-resume benefits | "Unlock Candidate Premium — ₹199/month · Verified Badge · AI Resume Premium (5 templates) · 7-day Profile Boost · Top visibility in recruiter searches · Priority WhatsApp support" |
-| Profile editor banner                                 | Same condition                                                                            | "Stand out with Candidate Premium"                                                                                                                                                  |
-| Job search page                                       | Shown to anyone without Top Visibility                                                    | "Get matched first with Candidate Premium — boosted profiles get 4× more recruiter views"                                                                                           |
-| Recommendations page                                  | Shown to anyone without Top Visibility                                                    | "Get to the top — 7 days Profile Boost"                                                                                                                                             |
-| Profile Boost card                                    | Shown to anyone without the boost benefit                                                 | The quiet explainer plus "Unlock with Premium"                                                                                                                                      |
-| Verified Badge slot, on their own profile and preview | Shown when not verified                                                                   | "Get Verified"                                                                                                                                                                      |
-| Resume template picker                                | Shown on any of the four locked templates                                                 | "Unlock 4 premium designs with Candidate Premium"                                                                                                                                   |
-| Help centre banner                                    | Shown to anyone without a support-bearing plan                                            | "Get priority WhatsApp support"                                                                                                                                                     |
-| Public candidate pricing page                         | Always                                                                                    | The full plan card                                                                                                                                                                  |
+| Surface                                               | What triggers it                                                                          | What it offers                                                                                                                                                                                                                                 |
+| ----------------------------------------------------- | ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Dashboard banner                                      | Shown while the job seeker holds none of the visibility, badge or premium-resume benefits | "Unlock Candidate Premium", with both prices (₹199 for 30 days, or ₹499 for 3 months, 16% off) and "Verified Badge · AI Resume Premium (5 templates) · 7-day Profile Boost · Top visibility in recruiter searches · Priority WhatsApp support" |
+| Profile editor banner                                 | Same condition                                                                            | "Stand out with Candidate Premium"                                                                                                                                                                                                             |
+| Job search page                                       | Shown to anyone without Top Visibility                                                    | "Get matched first with Candidate Premium — boosted profiles get 4× more recruiter views"                                                                                                                                                      |
+| Recommendations page                                  | Shown to anyone without Top Visibility                                                    | "Get to the top — 7 days Profile Boost"                                                                                                                                                                                                        |
+| Profile Boost card                                    | Shown to anyone without the boost benefit                                                 | The quiet explainer plus "Unlock with Premium"                                                                                                                                                                                                 |
+| Verified Badge slot, on their own profile and preview | Shown when not verified                                                                   | "Get Verified"                                                                                                                                                                                                                                 |
+| Resume template picker                                | Shown on any of the four locked templates                                                 | "Unlock 4 premium designs with Candidate Premium"                                                                                                                                                                                              |
+| Help centre banner                                    | Shown to anyone without a support-bearing plan                                            | "Get priority WhatsApp support"                                                                                                                                                                                                                |
+| Public candidate pricing page                         | Always                                                                                    | The full plan card                                                                                                                                                                                                                             |
 
-All of these open **one** purchase dialog, which tailors its own headline to whichever benefit was touched — "Get the Verified Badge", "Boost your profile to the top", "Reach recruiters first", "Unlock 4 premium resume templates", "Get priority WhatsApp support" — each with five supporting bullets, the price, the line "Tax inclusive · Cancel anytime", a primary button into checkout and a secondary "View all plans" link to the candidate pricing page. A benefit with no tailored entry falls back to a general Premium pitch that still reassures the buyer that unused credit carries forward on a later upgrade.
+All of these open **one** purchase dialog, which tailors its own headline to whichever benefit was touched — "Get the Verified Badge", "Boost your profile to the top", "Reach recruiters first", "Unlock 4 premium resume templates", "Get priority WhatsApp support" — each with five supporting bullets, the choice of one month or three with what the longer one saves, the price, the line "GST inclusive · One payment, no automatic renewal", a primary button into checkout and a secondary "View all plans" link to the candidate pricing page. A benefit with no tailored entry falls back to a general Premium pitch that still reassures the buyer that unused credit carries forward on a later upgrade.
 
 The dialog also routes correctly rather than always sending people to checkout: a buyer who already holds a different paid plan in the same family is routed into the pro-rata upgrade flow instead, so remaining value is never forfeited by paying full price twice.
 
@@ -5406,7 +5407,7 @@ The dialog also routes correctly rather than always sending people to checkout: 
 
 Three public pages carry the catalogue: a combined page covering every plan family, an employer-only page, and a **candidate-only page** headed "Stand out and get hired faster", which pitches Premium at "the price of two coffees a month" and states the commercial terms in one line — "All prices include 18% GST · Pay via UPI, cards, netbanking, wallets or EMI". Each plan also has its own marketing detail page with the full included-benefits list and a direct buy button.
 
-These pages are rendered on the server and refreshed every five minutes, so they load fast, cache well, and pick up a price or benefit change made in the admin console within five minutes and without a deployment. They also carry full structured data for search engines — the plan, its price, its currency and its availability — so Hire Adda's pricing can appear directly in Google result cards. A candidate FAQ section sits beneath the grid, answering what ₹199 buys, how billing works and how to get help.
+These pages are rendered on the server and refreshed every five minutes, so they load fast, cache well, and pick up a price or benefit change made in the admin console within five minutes and without a deployment. They also carry full structured data for search engines — the plan, the price of each length it is sold for, its currency and its availability — so Hire Adda's pricing can appear directly in Google result cards. A candidate FAQ section sits beneath the grid, answering what the plan includes for one month or three, how billing works and how to get help.
 
 ---
 
@@ -5487,7 +5488,7 @@ Every paid order produces a GST tax invoice automatically. That matters for job 
 
 | Element         | Treatment                                                                                                                                                                                                                                                             |
 | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Pricing         | Tax-inclusive. ₹199 advertised is ₹199 paid; the taxable base is computed backwards from it                                                                                                                                                                           |
+| Pricing         | Tax-inclusive. ₹199 advertised is ₹199 paid, and ₹499 for 3 months is ₹499 paid; the taxable base is computed backwards from it. The invoice line of a 3-month order names the months and its 90 days                                                                 |
 | GST rate        | 18%, on the standard HSN/SAC code for online recruitment services                                                                                                                                                                                                     |
 | Split           | Within the seller's state, the tax splits into equal central and state halves — rounded so the two always sum exactly to the total, with no lost paise. Across states it becomes a single integrated tax line. International buyers are treated as export of services |
 | Place of supply | Resolved from the buyer's saved billing address, then from IP-based location when it resolves to India, then from the GST number on file, then from the registered default                                                                                            |
@@ -5536,11 +5537,11 @@ A "My plans" area goes deeper — plans grouped by family, pooled totals across 
 
 ### 8.8 Buying again and topping up
 
-Candidate Premium is a **one-time 30-day purchase**, not an automatic subscription. Nothing is charged again unless the job seeker acts. That is a deliberate commercial choice for a ₹199 consumer product: the friction of setting up a bank mandate would cost more sales than the retention would earn.
+Candidate Premium is a **one-time purchase of 30 or 90 days**, not an automatic subscription. Nothing is charged again unless the job seeker acts. That is a deliberate commercial choice for a consumer product at this price: the friction of setting up a bank mandate would cost more sales than the retention would earn.
 
 The consequences are worth stating clearly:
 
-- **Repurchasing the same plan stacks rather than replaces.** Someone who buys again while still active ends up with two grants: the remaining days and boost days of the first, plus seven fresh boost days and 30 more days from the second. Both are real, both are listed separately, and spending always draws from the grant that expires **soonest** — so short-dated value is used before long-dated value and nothing is wasted.
+- **Buying again adds days.** Someone who buys again while still active keeps the days they have left, and the new 30 or 90 days start when those end, so buying early costs nothing. The new boost days (7, or 21 with 3 months) can be used at once. Both purchases are listed separately, and spending always draws from the one that expires **soonest** — so short-dated value is used before long-dated value and nothing is wasted. If the earlier purchase is refunded, the days behind it move up.
 - **Auto-renew is opt-in.** A one-time plan is granted with auto-renew switched off; the holder can turn it on afterwards from the billing area if they would rather be reminded and renewed automatically.
 - **Upgrades are pro-rated.** Premium is currently the only candidate tier, so there is nothing above it to upgrade to — but the machinery exists and is shared with the employer plans. Unused time on a current plan becomes a credit against a more expensive one, unused allowances carry forward within caps, and a preview shows the credit, the carry-forward per unit and the exact amount payable before anything is charged. Multi-unit purchases in a single checkout are reserved for the four employer plans; Premium is bought one at a time.
 
@@ -5890,9 +5891,9 @@ Saving a company profile does considerably more than write a record.
 - **The address is geocoded.** If the city, state, country or headquarters changed, a background job looks up map coordinates and writes them back, which is what allows candidates to search for employers within a radius. The job retries up to three times with an increasing delay, and duplicate requests for the same company collapse into one.
 - **Followers may be told.** Only a fixed list of high-signal changes generates an announcement to the company's followers: new awards and recognition, a change to the leadership team, new employee testimonials, new office photos, a new company video, a change of funding stage or investors, a change to products and services, and becoming verified. Editing the description tells nobody. When an announcement does fire it carries a plain-English summary — for example "just got GST-verified", "just added new awards and recognition", "updated their leadership team", "added new photos or video to their profile", or "updated their funding details" — and each company can send at most one such update every 24 hours.
 
-#### Who viewed my company
+#### Who visits the company page
 
-Employers can see who has looked at their company profile. Views record the viewer's name, photo, role and — when the viewer is themselves an employer — their company name. Self-views are never counted, and repeat views by the same person are counted once per 24 hours, so the number reflects genuine interest rather than a candidate refreshing a page.
+Employers see how many people visit their company page, its jobs list and its reviews, over any dates: where those visits came from (Google, a shared link, a job alert, typed in), the cities they are in, and whether they read it on a phone or a computer. The company's own team, Hire Adda's staff and automated visits are left out, so the number reflects interest from outside. Visitors aren't named: most of them have no account, and those who do weren't asked.
 
 ### 9.5 The completeness score
 
@@ -6367,8 +6368,9 @@ Four buttons sit under the header:
 | Edit            | Opens the edit form; disabled on closed and expired listings                                                                                                                  |
 | Deactivate      | Closes the listing; available only while it is open                                                                                                                           |
 
-Five stat cards report total views, applications, shortlisted, selected and rejected. Beneath
-them, an application pipeline strip shows five clickable stages — Applied, Shortlisted, Selected,
+Six stat cards report visits, shares, applications, shortlisted, selected and rejected. The
+visits are the ones the Analytics page counts, over the job's whole life: the company's own
+team, Hire Adda's staff and automated visits are left out. Beneath them, an application pipeline strip shows five clickable stages — Applied, Shortlisted, Selected,
 Offered, Hired — each linking straight to the applicant list filtered to that stage.
 
 The body renders the description, key responsibilities, requirements and benefits, with the
@@ -6476,7 +6478,7 @@ passport requirement, bond details, driving licence, age range, gender preferenc
 visibility, apply method and external link. All screening questions are recreated in their
 original order.
 
-Nothing about the posting's history is copied. The clone starts with no applications, no views,
+Nothing about the posting's history is copied. The clone starts with no applications, no visits,
 no expiry and no closing date. That is the point: cloning is the practical way to re-run a role
 after it has expired or been filled, without retyping ninety fields.
 
@@ -6814,9 +6816,10 @@ first two legal actions rendered as buttons.
 
 #### The per-job list
 
-The per-job list adds a Viewed tab the cross-job inbox omits, and carries a live quota bar
-for applications and CV unlocks in its header, so an employer working a busy role can see
-their remaining allowance without leaving the page.
+The per-job list has the same tabs, Viewed among them (an application moves there by itself once
+someone in the company opens it), and carries a live quota bar for applications and CV unlocks in
+its header, so an employer working a busy role can see their remaining allowance without leaving
+the page.
 
 Its card is deliberately richer than the inbox row: avatar or initial, name, headline,
 years of experience, current company and role, applied date, the first six skills as tags
@@ -6859,9 +6862,12 @@ consent.
 Each stage that is reached stamps its own date onto the record — viewed, selected, offered
 and hired each carry their own timestamp. Those stamps are what the Timeline card on the
 single-application screen prints, and what the platform's hiring-speed metrics (average
-time to hire, hiring velocity, stage-by-stage conversion) are calculated from. They are
-written once: marking an application Viewed a second time does not overwrite the original
-first-viewed date, so "how long did this employer take to look at me" stays honest.
+time to hire, hiring velocity, stage-by-stage conversion) are calculated from. An application
+becomes Viewed by itself, the first time someone in the company opens it, the candidate's profile
+or the resume sent with it; moving it to any later stage counts as having looked too. The date is
+written once, so "how long did this employer take to look at me" stays honest. Every stage an
+application has been at is also kept with its moment, so someone shortlisted and later turned down
+still counts as shortlisted.
 
 ### 11.4 What happens when a status changes
 
@@ -7119,7 +7125,7 @@ counts are taken from the server's own status tallies where available and fall b
 counting the visible page otherwise, so the numbers stay correct on a job with hundreds of
 applicants.
 
-Below them, an Application Pipeline strip shows five stages as clickable tiles — Applied,
+Below them, an Application Pipeline strip shows six stages as clickable tiles — Applied, Viewed,
 Shortlisted, Selected, Offered, Hired — each opening the per-job applications list
 pre-filtered to that stage. A recruiter who wants to see "everyone I have offered" is one
 click away from it.
@@ -7286,7 +7292,7 @@ employer's actions produce.
 | Employer action                            | What the candidate receives                                                                               |
 | ------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
 | Application accepted                       | An immediate confirmation naming the job and the company                                                  |
-| Marked Viewed                              | A notification that their application has been opened                                                     |
+| Opens the application                      | Viewed, with the date, on their Applications page; no message is sent                                     |
 | Shortlisted                                | "You have been shortlisted" across their available channels                                               |
 | Selected                                   | A selection notification                                                                                  |
 | Interview Scheduled                        | A notification plus a dedicated WhatsApp message where their number is verified                           |
@@ -8314,36 +8320,36 @@ A few choices in this area were made deliberately and are worth stating for the 
 
 Hiring is a funnel, and a funnel can only be improved if it is measured. Hire Adda measures every stage of it for every employer on the platform: how many people saw a job, how many applied, how quickly the employer responded, where the applicants came from, which stage loses the most people, how long a hire takes, and how the company's own pay and reputation compare with the rest of the market.
 
-None of this is an add-on product. Reporting is built into the employer portal and is available to every employer with an active plan, at no extra charge and with no separate login. The numbers are computed from the platform's own records — job views, applications, status changes, profile views, saved candidates, reviews — so there is nothing for the employer to install, tag or configure.
+None of this is an add-on product. Reporting is built into the employer portal and is available to every employer with an active plan, at no extra charge and with no separate login. The numbers are computed from the platform's own records — visits, applications, every stage an application has been at, searches, contacts unlocked, reviews — so there is nothing for the employer to install, tag or configure.
 
 This chapter covers every metric an employer can see, where each one appears, what it means commercially, and how the platform gathers it.
 
 ### 15.1 The four reporting surfaces
 
-Reporting is deliberately layered. An employer who opens the portal for two minutes a day sees headline numbers; an employer preparing a quarterly hiring review gets a full report with a date range and an export.
+Reporting is deliberately layered. An employer who opens the portal for two minutes a day sees headline numbers; an employer preparing a quarterly hiring review gets a full report with its own dates, a comparison and a download.
 
-| Surface                 | Who it serves                                        | What it gives                                                                                                    |
-| ----------------------- | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| Employer dashboard      | Every employer, on the landing screen after login    | Five headline counters, week-on-week movement, seven charts, derived advice, recent activity                     |
-| Hiring analytics report | Employers reviewing performance over a chosen period | Eight summary cards with period-over-period change, thirteen charts and tables, fifteen underlying data sections |
-| Per-job control room    | An employer managing one live listing                | Views, applications by stage, vacancy fill, recommended candidates, recent applicants                            |
-| Analytics export        | Employers who need the numbers outside the platform  | A single spreadsheet-ready file containing every block of the report                                             |
+| Surface                 | Who it serves                                        | What it gives                                                                                                                    |
+| ----------------------- | ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Employer dashboard      | Every employer, on the landing screen after login    | Five headline counters, charts of the last twelve weeks, hiring metrics, derived advice, recent activity                         |
+| Hiring analytics report | Employers reviewing performance over a chosen period | Seven tabs: overview, jobs, applicants, CV database, company page, team and plan, services; each figure beside the period before |
+| Per-job control room    | An employer managing one live listing                | Views, applications by stage, vacancy fill, recommended candidates, recent applicants                                            |
+| Analytics download      | Employers who need the numbers outside the platform  | The open tab as a spreadsheet file (CSV), or every tab as one Excel workbook                                                     |
 
-All four are read-only, and all four are scoped strictly to the employer's own company. A recruiter on a team seat sees the company's numbers, never another company's.
+All four are read-only, and all four are scoped strictly to the employer's own company. A team member sees the company's numbers, never another company's, and only the tabs their role includes: someone who looks after jobs has no applicants tab, and only those who see billing see what was paid.
 
 ### 15.2 The dashboard headline
 
 The dashboard is the first screen an employer sees after signing in. Above everything else sit five counters, each one a link into the screen where the employer can act on it.
 
-| Counter            | What it counts                                    | Where it leads          |
-| ------------------ | ------------------------------------------------- | ----------------------- |
-| Active Jobs        | Listings currently open and visible to candidates | The employer's job list |
-| Total Applications | Every application ever received across all jobs   | The employer's job list |
-| Shortlisted        | Applicants moved to the shortlist stage           | The employer's job list |
-| Profile Views      | Times the company page has been viewed            | The company profile     |
-| Total Jobs Posted  | Every listing ever created, open or closed        | The employer's job list |
+| Counter             | What it counts                                                         | Where it leads          |
+| ------------------- | ---------------------------------------------------------------------- | ----------------------- |
+| Active Jobs         | Listings currently open and visible to candidates                      | The employer's job list |
+| Total Applications  | Every application ever received across all jobs                        | The employer's job list |
+| Shortlisted         | Applicants moved to the shortlist stage                                | The employer's job list |
+| Company Page Visits | Visits to the company page from outside the company, last twelve weeks | The company profile     |
+| Total Jobs Posted   | Every listing ever created, open or closed                             | The employer's job list |
 
-Two of these — Total Applications and Profile Views — also carry a week-over-week percentage change and a small trend line plotting the last six periods, so an employer can see at a glance whether interest in the company is rising or falling without opening the full report.
+Two of these — Total Applications and Company Page Visits — also show the last seven days beside the seven before ("5 in 7 days, 3 before") and a small trend line, so an employer can see at a glance whether interest in the company is rising or falling without opening the full report.
 
 Alongside the counters, the dashboard reports the current plan and its remaining quota — job posts, CV unlocks and application credits — as live progress bars, plus a profile-completeness score with one clickable chip per missing section that jumps straight to the relevant part of the company profile editor.
 
@@ -8378,21 +8384,20 @@ Beneath the headline counters the dashboard reports three efficiency figures and
 
 | Metric               | Definition                                                                             | Why it matters                                                                             |
 | -------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| Average time to hire | Mean number of days from application to hire, across every hire the company has made   | The single most quoted recruiting measure; shows how long good candidates are left waiting |
+| Average time to hire | The middle hire's days from application to hire: half were quicker, half slower        | The single most quoted recruiting measure; shows how long good candidates are left waiting |
 | Overall hire rate    | Hires as a percentage of total applications                                            | Tells the employer whether they are attracting the right people or simply a lot of people  |
 | Hiring velocity      | Hires in the last 180 days divided by six, giving hires per month to one decimal place | A rolling six-month run rate that smooths out one busy month                               |
 
 Where no hire has yet been recorded, average time to hire reports as unavailable rather than as zero — a zero would read as instant hiring, which is the opposite of the truth.
 
-The funnel behind those figures reports raw counts at eight stages: applied, viewed, shortlisted, interview scheduled, offered, hired, rejected and withdrawn. Five conversion rates are then computed from it, each to one decimal place, with division by zero handled so an empty stage reports zero rather than breaking the card.
+The funnel behind those figures counts how far each application got, not where it stands today: someone shortlisted and later turned down was shortlisted, and someone hired passed every stage before it. Conversion rates between the stages are computed from it, each to one decimal place, and an empty stage reports zero rather than breaking the card.
 
-| Conversion               | Reads as                                                 |
-| ------------------------ | -------------------------------------------------------- |
-| Applied to viewed        | How much of the inbound pile the employer actually opens |
-| Viewed to shortlisted    | How selective the first screen is                        |
-| Shortlisted to interview | Whether shortlists turn into conversations               |
-| Interview to offer       | Interview quality and decisiveness                       |
-| Offer to hire            | Offer acceptance — the closing rate                      |
+| Conversion             | Reads as                                                 |
+| ---------------------- | -------------------------------------------------------- |
+| Applied to viewed      | How much of the inbound pile the employer actually opens |
+| Viewed to shortlisted  | How selective the first screen is                        |
+| Shortlisted to offered | Whether shortlists turn into decisions                   |
+| Offer to hire          | Offer acceptance — the closing rate                      |
 
 #### The bottleneck advisory
 
@@ -8400,107 +8405,57 @@ The dashboard does not stop at reporting the funnel. It compares four consecutiv
 
 ### 15.5 The full hiring analytics report
 
-The analytics screen is the reporting surface proper. It answers the same questions as the dashboard, but over a period the employer chooses, with comparison against the preceding period of equal length.
+The analytics screen is the reporting surface proper. It answers the same questions as the dashboard and many more, over a period the employer chooses, against the period before it.
 
 #### Choosing the period
 
-Five one-click presets cover the common cases: last 7 days, last 30 days, last 90 days, this quarter (from the first day of the current calendar quarter) and this year (from 1 January). Explicit start and end dates can also be picked, which clears the active preset, and a clear button returns to the default. Separately, the trend granularity switches between daily, weekly (the default) and monthly, so the same range can be read as a fine-grained daily series or as a smooth monthly one.
+| Choice            | Options                                                                                                                                                          |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Days              | The last 7, 30 (the default) or 90 days, 6 or 12 months, this month, last month, this quarter, this year, or the employer's own dates, up to three years at once |
+| Compared with     | The same number of days just before, the same dates a year earlier, or nothing                                                                                   |
+| Charts grouped by | Day, week or month; left alone, whatever keeps the chart readable for that length                                                                                |
 
-When no explicit range is supplied, the comparison window is the previous thirty days.
+Days are India's, both ends count, and today is included up to this moment. While today is still running, the period before ends at the same time of its last day, so half a day is never compared with a whole one. The tab, the dates and the comparison are kept in the page's address: a reload, the Back button or a link sent to a colleague opens the same view.
 
-#### The eight summary cards
+A change is written as what the number was ("Up from 48", "Down from 2 days"), not as a percentage: with small numbers a percentage misleads. Where a kind of record is younger than the period before, the page says there is no record of it rather than showing a rise from zero.
 
-| Card                 | Shows                                 | Compared with the previous period |
-| -------------------- | ------------------------------------- | --------------------------------- |
-| Total jobs posted    | Listings created in the period        | Yes                               |
-| Active jobs          | Listings currently open               | No                                |
-| Total applications   | Applications received in the period   | Yes                               |
-| Average time to hire | Days from application to hire         | No                                |
-| Hire rate            | Hires as a percentage of applications | No                                |
-| Profile views        | Views of the company page             | Yes                               |
-| Saved candidates     | Candidates the company has bookmarked | No                                |
-| Hiring velocity      | Hires per month                       | No                                |
+#### The seven tabs
 
-Where a metric carries a comparison, the change is shown as a signed percentage against the immediately preceding window of the same length. A previous value of zero against a non-zero current value reports as a hundred per cent increase rather than an undefined figure.
+| Tab           | What it shows                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Overview      | Visits to the jobs, applications, shortlisted, selected, hired, the typical time to a first look, jobs open now and new followers; interest and applicants over time; the way from a visit to a hire; and up to five things that need the team now (applicants nobody has looked at, requests accepted, jobs ending, a job live for a week without an applicant, unlocks about to end)                                                                                                                                         |
+| Jobs          | Every open job, and others visited in the period, side by side: days live, visits, applications, the share of visits that applied, not looked at, shortlisted, hired, saved, shared and pay a year; where the visitors come from, their cities and devices; and when people read the jobs                                                                                                                                                                                                                                      |
+| Applicants    | How many were looked at, shortlisted and hired, and how long the first look, the shortlist and the hire typically took; what the team moved in the period; the jobs whose applicants wait the longest; whether the best matches are picked; who applies (experience, place, notice period, education, expected pay beside the pay offered); the skills the open jobs ask for and how many applicants have them; who applied and who was added from the CV database; why people were turned down; and when applications come in |
+| CV database   | Searches, profiles opened, contacts unlocked, people added to a job, saved candidates, resumes downloaded and requests to connect; the way from a profile to a hire; what the team searches for, and the searches that found almost nobody                                                                                                                                                                                                                                                                                     |
+| Company page  | Visits to the page, its jobs and its reviews; followers and where they live; how people find the page; the rating against the industry, and each point people rate                                                                                                                                                                                                                                                                                                                                                             |
+| Team and plan | What each person did in the period; credits used, what each plan still holds and until when; the running plans and what was paid                                                                                                                                                                                                                                                                                                                                                                                               |
+| Services      | Assisted Hiring requests and candidates waiting for a word; requests to recruitment agencies, or the agency's own listing for one that recruits for others; webhooks, API keys and connected job boards                                                                                                                                                                                                                                                                                                                        |
 
-#### The fifteen data sections
+Every number can be opened: a figure leads to the tab or the page it comes from, table columns sort, and a card with nothing in it says why and what would fill it. A card that can't be worked out says so on its own; the rest of the page stands.
 
-The report is assembled from fifteen sections, computed together in a single pass so the whole page loads at once rather than filling in card by card.
+#### How the numbers are to be read
 
-| Section                     | What it contains                                                                                                                                |
-| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| Summary                     | The eight headline figures above                                                                                                                |
-| Previous period summary     | Jobs posted, applications and profile views for the comparison window                                                                           |
-| Hiring funnel               | A cumulative funnel — each stage absorbs every later stage, so the funnel always narrows and never shows a later stage exceeding an earlier one |
-| Trends                      | Applications, profile views and jobs posted per period, at the chosen granularity                                                               |
-| Status distribution         | Applications broken down by pipeline status                                                                                                     |
-| Source distribution         | Applications broken down by how the candidate found the job                                                                                     |
-| Top skills in demand        | The fifteen most frequently requested skills across the company's own listings                                                                  |
-| Salary competitiveness      | The company's average offered minimum and maximum against the platform-wide average                                                             |
-| Job performance             | The ten jobs with the most applications, each with views, applications, hires and conversion rate                                               |
-| Recent activity             | The ten most recently updated applications, with candidate name, job title, status and date                                                     |
-| Applications by day of week | Application counts for each of the seven days                                                                                                   |
-| Response time distribution  | How long the employer took to open an application                                                                                               |
-| Source effectiveness        | Per source: total applications, interviews, offers, hires and interview rate                                                                    |
-| Applications by location    | The ten job locations drawing the most applications                                                                                             |
-| Time to hire distribution   | How long hires actually took, in bands                                                                                                          |
+- **Visits, not views.** A visit is one person's stay, however many pages they opened. The company's own team, Hire Adda's staff and automated visits are left out. My Jobs, each job's page and the dashboard show the same count, over the job's whole life.
+- **Looked at.** An application counts from the moment someone in the company opens it, the candidate's profile or the resume sent with it. This has been kept since 25 December 2026.
+- **How far, not where now.** The funnels count the furthest stage each application reached.
+- **Typical** is the middle one: half were quicker, half slower. One applicant forgotten for three months doesn't spoil it.
+- **Pay** is made yearly before it is compared, and only pay in rupees that candidates can see is used. What applicants expect is shown once five of them say so, so it never tells what one person asks for.
 
-Two of these deserve a note on interpretation.
-
-The **funnel on the analytics report is cumulative** while the funnel on the dashboard's efficiency card is raw. The cumulative version answers "how many people ever reached at least this stage", which is what a funnel chart should show. The raw version answers "how many people are sitting at this stage right now". Both are correct; they answer different questions.
-
-**Source distribution** buckets applications by origin — candidate search, platform recommendation, direct visit, job alert and referral. Applications with no recorded source are counted as direct rather than discarded, so the chart always sums to the true total.
-
-#### The buckets
-
-Two distributions report into fixed bands, chosen so the bars stay readable and comparable between companies.
-
-| Response time bands | Time-to-hire bands   |
-| ------------------- | -------------------- |
-| Same day            | Under one week       |
-| One to three days   | One to two weeks     |
-| Four to seven days  | Two to four weeks    |
-| One to two weeks    | One to two months    |
-| Two weeks or more   | Two to three months  |
-| —                   | Three months or more |
-
-Response time is measured from the moment an application arrives to the moment the employer first opens it. It is the most uncomfortable chart on the page and the most useful: candidates on Hire Adda are usually applying to several employers at once, and the slowest responder loses.
-
-Empty bands are removed before the charts are drawn, so a company that always responds the same day does not see four empty slices.
-
-#### The charts
-
-| Chart                       | Form                                                         | What it answers                                           |
-| --------------------------- | ------------------------------------------------------------ | --------------------------------------------------------- |
-| Hiring funnel               | Staged bars, applied through hired                           | Where the pipeline narrows                                |
-| Application trends          | Area chart over the chosen granularity                       | Whether interest is growing                               |
-| Status distribution         | Pie chart                                                    | What the current pipeline looks like                      |
-| Application sources         | Bar chart                                                    | Which channel actually delivers people                    |
-| Top skills in demand        | Bar chart                                                    | What the company is repeatedly hiring for                 |
-| Salary competitiveness      | Side-by-side comparison with a ratio bar                     | Whether the offer is market-rate                          |
-| Job performance             | Table of the top ten jobs                                    | Which listings work and which do not                      |
-| Applications by day of week | Bar chart                                                    | When to publish and when to watch the inbox               |
-| Response time               | Donut chart                                                  | How fast the recruiting team really is                    |
-| Source effectiveness        | Stacked bar chart, applications through offers through hires | Which channel converts, not just which channel is loudest |
-| Applications by location    | Bar chart                                                    | Where the talent is                                       |
-| Time to hire distribution   | Bar chart                                                    | Whether hires are quick or dragged out                    |
-| Recent activity             | Table                                                        | The latest pipeline movements                             |
-
-Large numbers are abbreviated for readability — thousands as K and millions as M — and salary figures are rendered in Indian conventions, in lakhs above a lakh and in thousands above a thousand. Every card carries its own empty state, so a company with no data yet sees a helpful message rather than a blank chart.
+It is worth looking at the time to a first look first. Candidates on Hire Adda usually apply to several employers at once, and the slowest to answer loses.
 
 ### 15.6 The dashboard's derived insight
 
 The dashboard repeats several of the report's charts in compact form and adds three pieces of interpretation the report leaves to the reader.
 
-- **Top performing job.** Every listing is ranked by conversion rate — applications divided by views — and the winner is given a trophy card showing views, applications, hires, conversion and a progress bar. It tells the employer which listing to copy the next time they post.
-- **Salary competitiveness ratio.** Beyond showing the company average against the platform average, the dashboard renders the midpoint-to-midpoint ratio as a bar, coloured green at or above parity and amber below it. An employer consistently under the market average now sees that as a cause rather than a mystery.
+- **Top performing job.** The company's listings are ranked by how many of their visits applied, and the winner is given a trophy card showing visits, applications, hires, that share and a progress bar. It tells the employer which listing to copy the next time they post.
+- **Salary competitiveness ratio.** The dashboard sets what the company's jobs pay beside open jobs in the same kind of work, and renders the ratio of the two as a bar, coloured green at or above parity and amber below it. An employer consistently under the market sees that as a cause rather than a mystery.
 - **Pipeline bottleneck.** The advisory described in §15.4.
 
-The dashboard also carries a five-item activity timeline colour-coded by application status, a preview of the five most recent applications with candidate name, job title, status badge and relative date, and a job performance list showing views and application counts per listing.
+The dashboard also carries a five-item activity timeline colour-coded by application status, a preview of the five most recent applications with candidate name, job title, status badge and relative date, and a job performance list showing visits, shares and applications per listing.
 
 ### 15.7 Per-job reporting
 
-An employer managing a single live listing does not want a company-wide report. The job control room gives five counters for that job alone — total views, applications, shortlisted, selected and rejected — followed by a five-stage pipeline strip.
+An employer managing a single live listing does not want a company-wide report. The job control room gives six counters for that job alone — visits, shares, applications, shortlisted, selected and rejected — followed by a five-stage pipeline strip.
 
 | Stage       | Meaning                                         |
 | ----------- | ----------------------------------------------- |
@@ -8552,9 +8507,9 @@ Match scores also drive sorting: the cross-job application inbox can be ordered 
 
 Three measures cover the company's presence on the platform rather than any individual job.
 
-#### Profile views
+#### Visits to the company page
 
-Every view of the company page is recorded with the viewer's identity, and the employer can see who has been looking — name, profile picture, role, and, where the viewer is themselves an employer, their company name. Self-views are never counted, and repeat views are collapsed to one record per viewer per profile per twenty-four hours, so a single interested candidate refreshing the page five times counts once. The dashboard reports the running total; the analytics report plots views per period alongside applications, which is the pair of lines that shows whether employer branding is translating into applications.
+Visits are counted whether or not the visitor has an account, and once however many pages of the company they open. The company's own people, Hire Adda's staff and automated visits are left out, and nobody is named. The dashboard reports the last twelve weeks; the analytics report shows visits for any dates beside the period before, how many went on to the jobs list or read the reviews, how they found the page, their cities and their devices, with new followers drawn alongside.
 
 #### Followers
 
@@ -8582,7 +8537,7 @@ Every review can be reported for moderation with a reason and supporting context
 
 ### 15.9 Industry benchmarks
 
-A rating of 3.9 means nothing on its own. Hire Adda therefore publishes an industry average alongside every company's rating, and a platform-wide salary average alongside every company's pay range.
+A rating of 3.9 means nothing on its own. Hire Adda therefore publishes an industry average alongside every company's rating, and sets the pay of similar open jobs beside every company's own.
 
 #### The industry rating average
 
@@ -8594,7 +8549,7 @@ The averages are recomputed on a schedule rather than on every page load, so the
 
 #### The salary benchmark
 
-Salary competitiveness compares the company's own average minimum and maximum offered salary against the platform-wide average across all open jobs that disclose a minimum. It appears on both the dashboard and the analytics report. For an employer struggling to convert offers into hires, it is usually the first place to look.
+The dashboard compares the middle half of what the company's own jobs pay with the middle half of open jobs elsewhere in the same kind of work. Monthly pay is made yearly first, hidden and foreign pay is left out, and the comparison shows only when at least twenty such jobs state their pay. The analytics report adds the other side: what the company's applicants expect beside what its jobs offer. For an employer struggling to convert offers into hires, these are usually the first places to look.
 
 ### 15.10 Team consumption reporting
 
@@ -8608,41 +8563,26 @@ Access is limited to the owner and team administrators; an ordinary recruiter se
 
 ### 15.11 Exporting the numbers
 
-The analytics report exports in one click to a spreadsheet-ready file covering the selected date range. It is not a picture of the charts — it is the underlying data, in eleven labelled blocks.
+The Download button on the analytics page writes the same numbers that are on the screen, for the same dates, in one of two files.
 
-| Block                | Columns                                                  |
-| -------------------- | -------------------------------------------------------- |
-| Summary              | Section, metric, value                                   |
-| Status distribution  | Status, count                                            |
-| Source distribution  | Source, count                                            |
-| Trends               | Period, applications, profile views, jobs posted         |
-| Top skills           | Skill, demand count                                      |
-| Job performance      | Job title, views, applications, hired, conversion rate   |
-| Day of week          | Day, applications                                        |
-| Response time        | Response time band, count                                |
-| Source effectiveness | Source, total, interviews, offers, hires, interview rate |
-| Location             | Location, applications                                   |
-| Time to hire         | Time-to-hire band, count                                 |
+| File              | What it holds                                                                                                                                                    |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| This tab (CSV)    | Every card of the open tab as a table: figures with the period before, each day, week or month of the charts, every row of the tables, the hours of the heatmaps |
+| Every tab (Excel) | A workbook with a sheet for each tab the person may open, and a first sheet saying which days it covers and what they are compared with                          |
 
-Free-text values — skill names, job titles, band labels and locations — are quoted, so a job title containing a comma cannot break the columns when the file is opened in a spreadsheet. The file downloads directly to the employer's machine under a clear name.
+Money is written in rupees, dates and times are India's, and text that begins like a formula is written as text, so a job title can never run anything when the file is opened. The file is named after what it holds and its dates.
 
 ### 15.12 How the numbers are gathered
 
 Everything above is derived from the platform's own operational records. There is no external analytics vendor in the path, no tracking pixel the employer has to install, and no lag beyond what is described here.
 
-#### Job views
+#### Visits to jobs and to the company page
 
-A job view is counted the moment a candidate opens the listing. Counting a view directly into the main database would mean a database write on every single page view of every job on the platform — expensive, and unnecessary. Instead views accumulate in Redis, the platform's fast in-memory store, and a background job sweeps them into the permanent PostgreSQL record **every five minutes**. The sweep reads and clears each counter in one atomic operation, so a view arriving mid-sweep cannot be lost. Views for a job that has since been deleted are discarded quietly.
-
-An employer previewing their own listing from the portal does not increment the counter — only genuine candidate-facing views count.
-
-#### Profile views
-
-Views of the company page are written as individual records carrying the viewer's identity, which is what makes the "who viewed my company" list possible. Self-views are skipped, and the same viewer looking at the same profile again within twenty-four hours does not create a second record. That debounce is what keeps the profile-view number a measure of interested people rather than of browser refreshes.
+Visits come from Hire Adda's own visitor records, the same ones the Conversions pages read. A visit counts once for a job however often its page was reloaded, whether the visitor had an account or not, on the public job page and on the one signed-in candidates use. Three kinds are left out: the company's own team, Hire Adda's staff, and automated visits (a page opened by something that never moved, touched or read anything).
 
 #### Applications and pipeline movement
 
-Every application, every status change and every timestamp — applied, viewed, shortlisted, selected, offered, hired — is recorded as it happens. The funnel, the conversion rates, the response-time bands, the time-to-hire bands and the average time to hire are all computed from those timestamps when the report is requested. Nothing is pre-aggregated overnight, so the numbers can never drift out of step with the pipeline the employer is actually looking at.
+Every application, and every stage it has been at with its moment, is recorded as it happens, by the database itself, so no screen or connected system can change a stage without it being noted. The funnels, the share looked at, the typical times and what the team moved are all worked out from those records when the report is requested, so the numbers can never drift out of step with the pipeline the employer is actually looking at.
 
 #### Review aggregates and industry averages
 
@@ -8652,16 +8592,14 @@ Per-company review summaries are recalculated when reviews change, backed by the
 
 Several deliberate choices keep the reporting surfaces fast and unbreakable.
 
-- The full report's fifteen sections are computed in one parallel pass, so the page arrives complete rather than assembling itself card by card.
+- Each tab is worked out when it is opened, its cards side by side, with a limit on how many run at once and on how long each may take: one employer's three-year report never slows the site for the others.
 - The dashboard's nine headline figures are fetched in a single database transaction, giving a consistent snapshot rather than nine readings taken at nine slightly different moments.
-- The dashboard's "views this week" figure sums views across jobs touched in the last seven days.
-- An employer who has not yet created a company profile gets a fully-formed empty report — every section present, every value zero — so the screen renders its empty states rather than showing an error.
-- If the trend calculation fails for any reason, it returns an empty series and the rest of the report still renders. One broken chart never takes down the page.
+- A card that fails says so on its own, with a way to try again, and the rest of the report still renders. A number that can't be worked out is a dash with the reason, never a zero that isn't true.
 - Match scores and similar-candidate lookups are cached briefly per user, so repeatedly opening the same candidate does not recompute the same thirteen dimensions.
 
 #### Privacy boundaries in reporting
 
-Analytics never becomes a back door around the platform's paywalls or its privacy rules. Applicant names appear in an employer's own reports because those candidates applied to that employer. Candidate contact details never appear in any analytics surface, chart, table or export — those remain behind the CV-unlock rules described elsewhere in this booklet. Company reviews stay anonymous in the employer's own reputation screen exactly as they are on the public page. And every reporting figure is scoped to the employer's own company: there is no surface anywhere in the employer portal that exposes another company's applications, views, hires or spending. The only cross-company numbers an employer ever sees are the two deliberately published benchmarks — the industry rating average and the platform salary average — both of which are aggregates, and the first of which is suppressed entirely when fewer than three companies contribute to it.
+Analytics never becomes a back door around the platform's paywalls or its privacy rules. Applicant names appear in an employer's own reports because those candidates applied to that employer. Candidate contact details never appear in any analytics surface, chart, table or export — those remain behind the CV-unlock rules described elsewhere in this booklet. Company reviews stay anonymous in the employer's own reputation screen exactly as they are on the public page. And every reporting figure is scoped to the employer's own company: there is no surface anywhere in the employer portal that exposes another company's applications, views, hires or spending. The only cross-company numbers an employer ever sees are the two deliberately published benchmarks — the industry rating average and the pay of open jobs in the same kind of work — both of which are aggregates: the first is suppressed when fewer than three companies contribute to it, the second when fewer than twenty jobs do.
 
 ---
 
@@ -9601,7 +9539,7 @@ does not exist there cannot authorise anything.
 | Reports and exports  | 11           | The dataset catalogue, preview, generation, fixed exports, export monitoring                                                                                                 |
 | Vendors              | 9            | Recruitment-partner directory, verification, visibility, reviews, leads, analytics                                                                                           |
 | Company reviews      | 7            | Review moderation and abuse reports                                                                                                                                          |
-| Analytics            | 7            | Overview, users, jobs, applications, live counters, trending                                                                                                                 |
+| Analytics            | 13           | Overview, users, jobs, applications, who is here now, trending, search, job shares, conversions, visitor journeys, AI agents                                                 |
 | Curated listings     | 6            | The editorial menus and landing pages                                                                                                                                        |
 | Admin control centre | 6            | Access administration — never delegable                                                                                                                                      |
 | Moderation           | 5            | The blocked-keyword screen                                                                                                                                                   |
@@ -9716,78 +9654,61 @@ record captures how many grants and roles were revoked.
 
 ### 18.3 The dashboard
 
-The console's front page is the operational picture of the business in one screen. It is
-assembled from a dozen parallel data feeds, each panel gating itself against what the viewer is
-allowed to see, so a narrowly-scoped administrator still gets a working landing page rather
-than a wall of errors.
+The console's front page answers four questions, in this order: what needs me, is the site
+working, how is it going, and what does each part of the business look like. Administrators and
+super-administrators land on the same page. Every part of it goes by the permission of the page
+it opens, so an administrator who only answers tickets sees the support numbers and nothing that
+would lead to a refusal.
 
-It opens with a greeting by first name, a live "_n_ online" indicator, and — when verification
-requests are waiting — an amber chip that links straight into the verification queue.
+**Quick actions** sit under the greeting: post a job, create a community post, start an email or
+WhatsApp campaign, export a report. Each needs the permission to make the thing, not just to see
+the list of them.
 
-**Ten headline counters**, each with a trend sparkline where history exists: total users, total
-candidates, total employers, total jobs, active jobs, total applications, new today, new this
-week, new this month, and pending verifications. "New today" carries a plus-or-minus comparison
-against the weekly daily average.
+**Needs you now** lists every queue with work in it, read from the staff menu's own counters: a
+console added to the menu with a counter appears here by itself. Money and people waiting for an
+answer come first (disputes, failed payments, refund requests, tickets, enquiries, quotes, jobs
+and verifications to review, company claims), then upkeep. Each row shows how many are waiting and
+opens the list with only that work in it. Unread WhatsApp messages and emails are in the same list.
 
-**Four performance cards**: users active in the last seven days, jobs past their deadline,
-administrator account count, and the applications-per-job ratio.
+**Right now** shows how many visitors are on the site, which members are signed in, and whether
+the database, search, the cache and the background events are working, each in words.
 
-**Bottleneck detection.** The platform walks the hiring pipeline — pending, reviewing,
-shortlisted, interview, offered, hired — computes the conversion from each stage to the next,
-and surfaces the worst one as an amber alert: "lowest conversion: reviewing to shortlisted at
-twelve percent". That single line turns raw funnel data into something an owner can act on.
+**How it's going** has eight figures for the last 24 hours, 7 days or 30 days, each beside the same
+length of time before it:
 
-**Growth velocity**, four cards: week-over-week growth (the last seven days of activity against
-the seven before), user engagement rate as a proportion of the whole base, the share of jobs
-that are active, and average daily active users over the week.
+| Figure         | What it counts                                                            |
+| -------------- | ------------------------------------------------------------------------- |
+| Visits         | Visits made by people; automated ones are left out, as in Conversions     |
+| New candidates | Candidate accounts made                                                   |
+| New employers  | Employer accounts made                                                    |
+| Active members | Candidates and employers who were signed in and here                      |
+| Went to apply  | People who left their details and went to apply on an employer's own site |
+| Applied here   | Applications to jobs posted on Hire Adda                                  |
+| Wrote to us    | Support tickets, contact messages, hiring enquiries and quote requests    |
+| Money received | Payments taken, tax included                                              |
 
-**Applications by day of week**, averaged per weekday, which is what tells the team when
-candidates actually apply.
+The change is written as what the number was ("Down from 460"), not as a percentage of a handful
+of people. When the records don't reach back over the period before, it says so. A number that
+can't be counted shows a dash, never a nought.
 
-**Live counters**, refreshed every thirty seconds from Firebase: active users right now, new
-users today, jobs posted today and applications today.
+**Day by day** draws the last 30 days, one measure at a time, with **where visits come from**
+beside it. Below are the **latest** things people did (sign-ups, applications, jobs, messages and
+payments, in one list by time), the **searches that found nothing**, and the **jobs opened most**.
 
-**Trending**, over the last twenty-four hours: the top eight jobs by view count with their
-company and location, and the top ten search queries.
+**Every part of Hire Adda** closes the page: one card for each section of the menu, with three or
+four numbers and links to the pages they come from. The external jobs card says whether the
+engine is running, paused or stopped, since when, and when the last new job came in.
 
-**Eleven charts**: platform trends over thirty days (registrations and applications together),
-daily application volume, the candidate-versus-employer split, application status distribution,
-top ten skills in demand, top ten candidate locations, registration trends, the verification
-pipeline as proportions, a platform overview bar, daily active users over thirty days, and the
-day-of-week pattern.
+Everything in full, for any dates and against the period before, is on Platform Analytics (25.9),
+and the technical tools are on the System page (18.12).
 
-**Recent activity** interleaves new registrations, new job posts with their company name, and
-applications with a status chip, each stamped with a relative time.
-
-**System health** shows total jobs, total applications, applications this week, active users
-this week, and a live health check of the service. Beneath it, the Kafka event-stream panel
-reports consumer lag per topic — colour-graded green up to ten, amber to a hundred, red beyond
-— with a combined total, so the team can see the platform's internal messaging backing up
-before customers feel it.
-
-**The dead-letter queue viewer** lists events that failed processing, filterable by whether
-they have been replayed, showing the originating topic, the position in the stream, the error
-and the timestamp, with a one-click **replay** on each un-replayed message. Alongside it, a
-**time-range replay** tool re-runs every event between two timestamps, optionally narrowed to
-named event types, and reports how many were replayed. Both are recovery tools reserved to the
-super-administrator.
-
-**Eleven quick-action tiles** finish the page — manage administrators, system configuration,
-user management, platform analytics, feature flags, ticket analytics, audit logs, security
-settings, email templates, reports and the background-queue monitor — each filtered so a tile
-never leads to a wall.
-
-Nothing on this page polls by accident. Every live panel has a deliberate cadence.
-
-| Panel                                           | Refreshes                                 |
-| ----------------------------------------------- | ----------------------------------------- |
-| Session locks                                   | every ten seconds                         |
-| Event stream feed                               | every fifteen seconds                     |
-| Live counters, online statistics, activity feed | every thirty seconds                      |
-| System health, readiness, trending              | every minute                              |
-| Feature flags                                   | once a minute, matching the service cache |
-| Follow-graph statistics                         | every five minutes                        |
-| The capability catalogue                        | only when the platform is updated         |
+| Part                             | Refreshes                                                             |
+| -------------------------------- | --------------------------------------------------------------------- |
+| Numbers, sources, systems, cards | every minute; each is worked out once for all staff and kept a minute |
+| Needs you now                    | every minute, and soon after a notification                           |
+| Latest                           | when the page opens: it names people, so each look is audited         |
+| Session locks                    | every ten seconds                                                     |
+| Feature flags                    | once a minute, matching the service cache                             |
 
 ### 18.4 Managing candidates and employers
 
@@ -10014,7 +9935,7 @@ The full record of one post, with the same moderation controls as the list, and 
 to the employer's account.
 
 The header carries the title with status, confidential, featured and premium markers; the
-company block; a quick-stat row of location, job type, work mode, views, applications and how
+company block; a quick-stat row of location, job type, work mode, visits, applications and how
 long ago it was posted; and, where salary is disclosed, the formatted range with a per-year,
 per-month or per-hour suffix, the annual equivalent in lakhs for rupee salaries, and a
 negotiable flag.
@@ -10336,7 +10257,7 @@ identifiers, audit trails. In practice it is reserved to the super-administrator
 | Export             | Format | Segment                        | Contents                                                                                                                                      |
 | ------------------ | ------ | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | User directory     | Excel  | Candidates or employers        | Twelve columns: identifier, email, first and last name, role, email verified, mobile, mobile verified, active, suspended, created, last login |
-| Job postings       | Excel  | Open, closed, draft or expired | Twelve columns: identifier, title, company, location, type, status, salary range, experience, applications, views, created, expires           |
+| Job postings       | Excel  | Open, closed, draft or expired | Twelve columns: identifier, title, company, location, type, status, salary range, experience, applications, visits, created, expires          |
 | Platform analytics | PDF    | Date range                     | A full platform summary with seven breakdown tables and a daily activity table                                                                |
 
 Staff accounts are **structurally excluded** from the user export. A segment can only narrow
@@ -10462,7 +10383,6 @@ change path is intentionally outside the product.
 | BigQuery            | On             |
 | Kafka event stream  | On             |
 | Presence            | On             |
-| Live counters       | On             |
 | Maximum upload size | Five megabytes |
 
 Every service switch defaults on; each is a kill switch, letting the team disable an external
@@ -10481,23 +10401,29 @@ so the site can explain itself while it is down. Health checks also keep working
 and the container platform still see the service. If the switch check itself fails, traffic is
 let through rather than blocked.
 
-#### The queue monitor
+#### The System page
 
-The background job monitor exposes all **seventeen work queues** the platform runs, with the
-ability to inspect, retry and remove live jobs: email, SMS, push notifications, web push,
-in-app notifications, WhatsApp sending, WhatsApp inbound, WhatsApp media, WhatsApp campaigns,
-outbound webhooks, candidate-job matching, geocoding, resume parsing, search reindexing,
-scheduling, onboarding drip sequences and image processing. Because it can drain, retry and
-delete live work across every one of those, it is reserved to the super-administrator and cannot
-be granted.
+The super-administrator's **System** page, under Platform in the menu, holds the technical tools in
+one place:
 
-#### Event-stream recovery tooling
+- **The systems**: whether the database, search, the cache and the background events are working,
+  what each is for, and how many events are still to be handled.
+- **Background jobs**: every work queue (email, SMS, push, WhatsApp, webhooks, matching, resume
+  reading, scheduled work, external jobs and the rest) with what waits, what runs, what is set for
+  later and what failed. A queue's failures open with the reason for each, and any one of them can
+  be run again.
+- **Latest events**: what the platform announced last, in words.
+- **Events that failed**: things that happened and couldn't be handled after several tries. Each
+  can be replayed, as if it had just happened, or dismissed for good. A replay counts as done only
+  once the event server has taken it.
+- **Replay events**: after an outage, past events can be handled again. The operator chooses a time
+  in India and the kinds of event; the page counts them first and says that people can get those
+  emails and messages again before anything starts. One replay handles at most a thousand events,
+  oldest first, and reports how many went, how many couldn't and how many are left.
 
-Four recovery tools sit behind the same restriction: viewing recent events on the Kafka stream,
-inspecting the dead-letter queue of events that failed processing, replaying a single failed
-message, and replaying every event in a time range optionally narrowed to named types. These are
-break-glass tools for recovering from a processing incident, which is precisely why they cannot
-be delegated.
+Because these tools can run live work again across the whole platform, they are reserved to the
+super-administrator and cannot be granted. Every replay, dismissal and retried job is written to
+the audit trail, and so is each look at failed jobs and events, which can name people.
 
 ### 18.13 Accountability
 
@@ -10617,7 +10543,7 @@ item so a partial failure stops at a known point. A queued one tells the operato
 and that the result will arrive by email.
 
 **Live data has a deliberate cadence.** Ten seconds for session locks, because they turn over in
-under a minute; fifteen for the event feed; thirty for live counters and the activity feed; a
+under a minute; fifteen for the event feed; thirty for the activity feed; a
 minute for health, trending and feature flags; five minutes for follow statistics; and no polling
 at all for the capability catalogue, which changes only when the platform is updated.
 
@@ -15928,24 +15854,18 @@ The purpose of the second record is a question that gets asked after the fact: _
 
 ### 25.2 The live dashboards
 
-Before anyone exports anything, the staff console shows the state of the business on screen. These are read-only views, refreshed on load, and they are what most staff use day to day.
+Before anyone exports anything, the staff console shows the state of the business on screen. These are read-only views, and they are what most staff use day to day.
 
-| Dashboard                | Who it serves          | What it shows                                                                                                                                                                                                                                                                                                       |
-| ------------------------ | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Console summary          | All staff              | Six headline counts in a single database round trip: candidates, employers, total jobs, currently open jobs, total applications, verifications awaiting review                                                                                                                                                      |
-| Recent activity          | All staff              | The five most recent signups, the five most recent job posts, the five most recent applications                                                                                                                                                                                                                     |
-| Period analytics         | Management             | Switchable between the last week, the last month and the last quarter: new registrations, active users, new job posts, applications, applications broken down by stage, plus the top twenty skills and top twenty locations                                                                                         |
-| Comprehensive statistics | Management             | Seventeen counts computed in parallel — users by role, staff accounts, new this week, new this month, total jobs, open jobs, expired jobs, total applications, applications this week, verifications by status, weekly active users — alongside top skills, top locations and a thirty-day daily registration trend |
-| Daily active users       | Management             | A per-day series over the last thirty days, split between candidates and employers                                                                                                                                                                                                                                  |
-| Application statistics   | Recruitment operations | Total applications, the breakdown by stage, and a thirty-day daily trend                                                                                                                                                                                                                                            |
-| Live counters            | All staff              | Active users, jobs posted today, applications today, new users today — updated within seconds of the event happening (see §25.9)                                                                                                                                                                                    |
-| Online now               | Support and moderation | Which users currently have the platform open, derived from live connection tracking rather than a last-seen timestamp                                                                                                                                                                                               |
-| Trending                 | Content and marketing  | What is being searched for and viewed most right now                                                                                                                                                                                                                                                                |
-| Job listing view         | Moderation             | Every job post on the platform, filterable by keyword across title or company name, by status, by company and by date range, each row carrying its company summary and application count                                                                                                                            |
-| Application listing view | Support                | Every application on the platform, searchable across job title, candidate email and candidate first name, filterable by stage, by job and by date range                                                                                                                                                             |
-| Per-account drill-downs  | Support                | For one account: their applications with job and company detail, their job posts with application and save counts, or their verification history                                                                                                                                                                    |
-
-The period analytics view computes its top-skills and top-locations tables from a thousand-profile sample rather than the whole table. That is a deliberate trade: the numbers are directional and the page loads instantly, which is what a dashboard is for. When exact figures are needed, the report builder produces them from the full dataset.
+| Dashboard                | Who it serves          | What it shows                                                                                                                                                                                |
+| ------------------------ | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Staff dashboard          | All staff              | What needs them, who is on the site now, whether the systems work, eight figures for the last 24 hours, 7 or 30 days against the period before, and a card for each part of Hire Adda (18.3) |
+| Platform Analytics       | Management             | Fifteen tabs over any dates, one for each part of the platform (25.9)                                                                                                                        |
+| Application statistics   | Recruitment operations | Total applications, the breakdown by stage, and a thirty-day daily trend                                                                                                                     |
+| Online now               | Support and moderation | Which users currently have the platform open, derived from live connection tracking rather than a last-seen timestamp                                                                        |
+| Trending                 | Content and marketing  | What is being searched for and viewed most right now                                                                                                                                         |
+| Job listing view         | Moderation             | Every job post on the platform, filterable by keyword across title or company name, by status, by company and by date range, each row carrying its company summary and application count     |
+| Application listing view | Support                | Every application on the platform, searchable across job title, candidate email and candidate first name, filterable by stage, by job and by date range                                      |
+| Per-account drill-downs  | Support                | For one account: their applications with job and company detail, their job posts with application and save counts, or their verification history                                             |
 
 ---
 
@@ -16194,13 +16114,33 @@ Every one of these respects the recipient's notification preferences. An employe
 
 ---
 
-### 25.9 Live counters
+### 25.9 Platform Analytics
 
-Four numbers update within seconds rather than on a schedule: active users, jobs posted today, applications today, and new users today. They are held in Google Firestore and incremented atomically, which means several application servers can increment the same counter at the same moment without any of the increments being lost.
+One page answers "how is Hire Adda doing" for every part of it. Super Admins and Admins open the same page; each sees the tabs, and the cards on them, that their permissions cover.
 
-The increments are driven by platform events rather than by polling the database. A registration increments new users today. A sign-in increments active users. A published job increments jobs posted today. A submitted application increments applications today. A search increments searches today. A completed company verification increments verifications today. The three "today" counters are reset each night.
+It works like the employer's report (15.5): any dates up to three years, compared with the period just before or a year earlier, charts by day, week or month, today included, and the tab and dates kept in the address. Every change says what the number was, and says so when there is no record that far back.
 
-The commercial value is a staff dashboard that shows genuinely live activity without a single expensive query against the production database.
+| Tab                | What it shows                                                                                                                                                                                                                    |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Overview           | Visits, members here, new candidates and employers, jobs made and collected, applications here and on employers' sites, searches, payments, tickets and pages AI read for someone; and what changed most since the period before |
+| Visitors           | Visits made by people, as Conversions counts them: where they come from, what they open, where they begin, their cities, devices and hours                                                                                       |
+| Candidates         | Who joins and how far they get, from signing up to applying; whether they come back in the weeks after; how they signed up; what the resume tools did; experience, skills, places, education and notice period                   |
+| Employers          | The same for employers, from signing up to a hire; the busiest companies; industries, places, sizes and kinds of employer                                                                                                        |
+| Jobs               | What is open, what arrives and closes, how many state pay, the jobs opened most, kinds of work, places, skills asked for, and what open jobs pay by kind of work                                                                 |
+| Applications       | Sent here and on employers' sites, how fast they are looked at, how far they get, whether better matches do better, which companies and kinds of work people go to apply for, and when                                           |
+| Search             | How many searches, how many found nothing or led to a result, what is searched most, what isn't found, places and filters used                                                                                                   |
+| Features           | Forty-four features of the product, each with how many people used it and how often, beside the period before, and those nobody used                                                                                             |
+| Messages           | Campaign emails and notices to listed employers, returned emails, WhatsApp, SMS and notices on the site, what gets read, and how many members each channel can reach                                                             |
+| Community          | Posts, views, contact details opened, how people get in touch, and the posts and places that bring the most                                                                                                                      |
+| Hiring services    | Assisted Hiring, recruitment agencies, company teams and the companies that use their plans most, and employers' own systems                                                                                                     |
+| Support and checks | Tickets, how fast they are answered and solved, satisfaction; and every check the team makes (verifications, jobs, claims, reviews, reports, refunds): arrived, decided, approved, how long it took, and what is waiting         |
+| Money              | Payments, orders, customers, refunds, discounts, plans bought and running, how people pay, why payments failed, credits used, quotes and coupons                                                                                 |
+| AI agents          | Requests by AI assistants, AI search engines and training crawlers, what they read and what they search for                                                                                                                      |
+| Collected jobs     | Whether the engine runs, jobs gone live, updated and closed, people sent on to apply, and each source's state                                                                                                                    |
+
+Answers are worked out once for all staff and kept for two to ten minutes, a few at a time and never longer than ten seconds each, so the page can't slow the site. The open tab downloads as a CSV, and every tab as one Excel workbook; this needs the "Export analytics" permission, and each download is in the audit trail. From the same menu staff can go on to the report builder (25.4) for lists of their own choosing.
+
+Who is on the site at this moment is on the staff dashboard, under "Right now". Before December 2026 this page also carried four live counters, and an older set of charts that left out today and compared all-time totals with the last thirty days.
 
 ---
 
@@ -16434,7 +16374,7 @@ Sixty-nine permissions are flagged sensitive. The flag does not change what is e
 | Verifications        | 11          | Candidate and employer document verification                          |
 | Reports and exports  | 11          | The report builder and canned exports                                 |
 | Vendors              | 9           | Vendor verification, visibility, reviews, leads                       |
-| Analytics            | 7           | Dashboards and live counters                                          |
+| Analytics            | 13          | Platform Analytics, search, conversions, visitor journeys, AI agents  |
 | Company reviews      | 7           | Review moderation and abuse reports                                   |
 | Curated listings     | 6           | The editorial listings CMS                                            |
 | Admin control centre | 6           | Permission administration (Super Admin only)                          |
@@ -16597,9 +16537,9 @@ View follow relationships and per-company follower lists; view statistics.
 
 View employer team membership; revoke a member's seat.
 
-#### Analytics (8)
+#### Analytics (13)
 
-Overview dashboard, user analytics, job analytics, application analytics, live counters, trending, and conversions and tracking (conversions, funnels and where people leave them, forms, traffic sources and campaigns, which tags load).
+Platform Analytics (its overview, features and messages; user analytics; job analytics; application analytics), who is on the site now, trending, search insights, job shares, conversions and tracking (conversions, funnels and where people leave them, forms, traffic sources and campaigns, which tags load), visitors' journeys one by one, managing the visitor alerts and campaign links, and AI agents. Each tab of Platform Analytics asks for the permission of what it shows: its Money tab needs the billing dashboard's, its Support tab support's.
 
 #### Reports and exports (11)
 
@@ -16949,9 +16889,12 @@ The whole catalogue is re-seedable on every deployment. Seeding matches on the p
 
 ### 27.2 The nine published plans
 
+A one-time plan can also be sold for several months at its own price: the same plan with the same benefits, a longer validity, and its credits as many times over as there are months. The pricing card, the checkout and the upgrade window let the buyer choose, and the saving they show is worked out from the two prices. Staff add, change or take these options off sale in the plan editor. Candidate Premium has one: 3 months.
+
 | Plan                     | Audience                | Cycle    | Price          | Validity          | Merchandising                       |
 | ------------------------ | ----------------------- | -------- | -------------- | ----------------- | ----------------------------------- |
 | Candidate Premium        | Job seekers             | One-time | ₹199           | 30 days           | Highlighted, "Most Popular"         |
+| — for 3 months           | Job seekers             | One-time | ₹499           | 90 days           | The same plan, "16% off"            |
 | Free Job Post            | Employers, first-time   | One-time | ₹0             | 7 days            | Auto-granted at signup              |
 | Standard                 | Employers               | One-time | ₹499           | 15 days           | —                                   |
 | Premium                  | Employers               | One-time | ₹999           | 30 days           | Highlighted, "Best Value"           |
@@ -16963,9 +16906,9 @@ The whole catalogue is re-seedable on every deployment. Seeding matches on the p
 
 Every paid plan carries 18% GST inclusive in the advertised price. The free plan carries a zero rate, because there is nothing to tax.
 
-#### Candidate Premium — ₹199 for 30 days
+#### Candidate Premium — ₹199 for 30 days, ₹499 for 3 months
 
-Sold to job seekers. It includes premium AI resume generation and the premium resume template set, a verified badge on the candidate's profile and on every search result they appear in, a ranking lift in employer candidate searches, priority handling on WhatsApp, and seven days of profile boost. The seven boost days are granted as a credit the candidate spends when they choose, rather than being burned automatically from day one, and they do not reset mid-plan.
+Sold to job seekers. It includes premium AI resume generation and the premium resume template set, a verified badge on the candidate's profile and on every search result they appear in, a ranking lift in employer candidate searches, priority handling on WhatsApp, and seven days of profile boost (21 with the 3-month option). The boost days are granted as a credit the candidate spends when they choose, rather than being burned automatically from day one, and they do not reset mid-plan.
 
 #### Free Job Post — ₹0 for 7 days
 
@@ -19144,7 +19087,7 @@ The analytics and advertising integrations do not load and then check consent. T
 
 A first choice takes effect on the same page, without a reload, so the campaign a visitor arrived from is not lost. No tag loads on the staff consoles, or on pages whose address carries a private link or an email address (password reset, email verification, company claim, employer notices, employment verification, the help desk's ticket links), and the sign-in page no longer puts an email address into the page address when it sends someone to reset a password or verify an email.
 
-Hire Adda's own measurement (section 38.18) works within the same choice: with analytics consent it remembers the visit (a first-party `ha_trk` cookie for the session and its source, and a visitor id in local storage); without it, nothing is stored, and a visit is counted without anything that identifies it.
+Hire Adda's own measurement (section 38.18) works within the same choice: with analytics consent it remembers the visit (a first-party `ha_trk` cookie for the session and its source, and a visitor id in local storage); without it, nothing is stored, and a visit is counted without anything that identifies it. When a visitor accepts part of the way through, the visit simply goes on, so the pages before and after the choice stay one visit.
 
 #### The four categories, as published
 
@@ -19750,7 +19693,7 @@ Because the referee is not a platform user, this is the one verification endpoin
 
 ### 33.11 The candidate verified badge
 
-Candidates have their own verified badge, and it works differently from the employer badge: it is an entitlement of the **Candidate Premium** plan (₹199 for thirty days), not a document review.
+Candidates have their own verified badge, and it works differently from the employer badge: it is an entitlement of the **Candidate Premium** plan (₹199 for thirty days, or ₹499 for three months), not a document review.
 
 | Who is looking                                    | What they see                                             |
 | ------------------------------------------------- | --------------------------------------------------------- |
@@ -20233,7 +20176,7 @@ Speed here is the result of specific decisions, each with a measurable effect.
 | Frequently read public data is cached in memory                | Plan pricing, homepage statistics and curated menus are answered without a database query; the caches refresh on a timer measured in minutes                                          |
 | Public pages are rendered on the server and cached at the edge | A visitor from anywhere in India gets HTML from a nearby Cloudflare location                                                                                                          |
 | Slow work is queued                                            | Resume parsing, invoice rendering, campaign sending, image processing and search indexing all happen after the response, never inside it                                              |
-| View counts are batched                                        | Page views accumulate in memory and are written to the database every five minutes, instead of one write per view                                                                     |
+| Job visits are counted in the background                       | Each job's visits are counted from the visitor records every five minutes and written once, instead of one write to the job per visit                                                 |
 | The browser keeps its own cache                                | Fetched data is considered fresh for five minutes by default, with tighter windows for volatile data such as orders and looser ones for near-static data such as security policy      |
 | Live invalidation                                              | When a credit is consumed or a permission changes, the server pushes the change over the socket and the interface refreshes that one item immediately, rather than everything polling |
 | Anticipatory loading                                           | Job and company pages are prepared as a visitor's pointer approaches the link                                                                                                         |
@@ -20654,7 +20597,7 @@ That ownership is a commercial decision with real consequences in both direction
 | SMS                           | Anyone logging in or verifying a phone         | Twilio                                                                     | One-time passcodes and mobile verification only                                 | Per message, billed by Twilio                                  |
 | Mobile and web push           | Users with the app or site registered          | Firebase Cloud Messaging                                                   | Instant alerts on a phone or desktop                                            | None                                                           |
 | Browser notifications         | Users who granted permission                   | The Web Push standard, on Hire Adda's own signing keys                     | The same alerts, without any app installed                                      | None                                                           |
-| In-app                        | Anyone signed in                               | Hire Adda's real-time servers over a Redis backbone, plus a stored history | The notification bell, live counters, the shared inboxes                        | None                                                           |
+| In-app                        | Anyone signed in                               | Hire Adda's real-time servers over a Redis backbone, plus a stored history | The notification bell, the shared inboxes                                       | None                                                           |
 
 Two rules apply across all of them. First, every notification is written to Hire Adda's own database before any channel is attempted, so the in-app notification history is complete even when a push fails, a mailbox bounces or the recipient was offline. Second, no channel failure can take another channel down — each delivery is attempted independently, and the outcome of one has no bearing on the rest.
 
@@ -21215,7 +21158,6 @@ Every notification is written to the database first, whatever channels it eventu
 | Header bell       | Unread count, displaying "99+" above ninety-nine, with a spoken label for screen readers                                                                           |
 | Dropdown          | The eight most recent notifications with a per-type icon and colour, unread rows tinted and dotted, each linking to the relevant page, with a mark-all-read action |
 | Full history page | Every notification with pagination, filtered by read state, by type and by category                                                                                |
-| Live counters     | Registrations, logins, jobs posted, applications, searches and verifications for the day, on the admin dashboard                                                   |
 | WhatsApp inbox    | New messages, delivery updates, reactions and campaign progress, live                                                                                              |
 | Email inbox       | New replies, thread updates, campaign progress, bulk-action progress and deliverability alerts, live                                                               |
 | Webmail           | New mail pushed the moment it arrives in the mailbox                                                                                                               |
@@ -21224,13 +21166,11 @@ Live delivery is attempted directly first: if the person has an open connection,
 
 The unread count refreshes every thirty seconds while the tab is visible and **stops entirely when the tab is hidden** — a small detail that materially reduces server load and battery use across thousands of open tabs. Marking a notification read is scoped to the owner in the database query itself, so one person can never mark another person's notification read.
 
-#### Presence and live counters
+#### Presence
 
 Presence — whether a person is currently online — is tracked through Firebase's Realtime Database, per open browser tab, and owned by the browser rather than the server. Each tab registers itself, arms a disconnect handler before marking itself present, and sends a heartbeat every five minutes. A person is online while they have at least one live tab and a heartbeat newer than eleven minutes, so a browser that crashes without a clean disconnect decays to offline on its own. Closing one tab of several no longer marks the whole user offline.
 
 The server only ever reads presence, or forcibly marks someone offline for a moderation action. It never writes a false "online", which previously left ghost users with nothing to clean them up.
-
-Separately, a Firebase document holds live tallies for the admin dashboard — active users, jobs posted today, applications today, new users today, searches today and verifications today — incremented as events flow through the platform's event backbone. Every counter operation is gated, failure-tolerant and logged quietly, because a counter must never break a request.
 
 ---
 
@@ -21339,7 +21279,7 @@ Three patterns repeat across every channel, because each solves a failure that a
 
 **Every channel is measured.** Metrics for message volume by direction and outcome, send failures by cause, callback traffic, send latency, channel quality rating and messaging tier all feed the monitoring stack. Silence on the WhatsApp callback path raises its own alert, because a connection that has quietly been disabled produces no errors — only an absence of traffic. Errors in every messaging path are reported to Sentry, tagged by area, through a mechanism that cannot itself throw when Sentry is unconfigured.
 
-**Every channel can be switched off instantly.** The runtime feature flags described at the head of this chapter cover email, SMS, WhatsApp, mobile push, presence and live counters. Any one of them can be turned off in seconds without a deployment, which is the correct response to a provider incident or a runaway cost.
+**Every channel can be switched off instantly.** The runtime feature flags described at the head of this chapter cover email, SMS, WhatsApp, mobile push and presence. Any one of them can be turned off in seconds without a deployment, which is the correct response to a provider incident or a runaway cost.
 
 **Settings changes cannot silently overwrite each other.** The messaging settings pages submit the whole configuration at once, so without a guard a second administrator saving a minute later would quietly revert the first one's business hours, footer and auto-reply copy with no trace. The platform detects that and refuses, rather than losing the earlier change.
 
@@ -21995,37 +21935,37 @@ Two deliberate exceptions exist, where silent degradation would be worse than a 
 
 ### 38.2 The complete partner roster
 
-| Partner                                            | Category                      | What it does for Hire Adda                                                                                          | Who it serves                                                 |
-| -------------------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| Cloudflare R2                                      | Private object storage        | Holds resumes, verification documents, tax invoices, data exports and message attachments — never publicly readable | Candidates, employers, finance, admins                        |
-| Cloudflare (edge)                                  | CDN, DNS, TLS, firewall       | Fronts both the public site and the API, absorbs bot traffic, terminates encryption at the edge                     | Every visitor                                                 |
-| Cloudflare Turnstile                               | Bot challenge                 | Invisible challenge on registration, login, password reset and public quote requests                                | The platform's abuse defences                                 |
-| Cloudinary                                         | Public image delivery         | Profile photos, company logos and cover images, with automatic cropping, format and quality selection               | Everyone who sees an avatar or a logo                         |
-| Google Document AI                                 | Document OCR                  | Reads uploaded resume files — including scans — into text                                                           | Candidates uploading a resume                                 |
-| Google Vertex AI (Gemini)                          | Structured extraction         | Turns resume text into structured skills, experience, education and contact details                                 | Candidates                                                    |
-| Google Cloud Talent Solution                       | AI job matching               | Hiring-domain search that understands job titles, seniority and skills semantics                                    | Candidates browsing recommended jobs                          |
-| Google BigQuery                                    | Analytics warehouse           | Multi-year history of platform and billing events for super-admin reporting                                         | Super-admins and finance                                      |
-| Firebase Cloud Messaging                           | Push notifications            | Mobile and browser push to candidates and employers                                                                 | Anyone who granted notification permission                    |
-| Firebase Authentication                            | Identity bridge               | Firebase-issued sign-in, and secure browser identity for live presence                                              | All signed-in users                                           |
-| Firebase Realtime Database                         | Presence                      | Live "who is online" indicators across the admin surfaces                                                           | Admins viewing user lists and record screens                  |
-| Firebase Firestore                                 | Live counters and plan mirror | Real-time platform counters and each customer's current plan entitlements                                           | Super-admin dashboard, and browsers reacting to a plan change |
-| Firebase Remote Config                             | Feature flags                 | Runtime on and off switches for every integration, changeable without a redeploy                                    | Operations                                                    |
-| Apache Kafka                                       | Event backbone                | Carries domain events to notifications, webhooks, analytics, counters and search                                    | The whole platform, indirectly                                |
-| Redis                                              | Cache, queues, coordination   | Background job queues, caching, rate limits and leader election                                                     | The whole platform                                            |
-| PostgreSQL                                         | Primary database              | The system of record for every business entity                                                                      | The whole platform                                            |
-| OpenSearch                                         | Search engine                 | Job, candidate and employer search, plus the second tier of recommendations                                         | Candidates and employers searching                            |
-| Razorpay                                           | Payments                      | Orders, subscriptions, mandates, refunds, disputes and settlements                                                  | Employers, candidates and vendors buying plans; finance       |
-| Meta WhatsApp Cloud API                            | Messaging                     | WhatsApp conversations, campaigns and templates                                                                     | Candidates, employers and the support team                    |
-| Twilio                                             | SMS and voice                 | Transactional SMS and one-time passcodes, with delivery receipts                                                    | Anyone verifying a mobile number or receiving an SMS alert    |
-| OpenStreetMap Nominatim                            | Mapping                       | Turns addresses into coordinates for distance-aware search; the default provider                                    | Candidates and employers searching by location                |
-| Google Maps Geocoding                              | Mapping                       | Alternative coordinate lookup, selectable instead of OpenStreetMap                                                  | The same                                                      |
-| Postfix (self-hosted)                              | Mail transport                | Sends all outbound email and receives bounce, complaint and reply mail                                              | Everyone who receives email from Hire Adda                    |
-| Google Analytics 4                                 | Web analytics                 | Website and server-side event analytics, gated behind the visitor's cookie consent                                  | Marketing                                                     |
-| Have I Been Pwned                                  | Breach checking               | Checks a chosen password against known breach corpora without ever sending the password                             | Every user setting or changing a password                     |
-| Google and LinkedIn sign-in                        | Social sign-in                | Optional one-click registration and sign-in                                                                         | Candidates and employers registering                          |
-| Sentry                                             | Error tracking                | Captures exceptions with release, billing and request context                                                       | Engineering and operations                                    |
-| Prometheus, Grafana, Loki, Tempo, OpenTelemetry    | Observability                 | Metrics, dashboards, log aggregation and distributed traces                                                         | Operations                                                    |
-| Kubernetes, Argo CD, Velero, Kopia, Ansible, nginx | Infrastructure                | Hosting, deployment, backups and traffic routing                                                                    | Operations                                                    |
+| Partner                                            | Category                    | What it does for Hire Adda                                                                                          | Who it serves                                              |
+| -------------------------------------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| Cloudflare R2                                      | Private object storage      | Holds resumes, verification documents, tax invoices, data exports and message attachments — never publicly readable | Candidates, employers, finance, admins                     |
+| Cloudflare (edge)                                  | CDN, DNS, TLS, firewall     | Fronts both the public site and the API, absorbs bot traffic, terminates encryption at the edge                     | Every visitor                                              |
+| Cloudflare Turnstile                               | Bot challenge               | Invisible challenge on registration, login, password reset and public quote requests                                | The platform's abuse defences                              |
+| Cloudinary                                         | Public image delivery       | Profile photos, company logos and cover images, with automatic cropping, format and quality selection               | Everyone who sees an avatar or a logo                      |
+| Google Document AI                                 | Document OCR                | Reads uploaded resume files — including scans — into text                                                           | Candidates uploading a resume                              |
+| Google Vertex AI (Gemini)                          | Structured extraction       | Turns resume text into structured skills, experience, education and contact details                                 | Candidates                                                 |
+| Google Cloud Talent Solution                       | AI job matching             | Hiring-domain search that understands job titles, seniority and skills semantics                                    | Candidates browsing recommended jobs                       |
+| Google BigQuery                                    | Analytics warehouse         | Multi-year history of platform and billing events for super-admin reporting                                         | Super-admins and finance                                   |
+| Firebase Cloud Messaging                           | Push notifications          | Mobile and browser push to candidates and employers                                                                 | Anyone who granted notification permission                 |
+| Firebase Authentication                            | Identity bridge             | Firebase-issued sign-in, and secure browser identity for live presence                                              | All signed-in users                                        |
+| Firebase Realtime Database                         | Presence                    | Live "who is online" indicators across the admin surfaces                                                           | Admins viewing user lists and record screens               |
+| Firebase Firestore                                 | Plan mirror                 | Each customer's current plan entitlements                                                                           | Browsers reacting to a plan change                         |
+| Firebase Remote Config                             | Feature flags               | Runtime on and off switches for every integration, changeable without a redeploy                                    | Operations                                                 |
+| Apache Kafka                                       | Event backbone              | Carries domain events to notifications, webhooks, analytics, counters and search                                    | The whole platform, indirectly                             |
+| Redis                                              | Cache, queues, coordination | Background job queues, caching, rate limits and leader election                                                     | The whole platform                                         |
+| PostgreSQL                                         | Primary database            | The system of record for every business entity                                                                      | The whole platform                                         |
+| OpenSearch                                         | Search engine               | Job, candidate and employer search, plus the second tier of recommendations                                         | Candidates and employers searching                         |
+| Razorpay                                           | Payments                    | Orders, subscriptions, mandates, refunds, disputes and settlements                                                  | Employers, candidates and vendors buying plans; finance    |
+| Meta WhatsApp Cloud API                            | Messaging                   | WhatsApp conversations, campaigns and templates                                                                     | Candidates, employers and the support team                 |
+| Twilio                                             | SMS and voice               | Transactional SMS and one-time passcodes, with delivery receipts                                                    | Anyone verifying a mobile number or receiving an SMS alert |
+| OpenStreetMap Nominatim                            | Mapping                     | Turns addresses into coordinates for distance-aware search; the default provider                                    | Candidates and employers searching by location             |
+| Google Maps Geocoding                              | Mapping                     | Alternative coordinate lookup, selectable instead of OpenStreetMap                                                  | The same                                                   |
+| Postfix (self-hosted)                              | Mail transport              | Sends all outbound email and receives bounce, complaint and reply mail                                              | Everyone who receives email from Hire Adda                 |
+| Google Analytics 4                                 | Web analytics               | Website and server-side event analytics, gated behind the visitor's cookie consent                                  | Marketing                                                  |
+| Have I Been Pwned                                  | Breach checking             | Checks a chosen password against known breach corpora without ever sending the password                             | Every user setting or changing a password                  |
+| Google and LinkedIn sign-in                        | Social sign-in              | Optional one-click registration and sign-in                                                                         | Candidates and employers registering                       |
+| Sentry                                             | Error tracking              | Captures exceptions with release, billing and request context                                                       | Engineering and operations                                 |
+| Prometheus, Grafana, Loki, Tempo, OpenTelemetry    | Observability               | Metrics, dashboards, log aggregation and distributed traces                                                         | Operations                                                 |
+| Kubernetes, Argo CD, Velero, Kopia, Ansible, nginx | Infrastructure              | Hosting, deployment, backups and traffic routing                                                                    | Operations                                                 |
 
 Payments, messaging, search, monitoring and infrastructure each have their own chapter. This chapter covers the storage, Google Cloud, Firebase, event-backbone, mapping and webhook partners in depth, summarises the rest, and closes with the outage table.
 
@@ -22055,7 +21995,6 @@ Every partner connection is protected twice over.
 | BigQuery            | On      | Analytics warehousing and warehouse-backed dashboards                                                            |
 | Event backbone      | On      | The event consumer                                                                                               |
 | Presence            | On      | Live online indicators, on both the server and in the browser                                                    |
-| Live counters       | On      | Real-time platform counters on the admin dashboard                                                               |
 | Maximum upload size | 5 MB    | A configured value rather than an on or off switch                                                               |
 
 Flag values are read through a three-layer cache so that reading them is effectively free: the application's own memory for one minute, then Redis for one minute — shared across every running copy of the platform, and surviving restarts — and finally Firebase itself as the source of truth. Firebase is retried twice, after one second and after two seconds, to ride out a transient hiccup at startup, after which the last known good values are used. Changing a flag clears both caches, so a change reaches production within about a minute at worst.
@@ -22278,11 +22217,9 @@ The server side is deliberately read-mostly. It can read one user's presence, re
 
 Presence appears wherever admins work with users: in user lists, on record screens, and alongside the admin soft-lock feature that shows which colleague is currently editing the same record. It is available to every admin, not only super-admins.
 
-#### 38.10.4 Firestore — live counters and the plan mirror
+#### 38.10.4 Firestore — the plan mirror
 
-Four platform counters are maintained live for the admin dashboard: active users, jobs posted today, applications today and new users today. They use atomic increments, so several running copies of the platform incrementing at the same moment never lose a count. The super-admin dashboard reads them behind its own permission check, and the three daily counters reset on the nightly schedule. Every counter operation degrades to doing nothing when Firestore is unconfigured.
-
-Separately, each customer's current plan snapshot — the features they hold, the resources they hold, when the next thing expires and whether anything is active at all — is mirrored to Firestore, so their browser reacts to a plan change immediately without polling. That mirror is written on a best-effort basis: **Firebase being unavailable must never break a purchase**, so a failure there is silently ignored and the purchase completes regardless. The database remains the authority on what a customer is entitled to.
+Each customer's current plan snapshot — the features they hold, the resources they hold, when the next thing expires and whether anything is active at all — is mirrored to Firestore, so their browser reacts to a plan change immediately without polling. That mirror is written on a best-effort basis: **Firebase being unavailable must never break a purchase**, so a failure there is silently ignored and the purchase completes regardless. The database remains the authority on what a customer is entitled to.
 
 #### 38.10.5 Remote Config — the flag layer
 
@@ -22313,7 +22250,7 @@ Lookups are triggered when a candidate changes their location, when an employer 
 
 #### What it does, and who it serves
 
-Kafka carries Hire Adda's domain events. It is the reason a single action — posting a job — can simultaneously notify matching candidates, deliver a webhook to an employer's applicant tracking system, write a row to the analytics warehouse, bump a live counter, re-index search and trigger the matching engine, without any of those concerns being tangled into the job-posting code. Add a new consumer and every existing event is available to it. Remove one and nothing else notices. That is what keeps each subsystem independently changeable.
+Kafka carries Hire Adda's domain events. It is the reason a single action — posting a job — can simultaneously notify matching candidates, deliver a webhook to an employer's applicant tracking system, write a row to the analytics warehouse, re-index search and trigger the matching engine, without any of those concerns being tangled into the job-posting code. Add a new consumer and every existing event is available to it. Remove one and nothing else notices. That is what keeps each subsystem independently changeable.
 
 It also gives super-admins three operational tools: a live event viewer, a dead-letter queue for events that failed, and a time-range replay.
 
@@ -22357,7 +22294,7 @@ The consumer subscribes to all six channels and — importantly — **advances i
 7. On any failure in the steps above, sends the message to the dead-letter channel — because a single poison message must never block every subsequent event behind it. It is now recorded for replay instead of stalling the queue.
 8. Acknowledges and reports itself alive. If the broker refuses the acknowledgement, the message didn't fail: this server has lost its place among the stream's readers. Nothing goes to the dead-letter channel; the server rejoins, the message arrives again and step 4 skips it.
 
-Three fan-out concerns run in parallel on every event: webhook delivery to subscribing customers, warehouse streaming, and live counter increments. Then the specific handler runs.
+Two fan-out concerns run in parallel on every event: webhook delivery to subscribing customers, and warehouse streaming. Then the specific handler runs.
 
 | Event                                                                             | What happens                                                                                                                                                                                                                                  |
 | --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -22368,9 +22305,7 @@ Three fan-out concerns run in parallel on every event: webhook delivery to subsc
 | Job closed                                                                        | Queues removal from search                                                                                                                                                                                                                    |
 | Application submitted or status changed                                           | The candidate and employer notifications already went out immediately at the moment of the application; the webhook and warehouse fan-out is the work here                                                                                    |
 | Profile updated                                                                   | Starts fresh job matching for that candidate                                                                                                                                                                                                  |
-| Company, search, verification, admin, session, resume, avatar and WhatsApp events | Handled entirely by webhook delivery, warehousing and live counters                                                                                                                                                                           |
-
-Live counters are driven directly from this fan-out: a registration increments new users today, a login increments active users, a job post increments jobs posted today, an application increments applications today, a search increments searches today, and a company verification increments verifications today.
+| Company, search, verification, admin, session, resume, avatar and WhatsApp events | Handled entirely by webhook delivery and warehousing                                                                                                                                                                                          |
 
 #### WhatsApp events take two paths
 
@@ -22627,9 +22562,9 @@ This is the single table that answers the question a business owner actually ask
 | Firebase push                      | Mobile and browser push notifications                                                                           | In-app, email, SMS and WhatsApp notifications                                                                                                                                                    |
 | Firebase Authentication            | Firebase-issued sign-in and presence updates                                                                    | Email and password sign-in, Google sign-in through the platform's own flow, and passkey sign-in                                                                                                  |
 | Firebase Realtime Database         | Online indicators                                                                                               | Everything else                                                                                                                                                                                  |
-| Firebase Firestore                 | Live admin counters; instant plan-change refresh in the browser                                                 | Purchases, entitlements and all plan enforcement, which read from the database                                                                                                                   |
+| Firebase Firestore                 | Instant plan-change refresh in the browser                                                                      | Purchases, entitlements and all plan enforcement, which read from the database                                                                                                                   |
 | Firebase Remote Config             | Changing feature flags                                                                                          | Cached flag values, then defaults — all of which are "on", so an outage never silently disables a paid feature                                                                                   |
-| Apache Kafka                       | Event-driven notifications, backbone-driven webhooks, warehouse streaming, live counters                        | Every user-facing action; events are stored and replayable; WhatsApp webhooks continue on their direct path                                                                                      |
+| Apache Kafka                       | Event-driven notifications, backbone-driven webhooks, warehouse streaming                                       | Every user-facing action; events are stored and replayable; WhatsApp webhooks continue on their direct path                                                                                      |
 | Redis                              | Background jobs, caching, rate limiting, leader election                                                        | Direct database-backed reads and writes                                                                                                                                                          |
 | OpenSearch                         | Full-text search and tier-two recommendations                                                                   | Database-backed browsing and filtering, and tier-three recommendations                                                                                                                           |
 | Razorpay                           | Starting a new purchase                                                                                         | Every existing entitlement and every paid feature; missed notifications are delivered, verified and processed after recovery, with the five-minute sweep catching anything that fails on arrival |
@@ -22674,7 +22609,7 @@ The conversions the platform itself is certain of (sign-ups, applications, jobs 
 
 #### Where people leave
 
-Ten journeys are followed step by step: the sign-up page where people choose candidate or employer, candidate sign-up, employer sign-up, sign-in, candidate onboarding, employer onboarding, posting a job, claiming a company, checkout (from the plans pages, the checkout and upgrade pages to the payment) and applying for a job. For each, the page shows how many people reached every step, how many left at it, how long the steps took, and how this differs by device and by traffic source, so a step where many people give up stands out. Every form on the site is measured the same way: how often it is started, sent, accepted, refused (and why, by error type) and left unfinished (and at which field). What people type is never recorded, only the name of the field.
+Ten journeys are followed step by step: the sign-up page where people choose candidate or employer, candidate sign-up, employer sign-up, sign-in, candidate onboarding, employer onboarding, posting a job, claiming a company, checkout (from the plans pages, the checkout and upgrade pages to the payment) and applying for a job (on Hire Adda, or going on to the employer's own site). For each, the page shows how many got at least as far as every step, how many left there, how many went on, how long it took, and how this differs by device and by traffic source, so a step where many people give up stands out. The steps always add up: those at one step, less those who stopped there, are those at the next, even when someone comes back another day and goes straight past what they had answered. Onboarding counts each person once over all their visits, and shows those who chose "Skip for now" apart from those who left. Every form on the site is measured the same way, a visit counted once: started, then went through or was left (and at which field), with the errors that stopped people. A form is started by typing or picking something, not by opening its page. Visits that stay under five seconds and click nothing are left out of both, and the funnel page says how many: most are automated. What people type is never recorded, only the name of the field.
 
 #### What new accounts go on to do
 
@@ -22682,7 +22617,7 @@ The New accounts view follows every account made in a period, candidates and emp
 
 #### Where visitors come from
 
-Each visit's campaign (the `utm_` tags of a campaign link), referring site, landing page and, for ad clicks, which ad platform sent it, are kept with the visit, so the Sources tab shows visits, conversions and revenue by source, campaign and landing page.
+Each visit's campaign (the `utm_` tags of a campaign link), referring site, landing page and, for ad clicks, which ad platform sent it, are kept with the visit, so the Sources tab shows visits, conversions and revenue by source, campaign and landing page. Facebook, Instagram and Pinterest add their click tag to every link, not only their ads', so a visit from them counts as an ad click only when the link itself says it was paid for (a medium such as `paid_social`).
 
 #### Hire Adda's own visitor analytics
 
@@ -22701,6 +22636,8 @@ Since 16 November 2026 the same page also holds the platform's own visitor analy
 | Problems            | Pages not found and the links to them, script errors, rage and dead clicks, slow pages by Google's Web Vitals, landing pages left within five seconds and pages people go straight back from                                                                                                                                                                                                                                                                                                                    |
 | Visits              | Single visits, page by page with the time on each and the events on the way, never who made them (a separate permission)                                                                                                                                                                                                                                                                                                                                                                                        |
 | Campaign links      | A link builder for promotions, posts, emails and WhatsApp messages, what each link brought, and every campaign visits arrived with                                                                                                                                                                                                                                                                                                                                                                              |
+
+Which visits count. Most visits to a public website are automated: a robot opens a page and does nothing. Counted with the rest, they would make every rate and every place on the map wrong, so all the reports on this page leave them out. A visit counts when someone clicked, typed, moved the mouse or touched the screen, or stayed on the page on a phone. A line under the tabs says how many visits were left out, and "All visits" counts them too. The overview, the sources and the visitor reports all count visits the same way; a visit has converted when it led to any conversion but signing in, which is only coming back; and a change from the period before is shown only when that whole period is on record.
 
 How it is counted. With analytics consent a visit spans page loads; without it each page load is its own visit and nothing is kept on the device, so journeys across page loads need consent while every page view is still counted. Where visitors are comes from Cloudflare: the country always; the region, city and a position rounded to about 10 km once Cloudflare's "Add visitor location headers" managed transform is on. No IP address is kept. Clicks are kept as positions on the page with the element's kind; the words of a link or button only on public pages, nothing typed, nothing in an area marked private. Page views are kept as long as the rest of the platform's measurement, click positions at most 90 days, resolved alerts 180 days. The staff consoles and the heatmap's own preview of a page are never counted. Reading the views needs the conversions permission; single visits need `analytics.journeys`; acting on alerts and campaign links needs `analytics.manage`, and every such change is audited.
 
@@ -23108,11 +23045,11 @@ The ninety-day admin activity retention is configurable, because how long to kee
 
 ### 39.15 Ratings and search freshness
 
-#### View counter flush — every five minutes
+#### Job visits — every five minutes
 
-Job page views are counted in Redis as they happen, not written to the database on every pageview. Every five minutes the accumulated counts are swept up and added to each posting's total in one operation per posting.
+A job's visits are counted from the visitor records, by the rule of the Analytics page, so the two always agree: visits to the public page and the signed-in page that someone made, each once, and not those of the company's own team, Hire Adda's staff or automated visitors. Every five minutes the jobs opened lately are counted again, and once a day every job.
 
-The read-and-clear is a single atomic operation, so a view arriving in the instant between reading and clearing cannot be lost. An employer sees an accurate view count; the database is spared a write per pageview.
+Visitor records are cleared after 180 days. The visits to a job are added to its total as they go, so a job that stays open longer never loses any.
 
 #### Company rating aggregate sweep — every twelve hours
 
@@ -23759,7 +23696,7 @@ monitoring system's metrics collector, and it has no route to the internet.
 ### 40.8 The event backbone
 
 Apache Kafka carries domain events out of the request path: webhook delivery to customer
-systems, analytics streaming into BigQuery, live counters, search reindexing, notification
+systems, analytics streaming into BigQuery, search reindexing, notification
 dispatch, and the administrator's live event viewer. Publishing is fire-and-forget — a Kafka
 outage never fails a user request.
 
@@ -25413,7 +25350,7 @@ The pool limit is deliberately set below the database's own ceiling. That means 
 
 Database tuning is explicit: 256 MB of shared buffer memory, a 512 MB cache-size estimate, 8 MB of per-operation working memory and 128 MB for maintenance operations.
 
-**Job view counting is the clearest example of keeping work off the hot path.** Every time a job page is opened, the view is counted in Redis with a single increment that never touches the database. Every five minutes a background task collects all the accumulated counts, clears them atomically, and applies them to the database in one pass. A job that receives ten thousand views in five minutes causes one database write, not ten thousand.
+**Counting a job's visits is the clearest example of keeping work off the hot path.** Opening a job page adds nothing to the job itself. Every five minutes a background task counts the visits to the jobs opened lately from the visitor records and writes each number that changed, in one pass. A job that receives ten thousand visits in five minutes causes one write to its row, not ten thousand.
 
 ---
 

@@ -111,6 +111,7 @@ async function dueEmployers(limit: number): Promise<UnfinishedEmployer[]> {
       LEFT JOIN "CompanyProfile" cp ON cp."userId" = u.id
       WHERE u.role = 'EMPLOYER'
         AND u."isActive" AND NOT u."isSuspended" AND u."isEmailVerified"
+        AND u."deletionRequestedAt" IS NULL
         AND u.email IS NOT NULL AND u.email <> ''
         AND u."createdAt" <= now() - interval '8 days'
         AND NOT EXISTS (

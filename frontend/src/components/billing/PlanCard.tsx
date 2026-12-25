@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import {
   Check,
   CheckCircle2,
@@ -25,6 +26,17 @@ import {
 import PlanVisualBand, { PlanParticles } from '@/components/billing/plan-visuals';
 import { getPlanTier, getPlanTierVisual } from '@/components/billing/plan-theme';
 import { quoteCtaFor, quoteHrefFor } from '@/constants/quotes';
+import TermPicker from '@/components/billing/plan-terms/TermPicker';
+import { SavingSeal } from '@/components/billing/plan-terms/SavingBadge';
+import {
+  bestLonger,
+  checkoutHref,
+  creditLines,
+  featureForTerm,
+  monthsLabel,
+  optionFor,
+  termOptions,
+} from '@/lib/plan-terms';
 
 interface PlanCardProps {
   plan: Plan;
@@ -55,6 +67,11 @@ interface PlanCardProps {
    *     logic; only the arrangement changes.
    */
   layout?: 'stacked' | 'spotlight';
+  /**
+   * The longer option to open on (`?months=3`), for a plan sold for several
+   * months (lib/plan-terms.ts). Its own length otherwise.
+   */
+  initialMonths?: number | null;
   className?: string;
 }
 
@@ -81,9 +98,18 @@ export default function PlanCard({
   upgradeMode,
   onboardingMode,
   layout = 'stacked',
+  initialMonths,
   className,
 }: PlanCardProps) {
   const highlight = forceHighlight ?? plan.highlight;
+
+  // One plan for one month or several (Candidate Premium): the card's price,
+  // credits and button follow the length picked in it
+  const options = plan.requiresQuote || ctaHref ? [] : termOptions(plan);
+  const hasTerms = options.length > 1;
+  const [months, setMonths] = useState(() => optionFor(plan, initialMonths).months);
+  const picked = optionFor(plan, hasTerms ? months : 1);
+  const longer = hasTerms ? bestLonger(plan) : null;
 
   // Detect whether THIS plan is the user's CURRENT plan within its
   // category. Entitlements stack (an unexpired Free entitlement stays
@@ -114,7 +140,9 @@ export default function PlanCard({
   const holdsOtherPaidInCategory = sameCategoryActive.some(
     (e) => e.planCode !== plan.code && (e.planPricePaise ?? 0) > 0,
   );
-  const effectiveUpgradeMode = upgradeMode || holdsOtherPaidInCategory;
+  // A plan sold for several months is bought from its card: the upgrade page
+  // knows only a plan's own length
+  const effectiveUpgradeMode = (upgradeMode && !hasTerms) || holdsOtherPaidInCategory;
   // Direction of the change — a card cheaper than the priciest plan the
   // user holds in this category is a DOWNGRADE (scheduled at period end
   // by the upgrade page), so label it honestly.
@@ -136,10 +164,11 @@ export default function PlanCard({
     !isFree &&
     !requiresQuote &&
     plan.billingCycle === 'ONE_TIME' &&
-    isMultiQuantityPlan(plan.code);
+    // Candidate Premium's days add up, so it can be bought again any time
+    (hasTerms || isMultiQuantityPlan(plan.code));
   const defaultHref = isCurrentPlan
     ? canBuyAgain
-      ? `/billing/checkout/${encodeURIComponent(plan.code)}`
+      ? checkoutHref(plan.code, picked.months)
       : '/billing/credits'
     : requiresQuote
       ? quoteHrefFor(plan)
@@ -149,13 +178,16 @@ export default function PlanCard({
           : '/auth/register/employer'
         : effectiveUpgradeMode
           ? `/billing/upgrade/${encodeURIComponent(plan.code)}`
-          : `/billing/checkout/${encodeURIComponent(plan.code)}`;
+          : checkoutHref(plan.code, picked.months);
   const href = ctaHref ?? defaultHref;
+  const termText = `${monthsLabel(picked.months)} for ${formatPaise(picked.pricePaise, plan.currency)}`;
   const label =
     ctaText ??
     (isCurrentPlan
       ? canBuyAgain
-        ? 'Buy again — add credits'
+        ? hasTerms
+          ? `Add ${termText}`
+          : 'Buy again — add credits'
         : 'Manage plan'
       : requiresQuote
         ? quoteCtaFor(plan)
@@ -167,7 +199,9 @@ export default function PlanCard({
             ? isDowngradeTarget
               ? `Downgrade to ${plan.name}`
               : `Upgrade to ${plan.name}`
-            : `Buy ${plan.name}`);
+            : hasTerms
+              ? `Get ${termText}`
+              : `Buy ${plan.name}`);
 
   // Human-readable price string (logic unchanged).
   let priceLine: string;
@@ -176,20 +210,25 @@ export default function PlanCard({
   } else if (plan.basePricePaise === 0) {
     priceLine = 'Free';
   } else {
-    priceLine = formatPaise(plan.basePricePaise, plan.currency);
+    priceLine = formatPaise(picked.pricePaise, plan.currency);
   }
   // "/ month", "/ 15 days" (22 Nov 2026: Vendor Connect's custom cycle), "one-time"
-  const cycleSuffix = requiresQuote ? '' : plan.basePricePaise === 0 ? '' : billingCycleLabel(plan);
+  const cycleSuffix =
+    requiresQuote || plan.basePricePaise === 0
+      ? ''
+      : hasTerms
+        ? `for ${monthsLabel(picked.months)}`
+        : billingCycleLabel(plan);
 
   // Validity blurb: a subscription says how it renews
   const validityLine =
-    renewalLabel(plan) ??
-    (plan.validityDays ? `${plan.validityDays} days validity` : 'Custom validity');
+    renewalLabel(plan) ?? (picked.days ? `${picked.days} days validity` : 'Custom validity');
 
   // A vertical employer job or CV Database card keeps to 10 lines, related
   // features sharing one, none left out (plan-card-lines.ts; 28 Nov 2026)
   const featureLines = cardLines(
-    plan.features,
+    // 21 days of boost, not 7, when 3 months are picked
+    plan.features.map((f) => featureForTerm(f, picked.months)),
     layout === 'stacked' && CONSOLIDATED_CATEGORIES.has(plan.category)
       ? MAX_CARD_LINES
       : Number.POSITIVE_INFINITY,
@@ -288,12 +327,26 @@ export default function PlanCard({
 
   const priceBlock = (
     <div>
-      <div className="flex items-baseline gap-1.5">
-        <span className="text-4xl font-extrabold tracking-tight text-[var(--text)] sm:text-5xl">
-          {priceLine}
-        </span>
-        {cycleSuffix && (
-          <span className="text-sm font-medium text-[var(--text-muted)]">{cycleSuffix}</span>
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+          <span className="text-4xl font-extrabold tracking-tight text-[var(--text)] tabular-nums sm:text-5xl">
+            {priceLine}
+          </span>
+          {picked.savingPaise > 0 && (
+            <s className="text-lg font-medium text-[var(--text-muted)] tabular-nums">
+              <span className="sr-only">instead of </span>
+              {formatPaise(picked.monthByMonthPaise, plan.currency)}
+            </s>
+          )}
+          {cycleSuffix && (
+            <span className="text-sm font-medium text-[var(--text-muted)]">{cycleSuffix}</span>
+          )}
+        </div>
+        {picked.savingPercent > 0 && (
+          <SavingSeal
+            percent={picked.savingPercent}
+            className="animate-scale-in -my-2 h-18 w-18 shrink-0 rotate-6 motion-reduce:animate-none"
+          />
         )}
       </div>
       {/* Validity + tax-inclusive — surfaced as quiet chips, not body text */}
@@ -312,6 +365,26 @@ export default function PlanCard({
           </span>
         )}
       </div>
+      <TermPicker
+        className="mt-4"
+        options={options}
+        months={picked.months}
+        onChange={setMonths}
+        planName={plan.name}
+        currency={plan.currency}
+      />
+      {hasTerms && (
+        // What the picked length comes with, and what the longer one would save
+        <p className="mt-2.5 text-xs leading-relaxed text-[var(--text-secondary)]">
+          {creditLines(plan, picked.months).join(' · ')}
+          {picked.savingPaise > 0 && (
+            <span className="block font-semibold text-emerald-700">
+              You save {formatPaise(picked.savingPaise, plan.currency)} against {picked.months}{' '}
+              single months
+            </span>
+          )}
+        </p>
+      )}
     </div>
   );
 
@@ -336,13 +409,33 @@ export default function PlanCard({
           {label}
         </Button>
       </Link>
-      {canBuyAgain && (
-        <Link
-          href="/billing/credits"
-          className="-mt-3 block text-center text-xs text-[var(--text-muted)] underline-offset-2 hover:text-[var(--text-secondary)] hover:underline"
+      {(hasTerms || canBuyAgain) && (
+        <div
+          className={cn(
+            'space-y-1.5 text-center text-xs text-[var(--text-muted)]',
+            layout === 'spotlight' && hasTerms ? 'mt-2.5' : '-mt-3',
+          )}
         >
-          Manage plan & credits
-        </Link>
+          {!isCurrentPlan && longer && picked.months !== longer.months && (
+            // The longer option again, one tap from the button they came for
+            <Link
+              href={checkoutHref(plan.code, longer.months)}
+              className="text-secondary-dark block text-sm font-semibold underline-offset-2 hover:underline"
+            >
+              Or {monthsLabel(longer.months)} for {formatPaise(longer.pricePaise, plan.currency)},
+              and save {formatPaise(longer.savingPaise, plan.currency)}
+            </Link>
+          )}
+          {isCurrentPlan && hasTerms && <p>The new days start when your current ones end.</p>}
+          {canBuyAgain && (
+            <Link
+              href="/billing/credits"
+              className="block underline-offset-2 hover:text-[var(--text-secondary)] hover:underline"
+            >
+              Manage plan & credits
+            </Link>
+          )}
+        </div>
       )}
     </>
   );

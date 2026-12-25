@@ -58,7 +58,7 @@ import type { LoginRequest, Role } from '@/types/auth';
 import type { ApiError } from '@/types/api';
 import type { FaqAudience, FaqPageContext } from '@/data/faqs';
 import { safeRedirectPath, withRedirect } from '@/lib/safe-redirect';
-import { authPageHref } from '@/lib/login-path';
+import { authPageHref, pageOfOtherAccount } from '@/lib/login-path';
 import { handOffAuthEmail, handOffAuthPhone } from '@/lib/auth-email-handoff';
 import { analytics } from '@/lib/analytics/track';
 import {
@@ -247,6 +247,23 @@ export default function RoleLoginForm({
     if (valid) setStep('password');
   };
 
+  /**
+   * Signed in: the page the sign-in was for, else their dashboard. Another
+   * kind of account's page can't open for them, so they are told why they
+   * land on their own dashboard instead. Replaced (22 Nov 2026): Back from
+   * where they land goes to the page before signing in, not to the sign-in
+   * page (which sends a signed-in user to their dashboard).
+   */
+  const openAfterSignIn = (userRole: Role) => {
+    const theirs = pageOfOtherAccount(redirect, userRole);
+    if (theirs) {
+      showToast.info(
+        `That page is for ${theirs} accounts, so here is your own dashboard. Sign in with ${theirs === 'candidate' ? 'a candidate' : 'an employer'} account to open it.`,
+      );
+    }
+    router.replace((!theirs && redirect) || ROLE_DASHBOARDS[userRole]);
+  };
+
   /** Hands the email, or the mobile number, to the forgot-password page (never in its address) */
   const handOffAccount = () => {
     const named = namedAccount(getValues('email'), getValues('mobileNumber'));
@@ -267,7 +284,8 @@ export default function RoleLoginForm({
   const waitForCode = (next: 'verify-mobile' | 'verify-email', wait: CodeWait | undefined) => {
     // The same step asked again: a new code was asked for
     const again = step === next;
-    if (step === 'verify-mobile' && next === 'verify-email') showToast.success('Mobile number verified');
+    if (step === 'verify-mobile' && next === 'verify-email')
+      showToast.success('Mobile number verified');
     if (wait?.signInStep) setSignInStep(wait.signInStep);
     // By email, the one typed; by number, the account's, which the API names
     if (next === 'verify-email') setCodeEmail(wait?.email || getValues('email')?.trim() || '');
@@ -343,10 +361,7 @@ export default function RoleLoginForm({
       showToast.success('Welcome back!');
       const userRole = res.data.user.role as Role;
       signedIn(mfaRequired ? `${way}_mfa` : way, userRole);
-      // Replaced (22 Nov 2026): Back from where they land goes to the page
-      // before signing in, not to the sign-in page (which sends a signed-in
-      // user to their dashboard)
-      router.replace(redirect || ROLE_DASHBOARDS[userRole]);
+      openAfterSignIn(userRole);
     } catch (err) {
       const error = err as ApiError;
       const next = error.code ? WAITS_FOR_CODE[error.code] : undefined;
@@ -465,10 +480,7 @@ export default function RoleLoginForm({
       showToast.success('Welcome back!');
       const userRole = authData.user.role as Role;
       signedIn('passkey', userRole);
-      // Replaced (22 Nov 2026): Back from where they land goes to the page
-      // before signing in, not to the sign-in page (which sends a signed-in
-      // user to their dashboard)
-      router.replace(redirect || ROLE_DASHBOARDS[userRole]);
+      openAfterSignIn(userRole);
     } catch (err) {
       const error = err as Error;
       if (error.name !== 'NotAllowedError') {
@@ -494,10 +506,7 @@ export default function RoleLoginForm({
       showToast.success('Welcome back!');
       const userRole = authData.user.role as Role;
       signedIn('passkey_mfa', userRole);
-      // Replaced (22 Nov 2026): Back from where they land goes to the page
-      // before signing in, not to the sign-in page (which sends a signed-in
-      // user to their dashboard)
-      router.replace(redirect || ROLE_DASHBOARDS[userRole]);
+      openAfterSignIn(userRole);
     } catch (err) {
       const error = err as ApiError;
       formFailed('login', errorCodeOf(err), { step: 'mfa' });
@@ -558,10 +567,7 @@ export default function RoleLoginForm({
         showToast.success('MFA has been disabled. You are now logged in.');
         const userRole = user.role as Role;
         signedIn('mfa_recovery', userRole);
-        // Replaced (22 Nov 2026): Back from where they land goes to the page
-        // before signing in, not to the sign-in page (which sends a signed-in
-        // user to their dashboard)
-        router.replace(redirect || ROLE_DASHBOARDS[userRole]);
+        openAfterSignIn(userRole);
       }
     } catch (err) {
       const error = err as ApiError;

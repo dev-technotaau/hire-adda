@@ -1,21 +1,23 @@
 import { prisma } from '../config/prisma';
 import { checkSeal, sealAuditEntry } from './audit-seal';
-import type { NotificationType, Prisma } from '@prisma/client';
-import { Role, JobOrigin, JobStatus, VerificationStatus } from '@prisma/client';
+import type { NotificationType, VerificationStatus } from '@prisma/client';
+import { Prisma, Role, JobOrigin, JobStatus } from '@prisma/client';
 import { candidateProfileUpdate } from './candidate-profile-update';
 import type { VerifiedEmployment } from './candidate-trust';
 import { AppError } from '../middleware/error';
 import { ACTION_NAME, ENTITY_NAME } from '../audit/registry';
 import { SENSITIVE_ACTIONS } from '../audit/query';
-import {} from '../kafka/producer';
 import { publishEvent } from '../kafka/producer';
 import { KafkaTopics } from '../kafka/topics';
 import { sessionService } from './session.service';
 import logger from '../config/logger';
 import { JobCloseReason, statusChangePatch } from '../utils/job-publish';
 import { listOrderBy, type ListSort } from '../utils/list-sort';
+import { deletesOn } from '../account-deletion/terms';
 import { SHARED_COUNT } from './job-share.service';
 import { canonicalizeForSave } from './suggestions/catalog';
+import { measure, within } from '../analytics/measure';
+import { periodOf } from '../analytics/period';
 
 /** The longest reason kept for taking a live job down (JobPost.closedNote). */
 const TAKEDOWN_REASON_MAX = 1000;
@@ -56,93 +58,6 @@ const SOCIAL_LINK_ALIASES: Record<string, string> = {
 };
 
 export class AdminService {
-  /**
-   * Get High-Level Dashboard Stats
-   */
-  async getDashboardStats() {
-    const [
-      totalCandidates,
-      totalEmployers,
-      totalJobs,
-      activeJobs,
-      totalApplications,
-      pendingVerifications,
-      externalJobs,
-      externalActiveJobs,
-    ] = await prisma.$transaction([
-      prisma.user.count({ where: { role: Role.CANDIDATE } }),
-      prisma.user.count({ where: { role: Role.EMPLOYER } }),
-      // Employers' jobs; the external jobs engine's are counted apart.
-      prisma.jobPost.count({ where: { origin: JobOrigin.NATIVE } }),
-      prisma.jobPost.count({ where: { origin: JobOrigin.NATIVE, status: JobStatus.OPEN } }),
-      prisma.jobApplication.count(),
-      prisma.verificationRequest.count({ where: { status: VerificationStatus.PENDING } }),
-      prisma.jobPost.count({ where: { origin: JobOrigin.EXTERNAL } }),
-      prisma.jobPost.count({ where: { origin: JobOrigin.EXTERNAL, status: JobStatus.OPEN } }),
-    ]);
-
-    return {
-      users: {
-        candidates: totalCandidates,
-        employers: totalEmployers,
-        total: totalCandidates + totalEmployers, // excludes admins roughly
-      },
-      jobs: {
-        total: totalJobs,
-        active: activeJobs,
-        closed: totalJobs - activeJobs, // simple approx
-        external: { total: externalJobs, active: externalActiveJobs },
-      },
-      applications: {
-        total: totalApplications,
-      },
-      verifications: {
-        pending: pendingVerifications,
-      },
-    };
-  }
-
-  /**
-   * Get Recent Activity
-   */
-  async getRecentActivity() {
-    const [recentUsers, recentJobs, recentApplications] = await prisma.$transaction([
-      prisma.user.findMany({
-        take: 5,
-        orderBy: { createdAt: 'desc' },
-        select: { id: true, email: true, role: true, createdAt: true, firstName: true },
-      }),
-      // Employers' postings: the external jobs engine adds hundreds an hour.
-      prisma.jobPost.findMany({
-        where: { origin: JobOrigin.NATIVE },
-        take: 5,
-        orderBy: { createdAt: 'desc' },
-        select: {
-          id: true,
-          title: true,
-          company: { select: { companyName: true } },
-          createdAt: true,
-        },
-      }),
-      prisma.jobApplication.findMany({
-        take: 5,
-        orderBy: { appliedAt: 'desc' },
-        select: {
-          id: true,
-          status: true,
-          job: { select: { title: true } },
-          candidate: { select: { user: { select: { email: true } } } },
-        },
-      }),
-    ]);
-
-    return {
-      users: recentUsers,
-      jobs: recentJobs,
-      applications: recentApplications,
-    };
-  }
-
   /**
    * Get All Users (Admin)
    */
@@ -359,78 +274,20 @@ export class AdminService {
   }
 
   /**
-   * Delete User (Admin)
+   * Delete User (Admin): the same steps as an account its owner asked to
+   * delete (account-deletion/purge.ts), at once.
    */
   async deleteUser(userId: string, requestingAdminId: string) {
     if (userId === requestingAdminId) {
       throw new AppError('Cannot delete your own account', 400);
     }
-    const user = await prisma.user.findUnique({ where: { id: userId } });
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: { role: true } });
     if (!user) throw new AppError('User not found', 404);
     if (user.role === Role.SUPER_ADMIN) {
       throw new AppError('Cannot delete a super admin', 403);
     }
-    // An employer's team seats end first; an owner with a team is refused
-    // (move the company to a member: Super Admin → Teams). The company's
-    // Assisted Hiring requests they bought stay with the company.
-    let afterDelete: (() => Promise<void>) | null = null;
-    if (user.role === Role.EMPLOYER) {
-      const { releaseSeatsForDeletedAccount } = await import('./team.service');
-      await releaseSeatsForDeletedAccount(userId);
-      const { prepareAccountDeletion } = await import('./assisted-hiring.service');
-      afterDelete = await prepareAccountDeletion(userId);
-    }
-    // Its verification files (IDs, company papers) go with it: the requests
-    // cascade with the account and would take the storage keys along, leaving
-    // the files stored for good. After every check that can refuse the
-    // deletion; a file that can't be deleted now refuses it, to try again.
-    const { deleteVerificationFilesOf } = await import('./verification-maintenance');
-    const files = await deleteVerificationFilesOf(userId);
-    if (files.failed > 0) {
-      throw new AppError(
-        "Some of this account's verification files couldn't be deleted from storage, so the account was not deleted. Try again in a minute.",
-        503,
-        'FILES_NOT_DELETED'
-      );
-    }
-    // Its resume files too (26 Nov 2026): the profile's, its versions' PDFs and
-    // the ones its applications were sent with, whose links cascade away with
-    // it (resume-file-retention.ts). Same rule: a file left refuses the deletion.
-    const { deleteResumeFilesOf } = await import('./resume-file-retention');
-    const resumes = await deleteResumeFilesOf(userId);
-    if (resumes.failed > 0) {
-      throw new AppError(
-        "Some of this account's resume files couldn't be deleted from storage, so the account was not deleted. Try again in a minute.",
-        503,
-        'FILES_NOT_DELETED'
-      );
-    }
-    // Signed out everywhere first, so open tabs are told before the account goes.
-    await sessionService.endAllForAccount(userId, 'account_deleted');
-    await prisma.user.delete({ where: { id: userId } });
-    // DPDP: the account's audit entries stay, its personal data in them is
-    // pseudonymised (audit/retention.ts); the daily sweep catches a miss
-    void import('../audit/retention')
-      .then(({ pseudonymiseAccount }) =>
-        pseudonymiseAccount(userId, {
-          email: user.email,
-          phone: user.mobileNumber ?? user.whatsappNumber,
-        })
-      )
-      .catch((err: unknown) =>
-        logger.warn('Audit pseudonymisation after account deletion failed', {
-          userId,
-          err: err instanceof Error ? err.message : err,
-        })
-      );
-    if (afterDelete) {
-      await afterDelete().catch((err: unknown) =>
-        logger.warn('Assisted hiring CV cleanup after account deletion failed', {
-          userId,
-          err: err instanceof Error ? err.message : err,
-        })
-      );
-    }
+    const { deleteAccount } = await import('../account-deletion/purge');
+    await deleteAccount(userId);
   }
 
   /**
@@ -535,8 +392,16 @@ export class AdminService {
       // The applicants still in the running hear it closed (11 Nov 2026:
       // only the employer's Close told them)
       const { notificationService } = await import('./notification.service');
+      const { companyNameForCandidate } = await import('./public-sanitiser');
       notificationService
-        .notifyJobClosed(jobId, result.title, origin?.company?.companyName ?? 'the company')
+        .notifyJobClosed(
+          jobId,
+          result.title,
+          companyNameForCandidate({
+            isConfidential: result.isConfidential,
+            company: origin?.company,
+          })
+        )
         .catch(() => {});
     }
     // The company's owner and the team member who posted it are told why
@@ -724,12 +589,16 @@ export class AdminService {
         lastActiveAt: true,
         loginAttempts: true,
         lockUntil: true,
+        deletionRequestedAt: true,
         candidateProfile: true,
         companyProfile: true,
         _count: { select: { savedJobs: true, verificationRequests: true, sessions: true } },
       },
     });
     if (!user) throw new AppError('User not found', 404);
+    // They asked for the account to be deleted: until this day they can keep
+    // it, by signing in (account-deletion/)
+    const deletesAt = user.deletionRequestedAt ? deletesOn(user.deletionRequestedAt) : null;
 
     // Employer teams: the seats this account holds or held (the company it
     // works in when it owns none), newest first
@@ -774,7 +643,7 @@ export class AdminService {
               },
             }))
         : [];
-    if (!scope) return { ...user, teamSeats };
+    if (!scope) return { ...user, deletesAt, teamSeats };
 
     // Drop rather than blank the whole profile so the client can tell
     // "no profile on this account" (null) from "you may not read it"
@@ -782,6 +651,7 @@ export class AdminService {
     const { candidateProfile, companyProfile, ...rest } = user;
     return {
       ...rest,
+      deletesAt,
       teamSeats,
       candidateProfile: scope.candidateProfile ? candidateProfile : undefined,
       candidateProfileRedacted: !scope.candidateProfile && candidateProfile != null,
@@ -798,80 +668,6 @@ export class AdminService {
             }
         : undefined,
       companyProfileRedacted: !scope.companyProfile && companyProfile != null,
-    };
-  }
-
-  /**
-   * Get Detailed Analytics
-   */
-  async getDetailedAnalytics(period: 'week' | 'month' | 'quarter') {
-    const now = new Date();
-    let startDate: Date;
-    switch (period) {
-      case 'week':
-        startDate = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-        break;
-      case 'month':
-        startDate = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-        break;
-      case 'quarter':
-        startDate = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000);
-        break;
-    }
-
-    const [
-      newRegistrations,
-      activeUsers,
-      newJobs,
-      totalApplications,
-      applicationsByStatus,
-      candidateProfiles,
-    ] = await prisma.$transaction([
-      prisma.user.count({ where: { createdAt: { gte: startDate } } }),
-      prisma.user.count({ where: { lastLoginAt: { gte: startDate } } }),
-      prisma.jobPost.count({ where: { origin: JobOrigin.NATIVE, createdAt: { gte: startDate } } }),
-      prisma.jobApplication.count({ where: { appliedAt: { gte: startDate } } }),
-      prisma.jobApplication.groupBy({ by: ['status'], orderBy: { status: 'asc' }, _count: true }),
-      prisma.candidateProfile.findMany({
-        select: { skills: true, currentLocation: true },
-        take: 1000,
-      }),
-    ]);
-
-    // Aggregate top skills
-    const skillCounts: Record<string, number> = {};
-    const locationCounts: Record<string, number> = {};
-    candidateProfiles.forEach((p) => {
-      p.skills.forEach((s) => {
-        skillCounts[s] = (skillCounts[s] || 0) + 1;
-      });
-      if (p.currentLocation) {
-        locationCounts[p.currentLocation] = (locationCounts[p.currentLocation] || 0) + 1;
-      }
-    });
-
-    const topSkills = Object.entries(skillCounts)
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 20)
-      .map(([skill, count]) => ({ skill, count }));
-    const topLocations = Object.entries(locationCounts)
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 20)
-      .map(([location, count]) => ({ location, count }));
-
-    return {
-      period,
-      startDate: startDate.toISOString(),
-      endDate: now.toISOString(),
-      newRegistrations,
-      activeUsers,
-      newJobs,
-      totalApplications,
-      applicationsByStatus: Object.fromEntries(
-        applicationsByStatus.map((s) => [s.status, s._count])
-      ),
-      topSkills,
-      topLocations,
     };
   }
 
@@ -955,170 +751,6 @@ export class AdminService {
     // How each entry stands against its seal, for the audit page (services/audit-seal.ts)
     const items = logs.map((log) => ({ ...log, integrity: checkSeal(log) }));
     return { items, total, page, limit: cappedLimit, totalPages, hasMore: page < totalPages };
-  }
-
-  /**
-   * Get Comprehensive Platform Statistics
-   */
-  async getComprehensiveStats() {
-    const now = new Date();
-    const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-    const monthAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-
-    const [
-      totalUsers,
-      totalCandidates,
-      totalEmployers,
-      totalAdmins,
-      newUsersWeek,
-      newUsersMonth,
-      totalJobs,
-      activeJobs,
-      expiredJobs,
-      newJobsWeek,
-      newJobsMonth,
-      totalApplications,
-      appsWeek,
-      verificationsPending,
-      verificationsApproved,
-      verificationsRejected,
-      activeUsersWeek,
-      candidateProfiles,
-      externalJobs,
-      externalActiveJobs,
-      externalNewWeek,
-    ] = await prisma.$transaction([
-      prisma.user.count(),
-      prisma.user.count({ where: { role: 'CANDIDATE' } }),
-      prisma.user.count({ where: { role: 'EMPLOYER' } }),
-      prisma.user.count({ where: { role: { in: ['ADMIN', 'SUPER_ADMIN'] } } }),
-      prisma.user.count({ where: { createdAt: { gte: weekAgo } } }),
-      prisma.user.count({ where: { createdAt: { gte: monthAgo } } }),
-      // Employers' jobs; the external jobs engine's are counted apart below.
-      prisma.jobPost.count({ where: { origin: 'NATIVE' } }),
-      prisma.jobPost.count({ where: { origin: 'NATIVE', status: 'OPEN' } }),
-      prisma.jobPost.count({ where: { origin: 'NATIVE', status: 'EXPIRED' } }),
-      prisma.jobPost.count({ where: { origin: 'NATIVE', createdAt: { gte: weekAgo } } }),
-      prisma.jobPost.count({ where: { origin: 'NATIVE', createdAt: { gte: monthAgo } } }),
-      prisma.jobApplication.count(),
-      prisma.jobApplication.count({ where: { appliedAt: { gte: weekAgo } } }),
-      prisma.verificationRequest.count({ where: { status: 'PENDING' } }),
-      prisma.verificationRequest.count({ where: { status: 'APPROVED' } }),
-      prisma.verificationRequest.count({ where: { status: 'REJECTED' } }),
-      prisma.user.count({ where: { lastActiveAt: { gte: weekAgo } } }),
-      prisma.candidateProfile.findMany({
-        select: { skills: true, currentLocation: true },
-        take: 1000,
-      }),
-      prisma.jobPost.count({ where: { origin: 'EXTERNAL' } }),
-      prisma.jobPost.count({ where: { origin: 'EXTERNAL', status: 'OPEN' } }),
-      prisma.jobPost.count({ where: { origin: 'EXTERNAL', createdAt: { gte: weekAgo } } }),
-    ]);
-
-    // Aggregate top skills and top locations
-    const skillCounts: Record<string, number> = {};
-    const locationCounts: Record<string, number> = {};
-    candidateProfiles.forEach((p) => {
-      p.skills.forEach((s) => {
-        skillCounts[s] = (skillCounts[s] || 0) + 1;
-      });
-      if (p.currentLocation) {
-        locationCounts[p.currentLocation] = (locationCounts[p.currentLocation] || 0) + 1;
-      }
-    });
-    const topSkills = Object.entries(skillCounts)
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 20)
-      .map(([skill, count]) => ({ skill, count }));
-    const topLocations = Object.entries(locationCounts)
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 20)
-      .map(([location, count]) => ({ location, count }));
-
-    // Registration trends (daily for last 30 days)
-    const registrationTrends: { date: string; count: number }[] = [];
-    for (let i = 29; i >= 0; i--) {
-      const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
-      registrationTrends.push({ date: dayStart.toISOString().split('T')[0], count: 0 });
-    }
-    const recentUsers = await prisma.user.findMany({
-      where: { createdAt: { gte: monthAgo } },
-      select: { createdAt: true },
-    });
-    recentUsers.forEach((u) => {
-      const dateKey = u.createdAt.toISOString().split('T')[0];
-      const entry = registrationTrends.find((t) => t.date === dateKey);
-      if (entry) entry.count++;
-    });
-
-    return {
-      users: {
-        total: totalUsers,
-        candidates: totalCandidates,
-        employers: totalEmployers,
-        admins: totalAdmins,
-        newThisWeek: newUsersWeek,
-        newThisMonth: newUsersMonth,
-        activeThisWeek: activeUsersWeek,
-      },
-      jobs: {
-        total: totalJobs,
-        active: activeJobs,
-        expired: expiredJobs,
-        newThisWeek: newJobsWeek,
-        newThisMonth: newJobsMonth,
-        // The external jobs engine's, apart from employers' jobs above.
-        external: { total: externalJobs, active: externalActiveJobs, newThisWeek: externalNewWeek },
-      },
-      applications: {
-        total: totalApplications,
-        thisWeek: appsWeek,
-        conversionRate: totalJobs > 0 ? +(totalApplications / totalJobs).toFixed(2) : 0,
-      },
-      verifications: {
-        pending: verificationsPending,
-        approved: verificationsApproved,
-        rejected: verificationsRejected,
-      },
-      topSkills,
-      topLocations,
-      registrationTrends,
-    };
-  }
-
-  /**
-   * Get Daily Active Users Breakdown
-   */
-  async getDailyActiveUsers(days: number = 30) {
-    const now = new Date();
-    const startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - days + 1);
-    const endDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
-
-    const activeUsers = await prisma.user.findMany({
-      where: { lastActiveAt: { gte: startDate, lt: endDate } },
-      select: { lastActiveAt: true, role: true },
-    });
-
-    const results: { date: string; total: number; candidates: number; employers: number }[] = [];
-    for (let i = days - 1; i >= 0; i--) {
-      const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
-      const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
-      const dateStr = dayStart.toISOString().split('T')[0];
-
-      let total = 0,
-        candidates = 0,
-        employers = 0;
-      for (const u of activeUsers) {
-        if (u.lastActiveAt && u.lastActiveAt >= dayStart && u.lastActiveAt < dayEnd) {
-          total++;
-          if (u.role === 'CANDIDATE') candidates++;
-          else if (u.role === 'EMPLOYER') employers++;
-        }
-      }
-      results.push({ date: dateStr, total, candidates, employers });
-    }
-
-    return results;
   }
 
   /**
@@ -1388,33 +1020,23 @@ export class AdminService {
    * Get Application Stats (Admin)
    */
   async getApplicationStats() {
-    const now = new Date();
-    const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-
-    const [total, byStatus, dailyTrend] = await prisma.$transaction([
+    // The last 30 of India's days
+    const p = periodOf({ range: '30d', by: 'day', compare: 'none' });
+    const [total, byStatus, { sent }] = await Promise.all([
       prisma.jobApplication.count(),
       prisma.jobApplication.groupBy({ by: ['status'], orderBy: { status: 'asc' }, _count: true }),
-      prisma.jobApplication.findMany({
-        where: { appliedAt: { gte: thirtyDaysAgo } },
-        select: { appliedAt: true },
-      }),
+      measure(
+        ['sent'] as const,
+        Prisma.sql`SELECT 'sent'::text AS "kind", a."appliedAt" AS "at", 1 AS "n"
+          FROM "JobApplication" a WHERE ${within(Prisma.sql`a."appliedAt"`, p)}`,
+        p
+      ),
     ]);
-
-    // Build daily trend
-    const dailyCounts: Record<string, number> = {};
-    for (let i = 29; i >= 0; i--) {
-      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
-      dailyCounts[d.toISOString().split('T')[0]] = 0;
-    }
-    dailyTrend.forEach((a) => {
-      const key = a.appliedAt.toISOString().split('T')[0];
-      if (dailyCounts[key] !== undefined) dailyCounts[key]++;
-    });
 
     return {
       total,
       byStatus: Object.fromEntries(byStatus.map((s) => [s.status, s._count])),
-      dailyTrend: Object.entries(dailyCounts).map(([date, count]) => ({ date, count })),
+      dailyTrend: p.buckets.map((b, i) => ({ date: b.start, count: sent.points[i] })),
     };
   }
 
@@ -2106,8 +1728,7 @@ export class AdminService {
 
   /**
    * Bulk delete: deleteUser for each account, one at a time, so every one
-   * gets the same checks and clean-up (team seats, Assisted Hiring,
-   * verification files, sessions, audit pseudonymisation). An account it
+   * gets the same checks and clean-up (account-deletion/purge.ts). An account it
    * refuses (an employer who still owns a team, files storage didn't delete)
    * is listed with the reason; the rest are deleted.
    */

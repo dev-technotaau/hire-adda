@@ -7,8 +7,18 @@ import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
 import { ROUTES } from '@/constants/routes';
 import { usePricingHref } from '@/lib/pricing-href';
-import { PLAN_CODE_CATEGORY } from '@/constants/billing';
+import { CANDIDATE_PREMIUM_CODE, PLAN_CODE_CATEGORY } from '@/constants/billing';
 import { useEntitlements } from '@/hooks/use-entitlements';
+import { useCandidatePremium } from '@/hooks/use-candidate-premium';
+import {
+  checkoutHref as checkoutFor,
+  creditLines,
+  monthsLabel,
+  optionFor,
+  textForTerm,
+} from '@/lib/plan-terms';
+import { formatPaise } from '@/types/billing';
+import TermPicker from '@/components/billing/plan-terms/TermPicker';
 
 /**
  * Feature → recommended plan + benefit copy. Drives the upgrade modal so
@@ -29,7 +39,7 @@ interface UpgradeMeta {
   subtitle: string;
   /** 4-6 bullet-point benefits the user gets when they upgrade. */
   bullets: string[];
-  /** Pricing line shown above the CTA, e.g. "₹199 / month". */
+  /** Pricing line shown above the CTA, e.g. "₹999 / 30 days". Candidate Premium's comes from the live plan. */
   priceLabel: string;
 }
 
@@ -39,7 +49,7 @@ const UPGRADE_PRESETS: Record<string, UpgradeMeta> = {
     planCode: 'CAND_PREMIUM',
     planName: 'Candidate Premium',
     pricePaise: 19_900,
-    priceLabel: '₹199 / month',
+    priceLabel: '₹199 for 30 days',
     title: 'Unlock the Premium Resume Builder',
     subtitle:
       'All 15 templates and full design control: any colour, every font, fine-tuned spacing, up to 5 versions aimed at different roles.',
@@ -56,7 +66,7 @@ const UPGRADE_PRESETS: Record<string, UpgradeMeta> = {
     planCode: 'CAND_PREMIUM',
     planName: 'Candidate Premium',
     pricePaise: 19_900,
-    priceLabel: '₹199 / month',
+    priceLabel: '₹199 for 30 days',
     title: 'Get 5 AI resume parses a month',
     subtitle:
       'The free plan includes one AI resume parse a month. Premium gives you five, so every new version of your resume can fill your profile.',
@@ -73,7 +83,7 @@ const UPGRADE_PRESETS: Record<string, UpgradeMeta> = {
     planCode: 'CAND_PREMIUM',
     planName: 'Candidate Premium',
     pricePaise: 19_900,
-    priceLabel: '₹199 / month',
+    priceLabel: '₹199 for 30 days',
     title: 'Get the Verified Badge',
     // The badge needs a verified ID too (lib/candidate-badge.ts): say so up front
     subtitle:
@@ -91,7 +101,7 @@ const UPGRADE_PRESETS: Record<string, UpgradeMeta> = {
     planCode: 'CAND_PREMIUM',
     planName: 'Candidate Premium',
     pricePaise: 19_900,
-    priceLabel: '₹199 / month',
+    priceLabel: '₹199 for 30 days',
     title: 'Boost your profile to the top',
     subtitle:
       '7 days of priority placement in recruiter searches. Boosted profiles get 4× more views.',
@@ -108,7 +118,7 @@ const UPGRADE_PRESETS: Record<string, UpgradeMeta> = {
     planCode: 'CAND_PREMIUM',
     planName: 'Candidate Premium',
     pricePaise: 19_900,
-    priceLabel: '₹199 / month',
+    priceLabel: '₹199 for 30 days',
     title: 'See the recruiter’s contact',
     subtitle:
       'You’re shortlisted. Get the recruiter’s name, designation, email and phone and reach them directly.',
@@ -125,7 +135,7 @@ const UPGRADE_PRESETS: Record<string, UpgradeMeta> = {
     planCode: 'CAND_PREMIUM',
     planName: 'Candidate Premium',
     pricePaise: 19_900,
-    priceLabel: '₹199 / month',
+    priceLabel: '₹199 for 30 days',
     title: 'Call or WhatsApp HR directly',
     subtitle:
       'Skip the wait on walk-in, urgent and entry-level jobs: get the recruiter’s number and talk to them today.',
@@ -142,7 +152,7 @@ const UPGRADE_PRESETS: Record<string, UpgradeMeta> = {
     planCode: 'CAND_PREMIUM',
     planName: 'Candidate Premium',
     pricePaise: 19_900,
-    priceLabel: '₹199 / month',
+    priceLabel: '₹199 for 30 days',
     title: 'Reach recruiters first',
     subtitle:
       'Premium profiles surface at the top of every recruiter search. Get noticed before the competition.',
@@ -160,7 +170,7 @@ const UPGRADE_PRESETS: Record<string, UpgradeMeta> = {
     planCode: 'CAND_PREMIUM',
     planName: 'Candidate Premium',
     pricePaise: 19_900,
-    priceLabel: '₹199 / month',
+    priceLabel: '₹199 for 30 days',
     title: 'Know exactly how you fit every job',
     subtitle:
       'The Match Coach checks every requirement, says what holds your match down, and shows the steps that would raise it, with the score each one reaches.',
@@ -177,7 +187,7 @@ const UPGRADE_PRESETS: Record<string, UpgradeMeta> = {
     planCode: 'CAND_PREMIUM',
     planName: 'Candidate Premium',
     pricePaise: 19_900,
-    priceLabel: '₹199 / month',
+    priceLabel: '₹199 for 30 days',
     title: 'Hear about strong matches first',
     subtitle:
       'Jobs that fit you 70% or more reach you right away, not in tomorrow’s digest. Your quiet hours still apply.',
@@ -195,7 +205,7 @@ const UPGRADE_PRESETS: Record<string, UpgradeMeta> = {
     planCode: 'CAND_PREMIUM',
     planName: 'Candidate Premium',
     pricePaise: 19_900,
-    priceLabel: '₹199 / month',
+    priceLabel: '₹199 for 30 days',
     title: 'Alerts for your stage',
     subtitle:
       'Hear when a walk-in drive opens near you, a job takes your notice period, or a new job is open to your degree and batch.',
@@ -212,7 +222,7 @@ const UPGRADE_PRESETS: Record<string, UpgradeMeta> = {
     planCode: 'CAND_PREMIUM',
     planName: 'Candidate Premium',
     pricePaise: 19_900,
-    priceLabel: '₹199 / month',
+    priceLabel: '₹199 for 30 days',
     title: 'Know what your role pays',
     subtitle:
       'What jobs in your role and level pay in your city and across India, by company size, and where your own pay sits.',
@@ -229,7 +239,7 @@ const UPGRADE_PRESETS: Record<string, UpgradeMeta> = {
     planCode: 'CAND_PREMIUM',
     planName: 'Candidate Premium',
     pricePaise: 19_900,
-    priceLabel: '₹199 / month',
+    priceLabel: '₹199 for 30 days',
     title: 'Plan your next move',
     subtitle:
       'How each job’s pay compares with your current CTC, the next-level roles you’re one step from, and your standing among applicants at your level.',
@@ -246,7 +256,7 @@ const UPGRADE_PRESETS: Record<string, UpgradeMeta> = {
     planCode: 'CAND_PREMIUM',
     planName: 'Candidate Premium',
     pricePaise: 19_900,
-    priceLabel: '₹199 / month',
+    priceLabel: '₹199 for 30 days',
     title: 'Land your first job',
     subtitle:
       'The skills that open the most jobs for you, a project to prove each one, your standing among freshers, and interview prep for a first job.',
@@ -263,7 +273,7 @@ const UPGRADE_PRESETS: Record<string, UpgradeMeta> = {
     planCode: 'CAND_PREMIUM',
     planName: 'Candidate Premium',
     pricePaise: 19_900,
-    priceLabel: '₹199 / month',
+    priceLabel: '₹199 for 30 days',
     title: 'Search without being seen',
     subtitle:
       'For experienced candidates: employers see your experience and skills, not your name, photo or current company, until you accept their request to connect.',
@@ -280,7 +290,7 @@ const UPGRADE_PRESETS: Record<string, UpgradeMeta> = {
     planCode: 'CAND_PREMIUM',
     planName: 'Candidate Premium',
     pricePaise: 19_900,
-    priceLabel: '₹199 / month',
+    priceLabel: '₹199 for 30 days',
     title: 'Rank jobs by what matters to you',
     subtitle:
       'Say what matters most (pay, remote, close to you, a step up) and your recommendations and search follow it. Your match scores stay the same.',
@@ -297,7 +307,7 @@ const UPGRADE_PRESETS: Record<string, UpgradeMeta> = {
     planCode: 'CAND_PREMIUM',
     planName: 'Candidate Premium',
     pricePaise: 19_900,
-    priceLabel: '₹199 / month',
+    priceLabel: '₹199 for 30 days',
     title: 'See the jobs one step away',
     subtitle:
       'Jobs you fit a little that one true change to your profile would make a good match, each with that change and the score it would reach.',
@@ -314,7 +324,7 @@ const UPGRADE_PRESETS: Record<string, UpgradeMeta> = {
     planCode: 'CAND_PREMIUM',
     planName: 'Candidate Premium',
     pricePaise: 19_900,
-    priceLabel: '₹199 / month',
+    priceLabel: '₹199 for 30 days',
     title: 'Know the skills your next role asks for',
     subtitle:
       'Across the open jobs for your target role: the skills asked most that you don’t list, and how many more jobs each would make a good match.',
@@ -331,7 +341,7 @@ const UPGRADE_PRESETS: Record<string, UpgradeMeta> = {
     planCode: 'CAND_PREMIUM',
     planName: 'Candidate Premium',
     pricePaise: 19_900,
-    priceLabel: '₹199 / month',
+    priceLabel: '₹199 for 30 days',
     title: 'Search by how well jobs fit you',
     subtitle:
       'Filter any job search by match, by the jobs you qualify for, or by jobs one step away, in any sort order.',
@@ -348,7 +358,7 @@ const UPGRADE_PRESETS: Record<string, UpgradeMeta> = {
     planCode: 'CAND_PREMIUM',
     planName: 'Candidate Premium',
     pricePaise: 19_900,
-    priceLabel: '₹199 / month',
+    priceLabel: '₹199 for 30 days',
     title: 'See how you compare',
     subtitle:
       'Where your match sits among each job’s applicants: top 10%, top 25% or top half. Never a count of anyone.',
@@ -682,7 +692,7 @@ const UPGRADE_PRESETS: Record<string, UpgradeMeta> = {
     planCode: 'CAND_PREMIUM',
     planName: 'Candidate Premium',
     pricePaise: 19_900,
-    priceLabel: '₹199 / month',
+    priceLabel: '₹199 for 30 days',
     title: 'Get priority WhatsApp support',
     subtitle:
       'Premium members get replies on WhatsApp in under 30 minutes — versus 24h on the free tier. Plus all other Premium perks.',
@@ -717,7 +727,7 @@ const FALLBACK: UpgradeMeta = {
   planCode: 'CAND_PREMIUM',
   planName: 'Premium plan',
   pricePaise: 19_900,
-  priceLabel: '₹199 / month',
+  priceLabel: '₹199 for 30 days',
   title: 'Upgrade to unlock this feature',
   subtitle: 'Pick a plan that fits — your unused credit carries forward when you upgrade later.',
   bullets: ['Unlock premium features', 'Stand out from free users', 'Priority support'],
@@ -809,6 +819,15 @@ function UpgradeModalContent({
   planCode,
   onClose,
 }: UpgradeModalContentProps) {
+  // Candidate Premium is sold for one month or several: both are picked here,
+  // at the live prices
+  const premium = useCandidatePremium();
+  const terms = planCode === CANDIDATE_PREMIUM_CODE && premium ? premium : null;
+  const [months, setMonths] = useState(1);
+  const picked = terms ? optionFor(terms.plan, months) : null;
+  // The texts are written for one month: "7 days of Profile Boost"
+  const forPicked = (text: string) =>
+    terms && picked ? textForTerm(text, terms.plan, picked.months) : text;
   // CV Enterprise → quote flow. Holders of a DIFFERENT paid plan in the
   // target's category → the pro-rata upgrade flow (full-price checkout
   // would silently forfeit their remaining credit — the same transition
@@ -834,7 +853,7 @@ function UpgradeModalContent({
         ? '/billing/quote/assisted-hiring'
         : holdsOtherPaidInCategory
           ? `/billing/upgrade/${encodeURIComponent(planCode)}`
-          : ROUTES.BILLING.CHECKOUT(planCode);
+          : checkoutFor(planCode, picked?.months);
   // "View all plans" → role-scoped pricing surface
   // (/pricing/candidate or /pricing/employer based on the logged-in
   // user's role; vendors / unauthenticated fall back to /pricing).
@@ -874,7 +893,7 @@ function UpgradeModalContent({
               {title}
             </h2>
             <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
-              {subtitle}
+              {forPicked(subtitle)}
             </p>
           </div>
         </div>
@@ -896,7 +915,7 @@ function UpgradeModalContent({
               <span className="mt-0.5 flex h-5 w-5 flex-none items-center justify-center rounded-full bg-emerald-600 text-white shadow-sm dark:bg-emerald-600">
                 <Check className="h-3 w-3" strokeWidth={3} />
               </span>
-              <span>{bullet}</span>
+              <span>{forPicked(bullet)}</span>
             </li>
           ))}
         </ul>
@@ -909,24 +928,54 @@ function UpgradeModalContent({
           "Tax inclusive · Cancel anytime" line at the modal's
           rounded bottom). */}
       <div className="-mx-4 -mb-4 border-t border-[var(--border)] bg-[var(--bg-secondary)] px-4 py-4 sm:-mx-6 sm:px-6">
+        {terms && picked && terms.options.length > 1 && (
+          <div className="mb-3">
+            <TermPicker
+              options={terms.options}
+              months={picked.months}
+              onChange={setMonths}
+              planName={planName}
+              currency={terms.plan.currency}
+            />
+            {creditLines(terms.plan, picked.months).length > 0 && (
+              <p className="mt-2 text-xs text-[var(--text-secondary)]">
+                {creditLines(terms.plan, picked.months).join(' · ')}
+              </p>
+            )}
+          </div>
+        )}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
             <p className="text-[11px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
               {planName}
             </p>
-            <p className="mt-0.5 text-lg font-bold text-[var(--text)]">{priceLabel}</p>
+            <p className="mt-0.5 text-lg font-bold text-[var(--text)]">
+              {picked && terms
+                ? `${formatPaise(picked.pricePaise, terms.plan.currency)} for ${
+                    picked.months > 1 ? monthsLabel(picked.months) : `${picked.days ?? 30} days`
+                  }`
+                : priceLabel}
+            </p>
+            {picked && terms && picked.savingPaise > 0 && (
+              <p className="mt-0.5 text-xs font-semibold text-emerald-700">
+                You save {formatPaise(picked.savingPaise, terms.plan.currency)} (
+                {picked.savingPercent}%)
+              </p>
+            )}
             <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
-              Tax inclusive · Cancel anytime
+              {terms
+                ? 'GST inclusive · One payment, no automatic renewal'
+                : 'Tax inclusive · Cancel anytime'}
             </p>
           </div>
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center">
             <Link href={allPlansHref} onClick={onClose}>
-              <Button variant="ghost" size="md">
+              <Button variant="ghost" size="md" className="whitespace-nowrap max-sm:w-full">
                 View all plans
               </Button>
             </Link>
             <Link href={checkoutHref} onClick={onClose}>
-              <Button variant="primary" size="md">
+              <Button variant="primary" size="md" className="whitespace-nowrap max-sm:w-full">
                 {planCode === 'CVDB_ENTERPRISE' ? (
                   <>
                     <Headset className="mr-1.5 h-4 w-4" /> Talk to sales
@@ -938,8 +987,10 @@ function UpgradeModalContent({
                   </>
                 ) : (
                   <>
-                    <Zap className="mr-1.5 h-4 w-4" /> Upgrade to{' '}
-                    {planName.replace(/^Candidate |^Employer /, '')}
+                    <Zap className="mr-1.5 h-4 w-4" />{' '}
+                    {picked && picked.months > 1
+                      ? `Get ${monthsLabel(picked.months)}`
+                      : `Upgrade to ${planName.replace(/^Candidate |^Employer /, '')}`}
                     <ArrowRight className="ml-1.5 h-4 w-4" />
                   </>
                 )}

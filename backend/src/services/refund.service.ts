@@ -28,6 +28,7 @@ import {
 import { getRazorpayClient, withRazorpaySpan } from '../config/razorpay';
 import { restoreConsumedForRefund } from './entitlement.service';
 import { reverseRedemption } from './coupon.service';
+import { planNameOf } from './plan-terms';
 import { workItem } from './staff-work-items';
 import { env } from '../config/env';
 import { AppError, NotFoundError, BadRequestError, ConflictError } from '../exceptions';
@@ -496,7 +497,6 @@ async function onRefundProcessed(refundId: string): Promise<void> {
   if (fullyRefunded) {
     const ent = await prisma.entitlement.findFirst({
       where: { sourceOrderId: order.id },
-      select: { id: true },
     });
     if (ent) {
       // Mark entitlement cancelled — released resources stop being available.
@@ -504,13 +504,25 @@ async function onRefundProcessed(refundId: string): Promise<void> {
         where: { id: ent.id },
         data: { status: 'CANCELLED', cancelledAt: new Date() },
       });
+      // Candidate Premium bought again after it had its days added behind
+      // these: they move up, or the refunded days would stay theirs
+      if (ent.status === 'ACTIVE') {
+        const { takeBackDays } = await import('./plan-days');
+        await takeBackDays(ent).catch((err) =>
+          logger.warn('Refund: the days of the plan bought after it were not moved', {
+            refundId: refund.id,
+            entitlementId: ent.id,
+            err: err instanceof Error ? err.message : err,
+          })
+        );
+      }
       // What it had used goes back in the quota ledger (REFUND_RESTORE,
       // linked to this refund), so usage reconciles with refunds. This used
       // to look for a consumption entry tagged with the refund, which never
       // exists, so nothing was ever written.
       await restoreConsumedForRefund({
         entitlementId: ent.id,
-        userId: order.userId,
+        userId: ent.userId,
         refundId: refund.id,
         receiptNumber: order.receiptNumber,
       }).catch((err) =>
@@ -577,7 +589,7 @@ async function onRefundFailed(refundId: string): Promise<void> {
   );
 }
 
-async function notifyUserOfRefund(userId: string, refundId: string): Promise<void> {
+async function notifyUserOfRefund(userId: string | null, refundId: string): Promise<void> {
   const refund = await prisma.refund.findUnique({
     where: { id: refundId },
     include: { order: { include: { plan: true } }, payment: true },
@@ -590,7 +602,7 @@ async function notifyUserOfRefund(userId: string, refundId: string): Promise<voi
     refType: 'REFUND',
     refId: refund.id,
     title: 'Refund processed',
-    message: `Your refund of ${formatINR(refund.amountPaise)} for ${refund.order.plan.name} has been processed. It should reflect in 5–7 business days.`,
+    message: `Your refund of ${formatINR(refund.amountPaise)} for ${planNameOf(refund.order)} has been processed. It should reflect in 5–7 business days.`,
     link: `/billing/orders/${refund.orderId}`,
     metadata: {
       orderId: refund.orderId,
@@ -625,12 +637,12 @@ async function notifyRefundFailed(refundId: string): Promise<void> {
     refType: 'REFUND',
     refId: refund.id,
     title: 'Refund not completed',
-    message: `Your refund of ${amount} for ${refund.order.plan.name} couldn't be completed by the payment provider. Our billing team has been told and will retry it or contact you.`,
+    message: `Your refund of ${amount} for ${planNameOf(refund.order)} couldn't be completed by the payment provider. Our billing team has been told and will retry it or contact you.`,
     link: `/billing/orders/${refund.orderId}`,
     metadata: {
       orderId: refund.orderId,
       planCode: refund.order.plan.code,
-      planName: refund.order.plan.name,
+      planName: planNameOf(refund.order),
       receiptNumber: refund.order.receiptNumber,
       amountPaise: refund.amountPaise,
       refundId: refund.razorpayRefundId,
@@ -646,7 +658,7 @@ async function notifyRefundFailed(refundId: string): Promise<void> {
   const staffLink = `/super-admin/billing/transactions/${refund.paymentId}`;
   // The email it listed and never sent (11 Nov 2026)
   const staffEmail = refundFailedStaffEmail({
-    planName: refund.order.plan.name,
+    planName: planNameOf(refund.order),
     amountPaise: refund.amountPaise,
     receiptNumber: refund.order.receiptNumber,
     refundId: refund.razorpayRefundId ?? refund.id,

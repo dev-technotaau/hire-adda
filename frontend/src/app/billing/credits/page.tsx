@@ -20,8 +20,10 @@ import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
 import EmptyState from '@/components/ui/EmptyState';
 import ResumeParseQuotaCard from '@/components/billing/ResumeParseQuotaCard';
+import { PremiumAddMonths } from '@/components/billing/plan-terms/PremiumOffer';
 import { useBillingAccess } from '@/hooks/use-billing-access';
 import { useEntitlements } from '@/hooks/use-entitlements';
+import { followedBy } from '@/lib/plan-credits';
 import { usePricingHref } from '@/lib/pricing-href';
 import { upgradeService } from '@/services/upgrade.service';
 import { showToast } from '@/components/ui/Toast';
@@ -190,7 +192,12 @@ export default function CreditsDashboardPage() {
               <h2 className="mb-3 text-lg font-semibold text-[var(--text)]">Active plans</h2>
               <div className="space-y-3">
                 {ents.map((ent) => (
-                  <EntitlementCard key={ent.id} ent={ent} now={renderedAt} />
+                  <EntitlementCard
+                    key={ent.id}
+                    ent={ent}
+                    next={followedBy(ent, ents)}
+                    now={renderedAt}
+                  />
                 ))}
               </div>
             </section>
@@ -211,14 +218,25 @@ export default function CreditsDashboardPage() {
   );
 }
 
-function EntitlementCard({ ent, now }: { ent: ResolvedEntitlement; now: number }) {
+function EntitlementCard({
+  ent,
+  next,
+  now,
+}: {
+  ent: ResolvedEntitlement;
+  /** The same plan, bought again: its days follow this one's */
+  next: ResolvedEntitlement | null;
+  now: number;
+}) {
   // On a company's team, plan changes need "Buy and manage plans"
   const billing = useBillingAccess();
   const pricingHref = usePricingHref();
   const queryClient = useQueryClient();
   const expiry = new Date(ent.validUntil);
   const daysLeft = Math.max(0, Math.ceil((expiry.getTime() - now) / 86_400_000));
-  const expiringSoon = daysLeft <= 7;
+  const expiringSoon = daysLeft <= 7 && !next;
+  const day = (iso: string) =>
+    new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
   const features = ent.features.filter((f) => f.included && f.kind === 'BOOLEAN').slice(0, 6);
 
   // Scheduled downgrade on this plan (if any) — visible + cancellable here.
@@ -251,12 +269,8 @@ function EntitlementCard({ ent, now }: { ent: ResolvedEntitlement; now: number }
           <h3 className="text-xl font-bold break-words text-[var(--text)]">{ent.planName}</h3>
           <p className="mt-1 text-sm text-[var(--text-muted)]">
             <Calendar className="mr-1 inline h-3 w-3" />
-            Valid till{' '}
-            {expiry.toLocaleDateString('en-IN', {
-              day: 'numeric',
-              month: 'short',
-              year: 'numeric',
-            })}
+            Valid till {day(ent.validUntil)}
+            {next && `, then your next days run to ${day(next.validUntil)}`}
             {expiringSoon && (
               <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-yellow-100 px-2 py-0.5 text-xs text-yellow-900">
                 <AlertCircle className="h-3 w-3" /> {daysLeft} days left
@@ -375,13 +389,17 @@ function EntitlementCard({ ent, now }: { ent: ResolvedEntitlement; now: number }
             </Button>
           </Link>
         )}
-        {billing.canManage && (
-          <Link href={pricingHref}>
-            <Button variant="outline" size="sm">
-              Upgrade
-            </Button>
-          </Link>
-        )}
+        {billing.canManage &&
+          (ent.planCategory === 'CANDIDATE_PREMIUM' ? (
+            // One plan, nothing to upgrade to: more days of it
+            <PremiumAddMonths className="text-primary px-2 hover:underline" />
+          ) : (
+            <Link href={pricingHref}>
+              <Button variant="outline" size="sm">
+                Upgrade
+              </Button>
+            </Link>
+          ))}
         {ent.autoRenew && (
           <Link href="/billing/subscriptions">
             <Button variant="outline" size="sm">

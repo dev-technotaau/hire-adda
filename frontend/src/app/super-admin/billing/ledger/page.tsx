@@ -38,7 +38,8 @@ const TYPE_OPTIONS = [
 
 interface LedgerRow {
   id: string;
-  userId: string;
+  /** Null once the account is deleted: the entry stays */
+  userId: string | null;
   type: string;
   amountPaise: number;
   currency: string;
@@ -46,8 +47,11 @@ interface LedgerRow {
   refId: string | null;
   narration: string | null;
   createdAt: string;
-  user?: { email: string };
+  user?: { email: string } | null;
 }
+
+/** Whose entry it is, in words */
+const whose = (l: LedgerRow) => l.user?.email ?? l.userId ?? 'Deleted account';
 
 const NEGATIVE_TYPES = new Set(['REFUND', 'COUPON_DISCOUNT', 'MANUAL_DEBIT']);
 
@@ -118,7 +122,7 @@ export default function SuperAdminLedgerPage() {
       ['Date', 'User', 'Type', 'Amount', 'Currency', 'Ref', 'Narration'],
       ...items.map((l) => [
         l.createdAt,
-        l.user?.email ?? l.userId,
+        whose(l),
         l.type,
         (((NEGATIVE_TYPES.has(l.type) ? -1 : 1) * l.amountPaise) / 100).toFixed(2),
         l.currency,
@@ -154,17 +158,20 @@ export default function SuperAdminLedgerPage() {
       id: 'user',
       header: 'User',
       sortKey: 'userEmail',
-      value: (l) => l.user?.email ?? l.userId,
+      value: whose,
       headerClassName: th,
       cellClassName: 'py-2 pr-3 text-xs',
-      cell: (l) => (
-        <Link
-          href={`/super-admin/billing/users/${l.userId}`}
-          className="text-blue-600 hover:underline"
-        >
-          {l.user?.email ?? l.userId.slice(-8)}
-        </Link>
-      ),
+      cell: (l) =>
+        l.userId ? (
+          <Link
+            href={`/super-admin/billing/users/${l.userId}`}
+            className="text-blue-600 hover:underline"
+          >
+            {l.user?.email ?? l.userId.slice(-8)}
+          </Link>
+        ) : (
+          <span className="text-[var(--text-muted)]">Deleted account</span>
+        ),
     },
     {
       id: 'type',

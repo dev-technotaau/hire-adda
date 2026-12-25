@@ -15,6 +15,8 @@ import { choicesFor, walkInsThisWeek, type CardFacts } from '@/lib/community/car
 import { feedHref, NO_FILTERS } from '@/lib/community/feed-state';
 import { withRedirect } from '@/lib/safe-redirect';
 import { formatPaise, type Plan } from '@/types/billing';
+import { bestLonger, priceFor } from '@/lib/plan-terms';
+import { SavingPill } from '@/components/billing/plan-terms/SavingBadge';
 import { choiceName } from '../feed/filter-names';
 import {
   AlertsArt,
@@ -118,6 +120,7 @@ function PremiumCard({ where, plan, onHide }: CardProps) {
   if (where === 'rail') return <CandidatePremiumCard />;
   if (!plan) return null;
   const validity = validityOf(plan);
+  const longer = bestLonger(plan);
   return (
     <CardFrame
       name="premium"
@@ -133,6 +136,12 @@ function PremiumCard({ where, plan, onHide }: CardProps) {
         {validity && <span>{validity}</span>}
         {plan.gstInclusive && plan.gstRatePercent > 0 && <span>(GST included)</span>}
       </p>
+      {longer && (
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-[var(--card-text)]">
+          <span>or {priceFor(longer, plan.currency)}</span>
+          <SavingPill percent={longer.savingPercent} />
+        </p>
+      )}
       <ul className="grid grid-cols-1 gap-x-5 gap-y-2 @xl:grid-cols-2">
         {leadingFeatures(plan).map((feature) => (
           <li key={feature.key} className="flex items-start gap-2 text-sm text-[var(--card-text)]">

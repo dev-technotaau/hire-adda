@@ -720,7 +720,6 @@ import featureFlagRoutes from './routes/feature-flag.routes';
 import webauthnRoutes from './routes/webauthn.routes';
 import webhookRoutes from './routes/webhook.routes';
 import recommendationRoutes from './routes/recommendation.routes';
-import analyticsRoutes from './routes/analytics.routes';
 import contactRoutes from './routes/contact.routes';
 import publicRoutes from './routes/public.routes';
 import publicCommunityRoutes from './routes/public-community.routes';
@@ -803,7 +802,6 @@ apiV1Router.use('/webauthn', webauthnRoutes);
 apiV1Router.use('/webhooks', webhookRoutes);
 apiV1Router.use('/api-keys', apiKeyRoutes);
 apiV1Router.use('/recommendations', recommendationRoutes);
-apiV1Router.use('/analytics', analyticsRoutes);
 apiV1Router.use('/contact', contactRoutes);
 // Before the rest of /public, whose limit isn't for these (docs/community-feed/PLAN.md 7.7)
 apiV1Router.use('/public/community', publicCommunityRoutes);

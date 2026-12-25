@@ -72,6 +72,7 @@ import { formatSalaryAsLPA, jobLanguageName } from '@/utils/format';
 import type { ApiError } from '@/types/api';
 import JobBenefitsSection, { jobHasOffer } from '@/components/benefits/JobBenefitsSection';
 import { htmlHasWords } from '@/lib/html-words';
+import { JOB_VISITS_HELP, jobVisits } from '@/lib/job-visits';
 
 type BadgeVariant = 'success' | 'warning' | 'error' | 'info' | 'neutral';
 
@@ -193,15 +194,11 @@ export default function JobDetailPage() {
   const applications = applicationsData?.data?.items || [];
   const applicationsPagination = applicationsData?.data;
 
-  // Use statusCounts from API response if available, otherwise estimate from visible applications
-  const statusCounts = (applicationsData?.data as unknown as Record<string, unknown>)
-    ?.statusCounts as Record<string, number> | undefined;
-  const shortlistedCount =
-    statusCounts?.SHORTLISTED ?? applications.filter((a) => a.status === 'SHORTLISTED').length;
-  const selectedCount =
-    statusCounts?.SELECTED ?? applications.filter((a) => a.status === 'SELECTED').length;
-  const rejectedCount =
-    statusCounts?.REJECTED ?? applications.filter((a) => a.status === 'REJECTED').length;
+  // Every applicant of the job by stage, not only the few on this page
+  const countAt = (status: string) => applicationsData?.data?.statusCounts?.[status] ?? 0;
+  const shortlistedCount = countAt('SHORTLISTED');
+  const selectedCount = countAt('SELECTED');
+  const rejectedCount = countAt('REJECTED');
 
   if (jobLoading) {
     return (
@@ -282,9 +279,11 @@ export default function JobDetailPage() {
                     {WORK_MODE_LABELS[job.workMode] || job.workMode}
                   </span>
                 )}
-                <span className="flex items-center gap-1.5">
-                  <Eye className="h-4 w-4" /> {job.views} views
-                </span>
+                <Tooltip content={JOB_VISITS_HELP} inline>
+                  <span className="flex items-center gap-1.5">
+                    <Eye className="h-4 w-4" /> {jobVisits(job.views)}
+                  </span>
+                </Tooltip>
                 <span className="flex items-center gap-1.5">
                   <Share2 className="h-4 w-4" /> {job.shareCount ?? 0}{' '}
                   {(job.shareCount ?? 0) === 1 ? 'share' : 'shares'}
@@ -540,8 +539,10 @@ export default function JobDetailPage() {
                 <Eye className="text-primary h-5 w-5" />
               </div>
               <div>
-                <p className="text-2xl font-bold text-[var(--text)]">{job.views}</p>
-                <p className="text-xs text-[var(--text-muted)]">Total Views</p>
+                <p className="text-2xl font-bold text-[var(--text)]">
+                  {(job.views ?? 0).toLocaleString('en-IN')}
+                </p>
+                <p className="text-xs text-[var(--text-muted)]">Visits</p>
               </div>
             </div>
           </Card>
@@ -610,14 +611,13 @@ export default function JobDetailPage() {
           <div className="flex items-center gap-1 overflow-x-auto">
             {[
               { label: 'Applied', status: 'APPLIED', color: 'bg-blue-500' },
+              { label: 'Viewed', status: 'VIEWED', color: 'bg-[#6366F1]' },
               { label: 'Shortlisted', status: 'SHORTLISTED', color: 'bg-yellow-500' },
               { label: 'Selected', status: 'SELECTED', color: 'bg-emerald-500' },
               { label: 'Offered', status: 'OFFERED', color: 'bg-purple-500' },
               { label: 'Hired', status: 'HIRED', color: 'bg-green-600' },
             ].map((stage, i) => {
-              const count =
-                statusCounts?.[stage.status] ??
-                applications.filter((a) => a.status === stage.status).length;
+              const count = countAt(stage.status);
               return (
                 <div key={stage.status} className="flex items-center">
                   {i > 0 && <div className="mx-1 h-px w-4 bg-[var(--border)]" />}
@@ -1310,6 +1310,12 @@ export default function JobDetailPage() {
                             </span>
                           )}
                           <span>Applied {formatRelativeDate(app.appliedAt)}</span>
+                          <Link
+                            href={ROUTES.EMPLOYER.APPLICATION_DETAIL(app.id)}
+                            className="text-primary font-medium hover:underline"
+                          >
+                            View application
+                          </Link>
                         </div>
                       </div>
                       <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -1321,7 +1327,7 @@ export default function JobDetailPage() {
                         <Badge variant={badgeColor} size="sm">
                           {APPLICATION_STATUS_LABELS[app.status] || app.status}
                         </Badge>
-                        {app.status === 'APPLIED' && (
+                        {['APPLIED', 'VIEWED'].includes(app.status) && (
                           <Button
                             variant="outline"
                             size="sm"
@@ -1350,7 +1356,7 @@ export default function JobDetailPage() {
                             <UserCheck className="mr-1 h-3 w-3" /> Select
                           </Button>
                         )}
-                        {['APPLIED', 'SHORTLISTED', 'SELECTED'].includes(app.status) && (
+                        {['APPLIED', 'VIEWED', 'SHORTLISTED', 'SELECTED'].includes(app.status) && (
                           <Button
                             variant="ghost"
                             size="sm"

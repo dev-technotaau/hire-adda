@@ -20,7 +20,11 @@ export async function handleScheduledPublish(job: Job) {
           scheduledPublishAt: { lte: new Date() },
           // A company held for an identity check, or restricted, publishes
           // nothing; its scheduled jobs wait (company-integrity.service).
-          company: { integrityStatus: CompanyIntegrityStatus.CLEAR },
+          // Nor does one whose owner's account is being deleted.
+          company: {
+            integrityStatus: CompanyIntegrityStatus.CLEAR,
+            user: { deletionRequestedAt: null },
+          },
           // Only a job paid for, inside its paid period (services/job-credit.ts,
           // 9 Nov 2026): scheduling a draft spends its credit when it's saved.
           // An unpaid copy, or one whose period ran out, waits for the employer.

@@ -64,6 +64,7 @@ export interface PageViewBeacon {
   scroll?: number;
   docH?: number;
   clicks?: number;
+  acted?: boolean;
   rage?: number;
   dead?: number;
   errors?: number;

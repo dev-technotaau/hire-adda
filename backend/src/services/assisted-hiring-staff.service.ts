@@ -1595,7 +1595,14 @@ export async function searchCandidates(args: {
     : loaded;
   const q = args.q?.trim();
   const and: Prisma.CandidateProfileWhereInput[] = [
-    { user: { role: Role.CANDIDATE, isActive: true, isSuspended: false } },
+    {
+      user: {
+        role: Role.CANDIDATE,
+        isActive: true,
+        isSuspended: false,
+        deletionRequestedAt: null,
+      },
+    },
   ];
   if (q) {
     and.push({
@@ -1797,6 +1804,7 @@ export async function addMatchedProfile(actor: Actor & { requestId: string; inpu
             role: true,
             isActive: true,
             isSuspended: true,
+            deletionRequestedAt: true,
           },
         },
       },
@@ -1805,7 +1813,8 @@ export async function addMatchedProfile(actor: Actor & { requestId: string; inpu
       !cand ||
       cand.user.role !== Role.CANDIDATE ||
       !cand.user.isActive ||
-      cand.user.isSuspended
+      cand.user.isSuspended ||
+      cand.user.deletionRequestedAt
     ) {
       throw new NotFoundError('That candidate is not available');
     }
@@ -2204,7 +2213,7 @@ async function assertStillDeliverable(
       blockedCompanies: true,
       profileVisibility: true,
       resumeSearchable: true,
-      user: { select: { isActive: true, isSuspended: true } },
+      user: { select: { isActive: true, isSuspended: true, deletionRequestedAt: true } },
     },
   });
   const byUser = new Map(rows.map((r) => [r.userId, r]));
@@ -2214,8 +2223,9 @@ async function assertStillDeliverable(
   for (const p of profiles) {
     if (!p.candidateUserId) continue;
     const row = byUser.get(p.candidateUserId);
-    if (!row || !row.user.isActive || row.user.isSuspended) inactive.push(p.candidateName);
-    else if (blocksCompany(row.blockedCompanies, companyName)) blocked.push(p.candidateName);
+    if (!row || !row.user.isActive || row.user.isSuspended || row.user.deletionRequestedAt) {
+      inactive.push(p.candidateName);
+    } else if (blocksCompany(row.blockedCompanies, companyName)) blocked.push(p.candidateName);
     else if (!isDiscoverable(row)) hidden.push(p.candidateName);
   }
   if (blocked.length) {

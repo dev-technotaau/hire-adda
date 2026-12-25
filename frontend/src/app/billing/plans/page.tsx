@@ -42,6 +42,7 @@ import { usePricingHref } from '@/lib/pricing-href';
 import { useAuthStore } from '@/store/auth.store';
 import { ROUTES } from '@/constants/routes';
 import { formatPaise } from '@/types/billing';
+import { monthsLabel } from '@/lib/plan-terms';
 import type { ResolvedEntitlement } from '@/types/entitlement';
 import FunnelStepMarker from '@/components/analytics/FunnelStepMarker';
 
@@ -198,7 +199,16 @@ export default function MyPlansPage() {
                         )}
                       </Stat>
                       <Stat label="Paid">
-                        {primary.planPricePaise != null ? formatPaise(primary.planPricePaise) : '—'}
+                        {/* What the order cost: 3 months aren't the plan's own price */}
+                        {(primary.paidPaise ?? primary.planPricePaise) != null
+                          ? formatPaise(primary.paidPaise ?? primary.planPricePaise ?? 0)
+                          : '—'}
+                        {(primary.termMonths ?? 1) > 1 && (
+                          <span className="font-normal text-[var(--text-muted)]">
+                            {' '}
+                            for {monthsLabel(primary.termMonths ?? 1)}
+                          </span>
+                        )}
                       </Stat>
                       <Stat label="Plans in category">{held.length}</Stat>
                       <Stat label="Auto-renew">{primary.autoRenew ? 'On' : 'Off'}</Stat>

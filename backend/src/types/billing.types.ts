@@ -29,6 +29,15 @@ export interface PlanResourceDTO {
   notes?: string | null;
 }
 
+/** A longer option of a plan: more months at its own price (services/plan-terms.ts). */
+export interface PlanTermDTO {
+  months: number;
+  validityDays: number;
+  pricePaise: number;
+  /** Staff only: an option not on sale. The public list has only those on sale */
+  isActive?: boolean;
+}
+
 /**
  * Public plan listing — what unauthenticated users see on `/pricing`.
  * Excludes internal fields (createdById, internalNotes, metadata).
@@ -57,6 +66,8 @@ export interface PublicPlanDTO {
   requiresQuote: boolean;
   features: PlanFeatureDTO[];
   resources: PlanResourceDTO[];
+  /** Its longer options, the shortest first; the plan itself is the one-month one */
+  terms: PlanTermDTO[];
 }
 
 export interface AdminPlanDTO extends PublicPlanDTO {
@@ -92,6 +103,7 @@ export interface CreatePlanInput {
   razorpayPlanId?: string | null;
   features?: PlanFeatureDTO[];
   resources?: PlanResourceDTO[];
+  terms?: PlanTermDTO[];
   metadata?: unknown;
 }
 

@@ -79,6 +79,7 @@ import { updateResumeParseQuota, useResumeParseQuota } from '@/hooks/use-resume-
 import { isParseResultFresh, isResumeParseRefusal } from '@/lib/resume-parse';
 import VerifiedBadge from '@/components/billing/VerifiedBadge';
 import { useUpgradeModal } from '@/components/billing/UpgradeModal';
+import { PremiumPriceLine } from '@/components/billing/plan-terms/PremiumOffer';
 import { useEntitlements } from '@/hooks/use-entitlements';
 import { ShieldCheck } from 'lucide-react';
 
@@ -462,7 +463,8 @@ export default function CandidateProfilePage() {
           lastName: data.lastName.trim(),
         });
         if (res.data?.user) {
-          useAuthStore.getState().setUser(res.data.user);
+          const { user: signedIn, setUser } = useAuthStore.getState();
+          setUser({ ...signedIn, ...res.data.user });
         }
         if (res.data?.idVerificationRemoved) {
           showToast.info('Your ID verification was removed because your name changed.');
@@ -1559,7 +1561,7 @@ function ResumeParserSection({
 
 /**
  * Inline upsell banner shown when the candidate has no Premium entitlement.
- * Surfaces the value of CAND_PREMIUM (₹199/30d) without blocking profile editing.
+ * Surfaces the value of CAND_PREMIUM without blocking profile editing.
  * Click → opens the upgrade modal pre-filled for the verified-badge feature
  * (most concrete benefit for profile-page context).
  */
@@ -1585,8 +1587,9 @@ function CandidateProfilePremiumBanner() {
                 Match Coach on every job · Instant alerts for strong matches · Premium Resume
                 Builder · Verified Badge (with a verified ID) · 7-day Profile Boost · Priority
                 WhatsApp Support · Top Visibility · Recruiter contact when shortlisted · Call or
-                WhatsApp HR — just ₹199/month.
+                WhatsApp HR.
               </p>
+              <PremiumPriceLine tone="onColour" className="mt-2" />
             </div>
           </div>
           <button

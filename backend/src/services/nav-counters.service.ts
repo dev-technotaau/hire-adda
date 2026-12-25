@@ -6,7 +6,6 @@ import { redis } from '../config/redis';
 import type { TeamPermission } from '../config/team-permissions';
 import { hasPermission } from '../middleware/require-permission';
 import { loadEmployerContext } from '../middleware/team-permission';
-import { NEEDS_ATTENTION_QUEUES, type NeedsAttentionKey } from './admin-insights.service';
 import type { EmployerContext } from './employer-context.service';
 
 /**
@@ -23,9 +22,10 @@ import type { EmployerContext } from './employer-context.service';
  *   their own assignments, a verification reviewer only the subjects they
  *   review. An employer needs the team permission and, for the company's
  *   counters, a working seat. A candidate counts their own records;
- * - counts what its page lists as waiting, by the same rules (the staff
- *   dashboard's "Needs attention" queues, the external jobs overview, the
- *   pages' own filters), so the badge and the page agree;
+ * - counts what its page lists as waiting, by the same rules (the external
+ *   jobs overview, the pages' own filters), so the badge and the page agree.
+ *   The staff dashboard's "Needs you now" is these same counters, read from
+ *   the menu;
  * - is cached in Redis for a few seconds, one value for everyone in the same
  *   scope (a staff queue is one number for all staff, a company's counter one
  *   for its team), and concurrent misses on a pod share one query;
@@ -41,6 +41,10 @@ export const NAV_COUNTER_KEYS = [
   'verifications',
   'gstRechecksDue',
   'jobsToReview',
+  'companyClaims',
+  'companyIntegrity',
+  'reviewsToModerate',
+  'reviewReports',
   'suggestionsToReview',
   'assistedHiring',
   'supportTickets',
@@ -131,13 +135,6 @@ function staffQueue(
 ): CounterDef {
   return async (v) =>
     v.isStaff && (await v.can(permission)) ? { scope: 'all', ttlSeconds, count } : null;
-}
-
-/** One of the staff dashboard's "Needs attention" queues, with its permission. */
-function needsAttention(key: NeedsAttentionKey): CounterDef {
-  const queue = NEEDS_ATTENTION_QUEUES.find((q) => q.key === key);
-  if (!queue) throw new Error(`No "Needs attention" queue ${key}`);
-  return staffQueue(queue.permission, queue.count);
 }
 
 /** Verification requests to decide, of the subjects the reviewer reviews (verification.controller). */
@@ -251,8 +248,14 @@ const auditAlerts: CounterDef = async (v) =>
       }
     : null;
 
-/** Sources the external jobs overview shows red (blocked, circuit open, failing, stale). */
+/**
+ * Sources the external jobs overview shows red (blocked, circuit open, failing,
+ * stale). None while the engine is paused or stopped: every source is silent
+ * then, on purpose, and the dashboard says the engine is stopped.
+ */
 async function failingSources(): Promise<number> {
+  const { getGlobalSettings } = await import('../ingest/policy/global-settings');
+  if ((await getGlobalSettings()).state !== 'RUNNING') return 0;
   const { healthBoard } = await import('../ingest/admin/overview');
   const routes = await healthBoard();
   return routes.flatMap((r) => r.sources).filter((s) => s.health.light === 'red').length;
@@ -345,8 +348,38 @@ const COUNTERS: Record<NavCounterKey, CounterDef> = {
   verifications,
   gstRechecksDue,
   jobsToReview,
+  // Claims to decide: new ones, and those whose answers came back (the page's "Needs review")
+  companyClaims: staffQueue('company_claims.view', () =>
+    prisma.companyClaim.count({ where: { status: { in: ['SUBMITTED', 'RESUBMITTED'] } } })
+  ),
+  // Possible duplicates and impersonations nobody has decided
+  companyIntegrity: staffQueue('company_integrity.view', () =>
+    prisma.companyIdentityCase.count({ where: { status: 'OPEN' }, take: CAP })
+  ),
+  reviewsToModerate: staffQueue('reviews.view', () =>
+    prisma.companyReview.count({ where: { status: { in: ['PENDING', 'FLAGGED'] } }, take: CAP })
+  ),
+  reviewReports: staffQueue('reviews.reports.view', () =>
+    prisma.companyReviewReport.count({ where: { resolved: false }, take: CAP })
+  ),
   suggestionsToReview,
-  assistedHiring: needsAttention('assistedHiring'),
+  // Nobody has it yet, or its validity ended without a delivery
+  assistedHiring: staffQueue('assisted_hiring.view', () =>
+    prisma.assistedHiringRequest.count({
+      where: {
+        OR: [
+          {
+            assignedAdminId: null,
+            status: { in: ['PENDING', 'CALL_SCHEDULED', 'IN_PROGRESS', 'DELIVERED'] },
+          },
+          {
+            status: { in: ['PENDING', 'CALL_SCHEDULED', 'IN_PROGRESS'] },
+            expiresAt: { lt: new Date() },
+          },
+        ],
+      },
+    })
+  ),
   supportTickets,
   hiringEnquiries: staffQueue('support.enquiries.view', () =>
     prisma.hiringEnquiry.count({ where: { status: 'NEW' } })
@@ -354,15 +387,28 @@ const COUNTERS: Record<NavCounterKey, CounterDef> = {
   contactMessages: staffQueue('support.contact.view', () =>
     prisma.contactMessage.count({ where: { isRead: false }, take: CAP })
   ),
-  refundRequests: needsAttention('refundRequests'),
+  refundRequests: staffQueue('billing.refunds.view', () =>
+    prisma.refundRequest.count({ where: { status: 'PENDING' } })
+  ),
   // Refunds sent to Razorpay and not settled yet (the Financial Centre's "Refunds pending")
   refundsPending: staffQueue('billing.refunds.view', () =>
     prisma.refund.count({ where: { status: 'PENDING' } })
   ),
-  disputes: needsAttention('disputes'),
-  quoteRequests: needsAttention('quoteRequests'),
-  fraudFlags: needsAttention('fraudFlags'),
-  failedWebhooks: needsAttention('failedWebhooks'),
+  disputes: staffQueue('billing.disputes.view', () =>
+    prisma.dispute.count({ where: { status: { in: ['OPEN', 'UNDER_REVIEW'] } } })
+  ),
+  quoteRequests: staffQueue('billing.quotes.view', () =>
+    prisma.quoteRequest.count({ where: { status: 'NEW' } })
+  ),
+  fraudFlags: staffQueue('billing.fraud.view', () =>
+    prisma.fraudSignalEvent.count({
+      where: { reviewedAt: null, severity: { in: ['HIGH', 'CRITICAL'] } },
+      take: CAP,
+    })
+  ),
+  failedWebhooks: staffQueue('billing.webhooks.view', () =>
+    prisma.razorpayWebhookEvent.count({ where: { status: 'FAILED' }, take: CAP })
+  ),
   auditAlerts,
   // The visitor analytics' open critical and warning alerts (tracking/visits/attention.ts)
   analyticsAlerts: staffQueue(

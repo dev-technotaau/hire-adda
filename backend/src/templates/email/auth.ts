@@ -173,23 +173,62 @@ export const suspiciousSignIn = (args: {
   text: `${args.name ? `Hi ${args.name},\n\n` : ''}Someone signed in to your Hire Adda account from an unusual location.${args.travel ? ` It was ${args.travel.distanceKm.toLocaleString('en-IN')} km from your previous sign-in (${args.travel.from} to ${args.travel.to}), only ${minutesText(args.travel.minutes)} later.` : ''}\n\nWhen: ${args.time}\nIP address: ${args.ipAddress}${args.device ? `\nDevice: ${args.device}` : ''}\n\nIf this was you, no action is needed. If it wasn't, change your password immediately and sign out of your other devices: ${BRAND.url}/settings/security`,
 });
 
-export const accountDeletionRequested = (name: string): EmailTemplate => ({
-  subject: 'Account Deletion Requested — Hire Adda',
+/** `deletesOn`: the day the account goes, as people read it ("21 Jan 2027") */
+export const accountDeletionRequested = (name: string, deletesOn: string): EmailTemplate => ({
+  subject: `Your account will be deleted on ${deletesOn} — Hire Adda`,
   html: emailLayout(
     `
         ${iconCircle('&#128465;', BRAND.warningLight)}
-        ${heading('Account Deletion Requested')}
+        ${heading('Your account will be deleted')}
         ${greeting(name)}
-        ${paragraph('We received a request to delete your Hire Adda account.')}
-        ${warningBox('Your account and all associated data will be permanently deleted after <strong>30 days</strong>.')}
-        ${paragraph('To cancel this request, simply log in to your account before the deletion date.')}
-        ${paragraph('If you did not request this, please sign in immediately and contact our support team.')}
-        ${button('Sign In to Cancel', `${BRAND.url}/auth/login`)}
+        ${paragraph('As you asked, we will delete your Hire Adda account and your details.')}
+        ${warningBox(`It is deleted on <strong>${esc(deletesOn)}</strong>, and can't be brought back after that.`)}
+        ${paragraph('Changed your mind? Sign in before then and choose <strong>Keep my account</strong> in your settings.')}
+        ${paragraph('Until then employers can’t find you in our candidate search, and nothing more is charged. Your invoices and payment records are kept, as the law asks.')}
+        ${button('Open my settings', `${BRAND.url}/settings/account`)}
+        ${paragraph('<strong>Didn’t ask for this?</strong> Sign in, choose Keep my account, then change your password.')}
         ${signature()}
     `,
-    'Your account deletion request has been received.'
+    `Your Hire Adda account will be deleted on ${deletesOn}.`
   ),
-  text: `Hi ${name}, we received a request to delete your Hire Adda account. Your account will be permanently deleted after 30 days. To cancel, log in before the deletion date. If you did not request this, sign in immediately.`,
+  text: `Hi ${name}, as you asked, we will delete your Hire Adda account and your details on ${deletesOn}. It can't be brought back after that.\n\nChanged your mind? Sign in before then and choose "Keep my account" in your settings: ${BRAND.url}/settings/account\n\nUntil then employers can't find you in our candidate search, and nothing more is charged. Your invoices and payment records are kept, as the law asks.\n\nDidn't ask for this? Sign in, choose Keep my account, then change your password.`,
+});
+
+/** The request was taken back in time (account-deletion/request.ts keepAccount). */
+export const accountKept = (name: string): EmailTemplate => ({
+  subject: 'Your account stays — Hire Adda',
+  html: emailLayout(
+    `
+        ${iconCircle('&#9989;', BRAND.successLight)}
+        ${heading('Your account stays')}
+        ${greeting(name)}
+        ${paragraph('You chose to keep your Hire Adda account, so it won’t be deleted.')}
+        ${paragraph('Autopay that was stopped, jobs that were closed and teams you left stay that way until you set them up again.')}
+        ${button('Go to my account', `${BRAND.url}/settings/account`)}
+        ${paragraph('<strong>Wasn’t this you?</strong> Change your password now, and sign out of your other devices in Settings → Security.')}
+        ${signature()}
+    `,
+    'Your Hire Adda account won’t be deleted.'
+  ),
+  text: `Hi ${name}, you chose to keep your Hire Adda account, so it won't be deleted.\n\nAutopay that was stopped, jobs that were closed and teams you left stay that way until you set them up again: ${BRAND.url}/settings/account\n\nWasn't this you? Change your password now, and sign out of your other devices in Settings, Security.`,
+});
+
+/** Sent to the address the account had, once it is gone (account-deletion/purge.ts). */
+export const accountDeleted = (name: string | null): EmailTemplate => ({
+  subject: 'Your account has been deleted — Hire Adda',
+  html: emailLayout(
+    `
+        ${iconCircle('&#128075;', '#eef2ff')}
+        ${heading('Your account has been deleted')}
+        ${greeting(name || 'there')}
+        ${paragraph('Your Hire Adda account is gone, and with it your profile, resumes, applications and messages. We won’t email you again.')}
+        ${paragraph('We keep only what the law asks: any invoices and payment records, and a sealed copy of your registration details for 180 days.')}
+        ${paragraph('You’re welcome back any time: you can sign up again with this email address.')}
+        ${signature()}
+    `,
+    'Your Hire Adda account has been deleted.'
+  ),
+  text: `Hi ${name || 'there'}, your Hire Adda account is gone, and with it your profile, resumes, applications and messages. We won't email you again.\n\nWe keep only what the law asks: any invoices and payment records, and a sealed copy of your registration details for 180 days.\n\nYou're welcome back any time: you can sign up again with this email address.`,
 });
 
 export const accountDeactivated = (name: string): EmailTemplate => ({

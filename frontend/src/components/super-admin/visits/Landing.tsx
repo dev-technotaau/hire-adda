@@ -1,16 +1,17 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useContext, useMemo, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { ExternalLink, Loader2, X } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import { visitsService } from '@/services/visits.service';
 import type { LandingDetail, LandingReport, VisitsQuery } from '@/types/visits';
-import { DEVICE_LABEL, channelColour, pageTypeLabel, viaLabel } from './labels';
+import { DEVICE_LABEL, channelColour, outcomeLabel, pageTypeLabel, viaLabel } from './labels';
 import {
   BarList,
   ChangeChip,
   ColumnChart,
+  Comparable,
   Empty,
   FlowDiagram,
   HeatGrid,
@@ -21,6 +22,7 @@ import {
   TrendChart,
   VIZ,
   countryName,
+  fmtCount,
   fmtDay,
   fmtMs,
   fmtNum,
@@ -40,6 +42,7 @@ import Tooltip from '@/components/ui/Tooltip';
  * sign-in, enquiry or contact pages, the conversions).
  */
 export default function Landing({ data, query }: { data: LandingReport; query: VisitsQuery }) {
+  const comparable = useContext(Comparable);
   const [selected, setSelected] = useState<string | null>(null);
   const top = data.rows.slice(0, 10);
   const matrix = useMemo(() => {
@@ -53,21 +56,34 @@ export default function Landing({ data, query }: { data: LandingReport; query: V
     return (l: string, c: string) => m.get(`${l}\u0000${c}`) ?? 0;
   }, [data.channelMatrix]);
 
-  // Kind of landing page → how the visit ended, as a two-step flow
+  // Kind of landing page → how the visit ended, as a two-step flow: the
+  // commonest of each (the rest as Other: too thin to tell apart, or to name)
   const flow = useMemo(() => {
+    const commonest = (of: (o: LandingReport['outcomes'][number]) => string, most: number) => {
+      const sums = new Map<string, number>();
+      for (const o of data.outcomes) sums.set(of(o), (sums.get(of(o)) ?? 0) + o.sessions);
+      const kept = [...sums.entries()].sort((a, b) => b[1] - a[1]).slice(0, most);
+      return new Set(kept.map(([k]) => k));
+    };
+    const landings = commonest((o) => o.landingType, 8);
+    const outcomes = commonest((o) => o.outcome, 10);
     const nodes = new Map<string, FlowNode>();
-    const links: FlowLink[] = [];
-    const add = (id: string, step: number, label: string, n: number) => {
-      const node = nodes.get(id) ?? { id, step, label, sessions: 0 };
-      node.sessions += n;
-      nodes.set(id, node);
+    const links = new Map<string, FlowLink>();
+    const node = (step: number, label: string, n: number) => {
+      const id = `${step}:${label}`;
+      const at = nodes.get(id) ?? { id, step, label, sessions: 0 };
+      at.sessions += n;
+      nodes.set(id, at);
+      return id;
     };
     for (const o of data.outcomes) {
-      add(`1:${o.landingType}`, 1, o.landingType, o.sessions);
-      add(`2:${o.outcome}`, 2, o.outcome, o.sessions);
-      links.push({ source: `1:${o.landingType}`, target: `2:${o.outcome}`, sessions: o.sessions });
+      const source = node(1, landings.has(o.landingType) ? o.landingType : 'Other', o.sessions);
+      const target = node(2, outcomes.has(o.outcome) ? o.outcome : 'Other', o.sessions);
+      const link = links.get(`${source}>${target}`) ?? { source, target, sessions: 0 };
+      link.sessions += o.sessions;
+      links.set(`${source}>${target}`, link);
     }
-    return { nodes: [...nodes.values()], links };
+    return { nodes: [...nodes.values()], links: [...links.values()] };
   }, [data.outcomes]);
 
   return (
@@ -85,12 +101,11 @@ export default function Landing({ data, query }: { data: LandingReport; query: V
         <FlowDiagram
           nodes={flow.nodes}
           links={flow.links}
-          height={Math.max(320, Math.min(640, flow.nodes.length * 26))}
-          labelOf={(l) =>
-            l.startsWith('Converted') || l.startsWith('Left') ? l : pageTypeLabel(l)
-          }
+          height={460}
+          stepName={(step) => (step === 1 ? 'Began on' : 'How it ended')}
+          labelOf={(l) => (/^(left|converted)(:|$)/.test(l) ? outcomeLabel(l) : pageTypeLabel(l))}
           colourOf={(n) =>
-            n.step === 2 ? (n.label.startsWith('Converted') ? VIZ.series[2] : VIZ.other) : null
+            n.step === 2 ? (n.label.startsWith('converted') ? VIZ.series[2] : VIZ.other) : null
           }
         />
       </Panel>
@@ -105,7 +120,7 @@ export default function Landing({ data, query }: { data: LandingReport; query: V
 
       <Panel
         title="Landing pages"
-        note="The pages visits began on, with the channel and source that brought most, the page most went to next, and what share went on to sign up, sign in, enquire, get in touch or see prices."
+        note="The pages visits began on, with the channel and source that brought most, what most did next (the page after, or left), and what share went on to sign up, sign in, enquire, get in touch or see prices."
       >
         {data.rows.length ? (
           <TableFrame minWidth={1100}>
@@ -114,7 +129,7 @@ export default function Landing({ data, query }: { data: LandingReport; query: V
                 <th className={th}>Landing page</th>
                 <th className={th}>By day</th>
                 <th className={thNum}>Visits</th>
-                <th className={th}>Change</th>
+                {comparable && <th className={th}>Change</th>}
                 <th className={thNum}>Bounce</th>
                 <th className={thNum}>Pages</th>
                 <th className={thNum}>Time</th>
@@ -147,7 +162,7 @@ export default function Landing({ data, query }: { data: LandingReport; query: V
                         {r.key}
                       </button>
                     </Tooltip>
-                    <span className="text-[11px] text-[var(--text-muted)]">
+                    <span className="block text-[11px] text-[var(--text-muted)]">
                       {pageTypeLabel(r.pageType)}
                     </span>
                   </td>
@@ -155,9 +170,14 @@ export default function Landing({ data, query }: { data: LandingReport; query: V
                     <Sparkline values={r.trend} />
                   </td>
                   <td className={tdNum}>{fmtNum(r.sessions)}</td>
-                  <td className={td}>
-                    <ChangeChip change={r.change} isNew={r.prevSessions === 0 && r.sessions > 0} />
-                  </td>
+                  {comparable && (
+                    <td className={td}>
+                      <ChangeChip
+                        change={r.change}
+                        isNew={r.prevSessions === 0 && r.sessions > 0}
+                      />
+                    </td>
+                  )}
                   <td className={tdNum}>{fmtPct(r.bounceRate)}</td>
                   <td className={tdNum}>{r.avgPages === null ? '—' : r.avgPages.toFixed(1)}</td>
                   <td className={tdNum}>{fmtMs(r.avgActiveMs)}</td>
@@ -170,7 +190,7 @@ export default function Landing({ data, query }: { data: LandingReport; query: V
                   </td>
                   <td className={`${td} text-xs`}>
                     {r.topChannel && (
-                      <span className="inline-flex items-center gap-1">
+                      <span className="inline-flex items-center gap-1 whitespace-nowrap">
                         <span
                           className="h-2 w-2 rounded-sm"
                           style={{ background: channelColour(r.topChannel) }}
@@ -328,7 +348,7 @@ function LandingBody({ d }: { d: LandingDetail }) {
           label="Converted"
           value={fmtPct(n.conversionRate, 1)}
           change={ch(n.conversionRate, b.conversionRate)}
-          sub={`${fmtNum(n.converting)} visits`}
+          sub={fmtCount(n.converting, 'visit')}
         />
       </div>
       <Panel title="Visits that began here, by day">

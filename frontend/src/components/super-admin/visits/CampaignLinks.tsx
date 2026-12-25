@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState, type ChangeEvent, type ReactNode } from 'react';
+import { useContext, useMemo, useState, type ChangeEvent, type ReactNode } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Archive, ArchiveRestore, Copy, Link2, Pencil, Plus, Trash2 } from 'lucide-react';
 import Button from '@/components/ui/Button';
@@ -11,6 +11,7 @@ import { visitsService } from '@/services/visits.service';
 import type { CampaignLink, CampaignLinkInput, CampaignLinksReport } from '@/types/visits';
 import {
   ChangeChip,
+  Comparable,
   Empty,
   Panel,
   Sparkline,
@@ -105,6 +106,7 @@ export default function CampaignLinks({
   onArchived: (v: boolean) => void;
   canManage: boolean;
 }) {
+  const comparable = useContext(Comparable);
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState<CampaignLink | 'new' | null>(null);
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['visits', 'campaign-links'] });
@@ -272,7 +274,7 @@ export default function CampaignLinks({
 
       <Panel
         title="Every campaign visits came with"
-        note="Visits that began with campaign tags in the period, made here or elsewhere, against the period before."
+        note="Visits that began with campaign tags in the period, made here or elsewhere."
       >
         {data.campaigns.length ? (
           <TableFrame minWidth={820}>
@@ -281,7 +283,7 @@ export default function CampaignLinks({
                 <th className={th}>Campaign</th>
                 <th className={th}>Source / medium</th>
                 <th className={thNum}>Visits</th>
-                <th className={th}>Change</th>
+                {comparable && <th className={th}>Change</th>}
                 <th className={thNum}>Engaged</th>
                 <th className={thNum}>Converted</th>
                 <th className={th} />
@@ -295,9 +297,14 @@ export default function CampaignLinks({
                     {c.source ?? '—'} / {c.medium ?? '—'}
                   </td>
                   <td className={tdNum}>{fmtNum(c.sessions)}</td>
-                  <td className={td}>
-                    <ChangeChip change={c.change} isNew={c.prevSessions === 0 && c.sessions > 0} />
-                  </td>
+                  {comparable && (
+                    <td className={td}>
+                      <ChangeChip
+                        change={c.change}
+                        isNew={c.prevSessions === 0 && c.sessions > 0}
+                      />
+                    </td>
+                  )}
                   <td className={tdNum}>{fmtPct(c.engagedRate)}</td>
                   <td className={tdNum}>
                     {fmtNum(c.converting)}{' '}
@@ -476,6 +483,9 @@ function LinkEditor({
             onChange={set('utmCampaign')}
           />
         </div>
+        <p className="text-xs text-[var(--text-muted)]">
+          For an ad or a paid post, use the medium paid_social (or cpc), so its visits count as ads.
+        </p>
         <div className="grid gap-4 sm:grid-cols-2">
           <TagField
             label="Term (optional)"

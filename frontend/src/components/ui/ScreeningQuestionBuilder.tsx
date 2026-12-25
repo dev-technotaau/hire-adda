@@ -21,11 +21,14 @@ const MAX_QUESTIONS = 20;
 interface ScreeningQuestionBuilderProps {
   questions: ScreeningQuestionInput[];
   onChange: (questions: ScreeningQuestionInput[]) => void;
+  /** The job has been posted, so applicants may have answered: says what an edit does to answers */
+  posted?: boolean;
 }
 
 export default function ScreeningQuestionBuilder({
   questions,
   onChange,
+  posted = false,
 }: ScreeningQuestionBuilderProps) {
   const addQuestion = () => {
     if (questions.length >= MAX_QUESTIONS) return;
@@ -78,6 +81,13 @@ export default function ScreeningQuestionBuilder({
           <Plus className="mr-1 h-3.5 w-3.5" /> Add Question
         </Button>
       </div>
+
+      {posted && (
+        <p className="mb-3 text-xs text-[var(--text-muted)]">
+          People who already applied keep their answers. If you reword or remove a question, their
+          answer stays with the question they were asked.
+        </p>
+      )}
 
       {questions.length === 0 && (
         <p className="rounded-lg border border-dashed border-[var(--border)] py-4 text-center text-sm text-[var(--text-muted)]">

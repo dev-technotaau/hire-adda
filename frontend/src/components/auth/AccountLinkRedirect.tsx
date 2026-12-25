@@ -21,7 +21,8 @@ export default function AccountLinkRedirect() {
   useEffect(() => {
     if (isLoading) return;
     if (!isAuthenticated) {
-      router.replace(`${ROUTES.AUTH.LOGIN}?redirect=${encodeURIComponent(pathname)}`);
+      const back = `${pathname}${window.location.search}`;
+      router.replace(`${ROUTES.AUTH.LOGIN}?redirect=${encodeURIComponent(back)}`);
       return;
     }
     // No role to go on (the session check failed on the network): the

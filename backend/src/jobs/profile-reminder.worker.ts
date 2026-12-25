@@ -18,6 +18,7 @@ export async function handleProfileReminder(job: Job) {
     role: 'CANDIDATE',
     isActive: true,
     isSuspended: false,
+    deletionRequestedAt: null,
     isEmailVerified: true,
     createdAt: { lt: threeDaysAgo },
   } satisfies Prisma.UserWhereInput;

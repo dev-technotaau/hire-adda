@@ -20,7 +20,7 @@ logger.info(`Data Export scheduled on: scheduler-queue (export-cleanup@5AM-UTC)`
 // Helper function to add data export jobs
 export const addDataExportJob = async (data: {
   userId: string;
-  exportType: 'USER_DATA' | 'CANDIDATE_EXPORT' | 'RESUME_EXPORT';
+  exportType: 'CANDIDATE_EXPORT' | 'RESUME_EXPORT';
   email?: string;
   format?: 'csv' | 'xlsx' | 'json';
   candidateIds?: string[];
@@ -31,7 +31,7 @@ export const addDataExportJob = async (data: {
     'export-data',
     { ...data, _traceContext: injectTraceContext() },
     {
-      priority: data.exportType === 'USER_DATA' ? 1 : 2,
+      priority: 2,
       attempts: 2,
       backoff: { type: 'exponential', delay: 5000 },
     }

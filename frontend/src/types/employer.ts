@@ -1,6 +1,7 @@
 import type { BenefitItem } from '@/lib/benefits-catalog';
 import type { CompanyType } from './job';
 import type { ImageVariants } from './admin';
+import type { LastWeek } from './analytics-page';
 
 export type AccountType = 'COMPANY' | 'INDIVIDUAL';
 export type HiringType = 'DIRECT' | 'CONSULTANCY';
@@ -363,7 +364,7 @@ export interface EngagementMetrics {
     applied: number;
     viewed: number;
     shortlisted: number;
-    interviewScheduled: number;
+    selected: number;
     offered: number;
     hired: number;
     rejected: number;
@@ -372,8 +373,7 @@ export interface EngagementMetrics {
   conversions: {
     appliedToViewed: number;
     viewedToShortlisted: number;
-    shortlistedToInterview: number;
-    interviewToOffered: number;
+    shortlistedToOffered: number;
     offeredToHired: number;
     overallHireRate: number;
   };
@@ -381,42 +381,28 @@ export interface EngagementMetrics {
   totalHires: number;
 }
 
-export interface EmployerAnalytics {
-  summary: {
-    totalJobsPosted: number;
-    activeJobs: number;
-    totalApplications: number;
-    avgTimeToHireDays: number | null;
-    overallHireRate: number;
-    profileViews: number;
-    savedCandidates: number;
-    hiringVelocity: number;
-  };
-  previousPeriodSummary?: {
-    totalJobsPosted: number;
-    totalApplications: number;
-    profileViews: number;
-  } | null;
-  funnel: Record<string, number>;
-  trends: Array<{
-    period: string;
-    applications: number;
-    profileViews: number;
-    jobsPosted: number;
-  }>;
+/** The dashboard's charts, the last 12 weeks (backend analytics/employer/dashboard.ts) */
+export interface EmployerDashboardAnalytics {
+  /** Jobs that have been live, drafts left out */
+  summary: { totalJobsPosted: number };
+  /** Each week: applications, and visits to the company page */
+  trends: Array<{ period: string; applications: number; profileViews: number }>;
+  /** Absent while a release is on its way and the server is still the one before */
+  lastWeek?: { applications: LastWeek; profileViews: LastWeek };
   statusDistribution: Array<{ status: string; count: number }>;
   sourceDistribution: Array<{ source: string; count: number }>;
   topSkillsInDemand: Array<{ skill: string; count: number }>;
+  /** The middle half of what their jobs pay, and open jobs in the same kind of work; null without enough of either */
   salaryCompetitiveness: {
     yourAvg: { min: number; max: number };
     platformAvg: { min: number; max: number };
-  };
+  } | null;
   jobPerformance: Array<{
     jobId: string;
     title: string;
+    /** Visits by people outside the company, in the last 12 weeks */
     views: number;
-    /** Times shared (job shares); missing from a result cached before shares were counted */
-    shares?: number;
+    shares: number;
     applications: number;
     hiredCount: number;
     conversionRate: number;
@@ -427,18 +413,6 @@ export interface EmployerAnalytics {
     status: string;
     date: string;
   }>;
-  dayOfWeekDistribution?: Array<{ day: string; count: number }>;
-  responseTimeDistribution?: Array<{ bucket: string; count: number }>;
-  sourceEffectiveness?: Array<{
-    source: string;
-    total: number;
-    interviews: number;
-    offers: number;
-    hires: number;
-    interviewRate: number;
-  }>;
-  locationDistribution?: Array<{ location: string; count: number }>;
-  timeToHireDistribution?: Array<{ bucket: string; count: number }>;
 }
 
 export interface CompanyProfileCompleteness {

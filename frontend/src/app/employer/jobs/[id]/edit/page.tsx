@@ -1468,6 +1468,7 @@ export default function EditJobPage() {
             <ScreeningQuestionBuilder
               questions={screeningQuestions}
               onChange={setScreeningQuestions}
+              posted={Boolean(job?.publishedAt)}
             />
             <div className="grid gap-4 sm:grid-cols-2">
               <Select

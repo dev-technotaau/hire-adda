@@ -136,11 +136,16 @@ export default function CompanyFollowButton({
   // with `?action=follow&redirect=…/companies/[slug]`, on landing
   // back here authenticated, fire the follow mutation automatically
   // so the user's intent is honoured without requiring a second click.
-  useActionTrigger('follow', () => {
-    if (!isFollowing && !isOwner) {
-      followMut.mutate();
-    }
-  });
+  // On a list of companies, only for the one they pressed (`target`).
+  useActionTrigger(
+    'follow',
+    () => {
+      if (!isFollowing && !isOwner) {
+        followMut.mutate();
+      }
+    },
+    { target: idOrSlug },
+  );
 
   // Owner view — show ONLY the followers count badge (no follow
   // button — employers can't follow their own company). Lets the
@@ -166,7 +171,7 @@ export default function CompanyFollowButton({
       // Auth-gate bounce — login/register, then return here and the
       // useActionTrigger hook on this page (added in companion change)
       // auto-fires the follow action.
-      if (gatedAction('follow')) return;
+      if (gatedAction('follow', { target: idOrSlug })) return;
     }
     if (isFollowing) unfollowMut.mutate();
     else followMut.mutate();

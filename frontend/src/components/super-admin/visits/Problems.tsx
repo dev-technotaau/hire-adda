@@ -2,7 +2,7 @@
 
 import { AlertTriangle, Bug, Gauge, MousePointerClick, SearchX } from 'lucide-react';
 import type { ProblemsReport, VitalKey, VitalRating } from '@/types/visits';
-import { DEVICE_LABEL } from './labels';
+import { DEVICE_LABEL, thingLabel } from './labels';
 import {
   BarList,
   Empty,
@@ -10,6 +10,7 @@ import {
   Panel,
   StatusPill,
   TableFrame,
+  fmtCount,
   fmtNum,
   fmtPct,
   fmtWhen,
@@ -124,7 +125,7 @@ export default function Problems({
       <div className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <Panel
           title="Script errors"
-          note="The errors pages hit, by their first words (no addresses, numbers or emails), the file, and the pages."
+          note="The errors pages hit, by their first words (no addresses, numbers or emails), the file, and the pages. A page view lists at most three of its errors, so these can add up to fewer than the number above."
           actions={<Bug className="h-4 w-4 text-[var(--text-muted)]" aria-hidden="true" />}
         >
           {data.errors.length ? (
@@ -201,7 +202,7 @@ export default function Problems({
 
       <Panel
         title="Slow pages (Web Vitals)"
-        note="Kinds of address by Google's Web Vitals at the 75th percentile (how Google judges a page): largest paint (LCP), response to input (INP), layout shift (CLS), first byte and first paint. Judged by the first three."
+        note="Kinds of address by Google's Web Vitals at the 75th percentile (how Google judges a page): largest paint (LCP), response to input (INP), layout shift (CLS), first byte and first paint. Judged by the first three, each once it was measured five times or more."
         actions={<Gauge className="h-4 w-4 text-[var(--text-muted)]" aria-hidden="true" />}
       >
         {data.slow.length ? (
@@ -275,7 +276,7 @@ export default function Problems({
       <div className="grid gap-6 lg:grid-cols-2">
         <Panel
           title="Landing pages left within 5 seconds"
-          note="Visits that began here and left without another page, inside 5 seconds: the page may not match what was promised."
+          note="Someone was there (they clicked, or from 24 Dec 2026 moved the mouse or touched the screen) and left within 5 seconds, without another page: it may not match what was promised."
           actions={
             <AlertTriangle className="h-4 w-4 text-[var(--text-muted)]" aria-hidden="true" />
           }
@@ -301,7 +302,7 @@ export default function Problems({
               key: b.key,
               label: b.key,
               value: b.back,
-              sub: `${fmtPct(b.share)} of ${fmtNum(b.views)} views`,
+              sub: `${fmtPct(b.share)} of ${fmtCount(b.views, 'view')}`,
             }))}
             empty="None."
           />
@@ -326,16 +327,13 @@ function ClickList({
       {rows.map((r, i) => (
         <li key={i} className="flex items-start justify-between gap-3 py-2">
           <div className="min-w-0">
-            <Tooltip content={r.label ?? r.element ?? undefined}>
+            <Tooltip content={r.element ?? undefined}>
               <p className="truncate font-medium text-[var(--text)]">
-                {r.label ?? r.element ?? 'Something'}
+                {r.label ?? thingLabel(r.element)}
               </p>
             </Tooltip>
             <Tooltip content={r.path}>
-              <p className="truncate text-xs text-[var(--text-muted)]">
-                {r.path}
-                {r.label && r.element ? ` · ${r.element}` : ''}
-              </p>
+              <p className="truncate text-xs text-[var(--text-muted)]">{r.path}</p>
             </Tooltip>
           </div>
           <div className="flex shrink-0 items-center gap-3">

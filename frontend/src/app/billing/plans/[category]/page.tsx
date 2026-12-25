@@ -47,6 +47,8 @@ import { usePricingHref } from '@/lib/pricing-href';
 import { planService } from '@/services/plan.service';
 import { ROUTES } from '@/constants/routes';
 import { billingCycleLabel, formatPaise } from '@/types/billing';
+import { bestLonger, priceFor, termOptions } from '@/lib/plan-terms';
+import { SavingPill } from '@/components/billing/plan-terms/SavingBadge';
 import type { ResolvedEntitlement, ResourceUnit } from '@/types/entitlement';
 import FunnelStepMarker from '@/components/analytics/FunnelStepMarker';
 
@@ -375,9 +377,19 @@ export default function PlanCategoryPage() {
                     <p className="mt-2 text-sm font-semibold text-[var(--text)]">
                       {plan.requiresQuote
                         ? 'Custom pricing'
-                        : `${formatPaise(plan.basePricePaise, plan.currency)} ${billingCycleLabel(
-                            plan,
-                          )}`}
+                        : termOptions(plan).length > 1
+                          ? termOptions(plan)
+                              .map((o) => priceFor(o, plan.currency))
+                              .join(' or ')
+                          : `${formatPaise(plan.basePricePaise, plan.currency)} ${billingCycleLabel(
+                              plan,
+                            )}`}
+                      {bestLonger(plan) && (
+                        <SavingPill
+                          percent={bestLonger(plan)?.savingPercent ?? 0}
+                          className="ml-2 align-middle"
+                        />
+                      )}
                     </p>
                   </div>
                   <Link href={pricingHref} className="block">

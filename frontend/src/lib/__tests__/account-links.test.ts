@@ -9,6 +9,8 @@ describe('isAccountLink', () => {
     '/settings',
     '/settings/security',
     '/settings/notifications',
+    '/settings/account',
+    '/settings/data',
     '/profile',
     '/profile/documents',
   ])('matches %s', (path) => {
@@ -34,6 +36,13 @@ describe('accountLinkTarget', () => {
     ['/settings/notifications', 'ADMIN', '/admin/settings'],
     ['/settings/security', 'SUPER_ADMIN', '/super-admin/settings?tab=security'],
     ['/settings/notifications', 'SUPER_ADMIN', '/super-admin/settings'],
+    // The emails about deleting the account and downloading its data
+    ['/settings/account', 'CANDIDATE', '/candidate/settings?tab=account#delete-account'],
+    ['/settings/account', 'EMPLOYER', '/employer/settings?tab=account#delete-account'],
+    ['/settings/account', 'ADMIN', '/admin/settings'],
+    ['/settings/data', 'CANDIDATE', '/candidate/settings?tab=privacy#download-my-data'],
+    ['/settings/data', 'EMPLOYER', '/employer/settings?tab=privacy#download-my-data'],
+    ['/settings/data', 'SUPER_ADMIN', '/super-admin/settings'],
     ['/settings/unknown', 'EMPLOYER', '/employer/settings'],
     ['/profile', 'CANDIDATE', '/candidate/profile'],
     ['/profile/documents', 'CANDIDATE', '/candidate/verification'],

@@ -18,6 +18,7 @@
  */
 import { z } from 'zod';
 import { Prisma } from '@prisma/client';
+import { clearOldJobPageViews } from '../analytics/job-visits';
 import { prisma } from '../config/prisma';
 import logger from '../config/logger';
 import { currentRequest } from '../audit/context';
@@ -471,11 +472,13 @@ export async function trackServerEvent(
 
 const PURGE_BATCH = 5000;
 
-/** Rows past the retention the settings give (the daily search-history sweep). */
+/** Rows past the retention the settings give (the search-history sweep, every 30 minutes). */
 export async function purgeOldTrackingEvents(now = new Date()): Promise<number> {
   const { retentionDays } = await readTrackingSettings();
   const cutoff = new Date(now.getTime() - retentionDays * DAY_MS);
-  let total = 0;
+  // First the job pages', whose visits are counted as they go: that needs the
+  // rest of each visit. Should it fail, everything waits for the next sweep.
+  let total = await clearOldJobPageViews(retentionDays, now);
   // In slices, so the sweep never holds a long lock on a large table
   for (let i = 0; i < 100; i++) {
     const deleted = await prisma.$executeRaw`

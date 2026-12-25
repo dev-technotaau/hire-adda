@@ -9,6 +9,7 @@ import { prisma } from '../config/prisma';
 import { AppError } from '../middleware/error';
 import { COMPANY_OFFER_SELECT } from './job-benefits';
 import { companyBenefitItems } from './benefits-catalog';
+import { ASKED_NOW } from './screening-questions';
 
 export const superAdminJobsService = {
   /**
@@ -84,7 +85,7 @@ export const superAdminJobsService = {
             ...COMPANY_OFFER_SELECT,
           },
         },
-        screeningQuestions: { orderBy: { displayOrder: 'asc' } },
+        screeningQuestions: { where: ASKED_NOW, orderBy: { displayOrder: 'asc' } },
       },
     });
     if (!job) throw new AppError('Job not found', 404, 'JOB_NOT_FOUND');

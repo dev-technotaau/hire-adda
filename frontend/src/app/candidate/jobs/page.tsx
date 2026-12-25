@@ -75,13 +75,7 @@ import {
 } from '@/services/public-jobs.service';
 import { companyFilterSection, useEmployerChoice } from '@/components/jobs/CompanyFilterField';
 import { showToast } from '@/components/ui/Toast';
-import {
-  useJobSearch,
-  useToggleSaveJob,
-  useSavedJobs,
-  useApplyJob,
-  useAppliedJobIds,
-} from '@/hooks/use-jobs';
+import { useJobSearch, useSaveJob, useApplyJob, useAppliedJobIds } from '@/hooks/use-jobs';
 import { useDidYouMean } from '@/hooks/use-search';
 import { analytics } from '@/lib/analytics/track';
 import { useStaticSuggestions } from '@/hooks/use-suggestions';
@@ -94,6 +88,7 @@ import { useAuthStore } from '@/store/auth.store';
 import { useEntitlements } from '@/hooks/use-entitlements';
 import { useRememberAddress } from '@/hooks/use-url-state';
 import { useUpgradeModal } from '@/components/billing/UpgradeModal';
+import { PremiumPriceLine } from '@/components/billing/plan-terms/PremiumOffer';
 import { savedSearchService } from '@/services/saved-search.service';
 import { candidateService } from '@/services/candidate.service';
 import { confirmDialog } from '@/components/ui/dialog-service';
@@ -736,7 +731,6 @@ export default function JobSearchPage() {
     searchParams.get('keyword') || searchParams.get('q') || '',
   );
   const [showSidebar, setShowSidebar] = useState(false);
-  const [savedJobIds, setSavedJobIds] = useState<Set<string>>(new Set());
   const [showSaveSearch, setShowSaveSearch] = useState(false);
   const [saveSearchName, setSaveSearchName] = useState('');
   const [viewMode, setViewMode] = useState<ViewMode>(() => {
@@ -765,9 +759,8 @@ export default function JobSearchPage() {
 
   // ── Queries ──
   const { data, isLoading } = useJobSearch(filters);
-  const { data: savedJobsData } = useSavedJobs(1, 200);
   const { applied: appliedJobIds, appliedElsewhere, markApplied } = useAppliedJobIds();
-  const toggleSave = useToggleSaveJob();
+  const { saved: savedJobIds, setSaved, savingId } = useSaveJob();
   const applyJob = useApplyJob();
   // An anonymous profile (STAGE-FEATURES EP4): one-click apply asks first,
   // since applying shows them to the company
@@ -857,14 +850,6 @@ export default function JobSearchPage() {
   // back-button / re-render.
   useActionTrigger('save_search', () => setShowSaveSearch(true));
   useActionTrigger('create_alert', () => setShowSaveSearch(true));
-
-  // ── Saved job IDs ──
-  useEffect(() => {
-    const savedItems = savedJobsData?.data?.items;
-    if (savedItems && savedItems.length > 0) {
-      queueMicrotask(() => setSavedJobIds(new Set(savedItems.map((j: Job) => j.id))));
-    }
-  }, [savedJobsData]);
 
   // ── Sync filters → URL (skip first render) ──
   useEffect(() => {
@@ -1377,20 +1362,7 @@ export default function JobSearchPage() {
     }));
   }, []);
 
-  const handleSaveJob = async (jobId: string) => {
-    try {
-      const res = await toggleSave.mutateAsync(jobId);
-      const saved = (res as { data?: { saved?: boolean } })?.data?.saved;
-      setSavedJobIds((prev) => {
-        const next = new Set(prev);
-        if (saved) next.add(jobId);
-        else next.delete(jobId);
-        return next;
-      });
-    } catch {
-      showToast.error('Failed to save job');
-    }
-  };
+  const handleSaveJob = (jobId: string) => setSaved(jobId, !savedJobIds.has(jobId));
 
   const handleQuickApply = async (jobId: string) => {
     if (anonymousState?.on) {
@@ -1473,8 +1445,9 @@ export default function JobSearchPage() {
                 Boosted profiles get 4× more recruiter views. Includes the Match Coach on every job,
                 instant alerts for strong matches, search by match, Verified Badge, the Premium
                 Resume Builder (all 15 templates), 7-day Profile Boost, recruiter contact when
-                shortlisted and Call or WhatsApp HR — ₹199/month.
+                shortlisted and Call or WhatsApp HR.
               </p>
+              <PremiumPriceLine className="mt-2" />
             </div>
             <span className="hidden items-center gap-1 self-center rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-semibold whitespace-nowrap text-white transition-colors group-hover:bg-blue-700 sm:inline-flex">
               <Crown className="h-4 w-4" /> Upgrade
@@ -1874,7 +1847,7 @@ export default function JobSearchPage() {
                           isApplied={appliedJobIds.has(job.id)}
                           appliedOnSite={appliedElsewhere.has(job.id)}
                           onSave={() => handleSaveJob(job.id)}
-                          isSaving={toggleSave.isPending && toggleSave.variables === job.id}
+                          isSaving={savingId === job.id}
                         />
                       </div>
                     ))}
@@ -1932,7 +1905,7 @@ export default function JobSearchPage() {
                           isApplied={appliedJobIds.has(job.id)}
                           appliedOnSite={appliedElsewhere.has(job.id)}
                           onSave={() => handleSaveJob(job.id)}
-                          isSaving={toggleSave.isPending && toggleSave.variables === job.id}
+                          isSaving={savingId === job.id}
                         />
                       </div>
                     ))}
@@ -1968,7 +1941,7 @@ export default function JobSearchPage() {
                             isApplied={appliedJobIds.has(job.id)}
                             appliedOnSite={appliedElsewhere.has(job.id)}
                             onSave={() => handleSaveJob(job.id)}
-                            isSaving={toggleSave.isPending && toggleSave.variables === job.id}
+                            isSaving={savingId === job.id}
                             isComparing={compareIds.includes(job.id)}
                             onToggleCompare={() => handleToggleCompare(job.id)}
                           />
@@ -1984,7 +1957,7 @@ export default function JobSearchPage() {
                             userLng={userLng}
                             isSaved={savedJobIds.has(job.id)}
                             onSave={() => handleSaveJob(job.id)}
-                            isSaving={toggleSave.isPending && toggleSave.variables === job.id}
+                            isSaving={savingId === job.id}
                             isApplied={appliedJobIds.has(job.id)}
                             appliedOnSite={appliedElsewhere.has(job.id)}
                             onQuickApply={() => handleQuickApply(job.id)}
@@ -2092,7 +2065,7 @@ export default function JobSearchPage() {
                           appliedOnSite={appliedElsewhere.has(job.id)}
                           applySurface="recommendation"
                           onSave={() => handleSaveJob(job.id)}
-                          isSaving={toggleSave.isPending && toggleSave.variables === job.id}
+                          isSaving={savingId === job.id}
                           isComparing={compareIds.includes(job.id)}
                           onToggleCompare={() => handleToggleCompare(job.id)}
                         />
@@ -2110,7 +2083,7 @@ export default function JobSearchPage() {
                           appliedOnSite={appliedElsewhere.has(job.id)}
                           applySurface="recommendation"
                           onSave={() => handleSaveJob(job.id)}
-                          isSaving={toggleSave.isPending && toggleSave.variables === job.id}
+                          isSaving={savingId === job.id}
                           onQuickApply={() => handleQuickApply(job.id)}
                           isApplying={applyJob.isPending && applyJob.variables?.jobId === job.id}
                           isComparing={compareIds.includes(job.id)}

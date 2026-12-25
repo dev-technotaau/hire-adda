@@ -28,11 +28,13 @@ import OfflineBanner from '@/components/common/OfflineBanner';
 import TopLoadingBar from '@/components/common/TopLoadingBar';
 import WebVitals from '@/components/common/WebVitals';
 import { CommunitySwitch } from '@/components/community/CommunitySwitch';
+import { LaunchProvider } from '@/components/launch/LaunchBar';
 import JsonLd from '@/components/seo/JsonLd';
 import Providers from '@/contexts/providers';
 import { SiteLinksProvider } from '@/components/layout/SiteLinksContext';
 import { fetchSiteLinks } from '@/lib/site-links';
 import { communityOn } from '@/lib/community/switch';
+import { LAUNCH_HEAD_SCRIPT, phaseNow } from '@/lib/launch';
 import AgentMetaTags from '@/components/seo/AgentMetaTags';
 import { organizationSchema, softwareApplicationSchema, websiteSchema } from '@/lib/json-ld';
 import { OG_IMAGE_VARIANTS, TWITTER_IMAGE_URL } from '@/constants/og-images';
@@ -237,14 +239,27 @@ export default async function RootLayout({
   // The menu links to the community feed only while it's on; the menus' and
   // footer's curated links in the page's HTML (lib/site-links.ts, 5 Dec 2026)
   const [showCommunity, siteLinks] = await Promise.all([communityOn(), fetchSiteLinks()]);
+  const launch = phaseNow();
 
   return (
     // `data-scroll-behavior`: globals.css makes <html> scroll smoothly, and since Next.js 16 this
     // attribute is what turns that off for the jump to the top of a new page. Without it the jump
     // hasn't happened yet when Next checks it, so Next calls scrollIntoView as well, Lenis takes
     // that over (components/common/SmoothScroll.tsx), and the new page can open scrolled down.
-    <html lang="en" className={inter.variable} data-scroll-behavior="smooth">
+    // `suppressHydrationWarning`: the launch bar's script below writes on <html> before React starts.
+    <html
+      lang="en"
+      className={inter.variable}
+      data-scroll-behavior="smooth"
+      suppressHydrationWarning
+    >
       <head>
+        {/* The launch bar's clock and whether it was closed, before the first
+            paint (lib/launch.ts) */}
+        {launch !== 'over' && (
+          <script nonce={nonce} dangerouslySetInnerHTML={{ __html: LAUNCH_HEAD_SCRIPT }} />
+        )}
+
         {/* Frame-busting fallback for browsers that don't support CSP frame-ancestors.
             A heatmap preview (`?ha_heatmap=1`) framed by the site itself stays put:
             the visitor analytics draws its clicks over it (src/proxy.ts). */}
@@ -612,7 +627,9 @@ export default async function RootLayout({
                 private trees (admin/auth/candidate/employer/super-admin) keep
                 their own loading.tsx, which is fine — they are noindex. */}
               <div id="main-content" className="flex flex-1 flex-col">
-                <CommunitySwitch on={showCommunity}>{children}</CommunitySwitch>
+                <CommunitySwitch on={showCommunity}>
+                  <LaunchProvider phase={launch}>{children}</LaunchProvider>
+                </CommunitySwitch>
               </div>
             </SmoothScroll>
           </SiteLinksProvider>

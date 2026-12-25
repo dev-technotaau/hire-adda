@@ -19,8 +19,39 @@ export interface User {
   lastActiveAt: string | null;
   createdAt: string;
   updatedAt: string;
+  /** When they asked for the account to be deleted: every dashboard page offers to keep it */
+  deletionRequestedAt?: string | null;
   /** Included in login + getMe responses for immediate header display */
   companyProfile?: { logo: string | null; coverImage: string | null; companyName: string } | null;
+}
+
+/** GET /auth/me/deletion (backend account-deletion/request.ts deletionOverview) */
+export interface AccountDeletion {
+  /** When they asked, or null */
+  requestedAt: string | null;
+  /** When it is deleted: the date set, or the one asking now would set */
+  deletesAt: string;
+  /** Why they can't ask yet, in words, or null */
+  blocked: string | null;
+  /** An employer: jobs that close, and companies whose team they leave */
+  openJobs: number;
+  teams: string[];
+  /** A company page made by us that they had claimed: it goes back to unclaimed */
+  companyPageStays: boolean;
+  /** A plan renews by itself: that stops */
+  autopay: boolean;
+}
+
+/** "Download my data" as it stands (backend services/account-export/requests.ts) */
+export interface DataExportState {
+  /** NONE: never asked for, or the last one is gone */
+  status: 'NONE' | 'PREPARING' | 'READY' | 'FAILED';
+  id: string | null;
+  requestedAt: string | null;
+  readyAt: string | null;
+  /** Until when it can be downloaded */
+  availableUntil: string | null;
+  fileSize: number | null;
 }
 
 export interface LoginRequest {

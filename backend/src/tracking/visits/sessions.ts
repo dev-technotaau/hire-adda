@@ -9,6 +9,7 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../config/prisma';
 import { CONVERSIONS, TRACKING_EVENTS } from '../catalog';
+import { isAdClick, sourceOf } from '../click-ids';
 import {
   VIEW_SOURCE,
   convertedCte,
@@ -43,6 +44,7 @@ export interface SessionListItem {
   signedIn: boolean;
   role: string | null;
   consent: string;
+  /** What it converted, in words (signing in isn't one) */
   conversions: string[];
   rageClicks: number;
   deadClicks: number;
@@ -56,6 +58,10 @@ export interface SessionList {
   page: number;
   limit: number;
 }
+
+const CONVERSION_LABEL = new Map(
+  CONVERSIONS.filter((c) => c.name !== 'login').map((c) => [c.name, c.label])
+);
 
 const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v ?? ''));
 
@@ -139,7 +145,7 @@ export async function listSessions(
       signedIn: Boolean(r.signedIn),
       role: (r.role as string | null) ?? null,
       consent: String(r.consent ?? 'BASIC'),
-      conversions: ((r.names as string[] | null) ?? []).filter(Boolean),
+      conversions: ((r.names as string[] | null) ?? []).map((n) => CONVERSION_LABEL.get(n) ?? n),
       rageClicks: num(r.rage),
       deadClicks: num(r.dead),
       errors: num(r.errors),
@@ -159,6 +165,8 @@ export interface SessionTimeline {
     term: string | null;
     content: string | null;
     clickIdType: string | null;
+    /** That click was on an ad (Facebook tags ordinary links too: tracking/click-ids.ts) */
+    clickIsAd: boolean;
     landingPath: string | null;
     /** Visits by the same browser (only with analytics consent; never who it is) */
     visitorVisits: number | null;
@@ -180,7 +188,7 @@ export interface SessionTimeline {
     errors?: number;
     status?: number;
     via?: { cta: string | null; label: string | null; place: string | null } | null;
-    nextPath?: string | null;
+    /** How the site was left, on the visit's last page */
     exitKind?: string | null;
     vitals?: { lcpMs: number | null; inpMs: number | null; cls: number | null };
     /** Event */
@@ -237,8 +245,9 @@ export async function sessionTimeline(sessionId: string): Promise<SessionTimelin
   );
   const first = views[0];
   const lastView = views[views.length - 1];
-  const conversionNames = new Set(CONVERSIONS.map((c) => c.name));
-  const converted = [...new Set(own.filter((e) => conversionNames.has(e.name)).map((e) => e.name))];
+  const converted = [...new Set(own.map((e) => CONVERSION_LABEL.get(e.name)))].filter(
+    (label): label is string => label !== undefined
+  );
   const sum = (k: 'activeMs' | 'durationMs' | 'rageClicks' | 'deadClicks' | 'jsErrors') =>
     views.reduce((total, v) => total + (v[k] ?? 0), 0);
 
@@ -262,8 +271,7 @@ export async function sessionTimeline(sessionId: string): Promise<SessionTimelin
         v.viaCta || v.viaLabel || v.viaPlace
           ? { cta: v.viaCta, label: v.viaLabel, place: v.viaPlace }
           : null,
-      nextPath: v.nextPath,
-      exitKind: v.exitKind,
+      exitKind: v === lastView ? v.exitKind : null,
       vitals: { lcpMs: v.lcpMs, inpMs: v.inpMs, cls: v.cls },
     })),
     ...own.map((e) => ({
@@ -275,7 +283,7 @@ export async function sessionTimeline(sessionId: string): Promise<SessionTimelin
       subject: e.subject,
       step: e.step,
       path: e.path ?? undefined,
-      conversion: conversionNames.has(e.name),
+      conversion: CONVERSION_LABEL.has(e.name),
       props:
         e.props && typeof e.props === 'object' && !Array.isArray(e.props)
           ? (e.props as Record<string, unknown>)
@@ -296,7 +304,7 @@ export async function sessionTimeline(sessionId: string): Promise<SessionTimelin
       activeMs: sum('activeMs'),
       durationMs: sum('durationMs'),
       channel: first.channel,
-      source: first.utmSource || first.referrer || '(direct)',
+      source: sourceOf(first),
       campaign: first.utmCampaign,
       device: first.device,
       browser: first.browser,
@@ -317,6 +325,7 @@ export async function sessionTimeline(sessionId: string): Promise<SessionTimelin
       term: first.utmTerm,
       content: first.utmContent,
       clickIdType: first.clickIdType,
+      clickIsAd: isAdClick(first.clickIdType, first.utmMedium),
       landingPath: first.landingPath,
       visitorVisits: numOrNull(visitorVisits),
     },

@@ -26,6 +26,7 @@ import {
 } from '@prisma/client';
 import { prisma } from '../config/prisma';
 import { NotFoundError } from '../exceptions';
+import { GONE_NAME, isGoneEmail } from '../account-deletion/gone-email';
 import { listOrderBy, type ListSort } from '../utils/list-sort';
 import { ROLE_LABEL, effectivePermissions } from '../config/team-permissions';
 import { coveredSeatIds, keptOffMatcher, seatSummary } from './team.service';
@@ -562,11 +563,12 @@ export async function getTeamDetail(companyId: string) {
   );
   const members = memberSeats.map((s) => {
     const role = s.role === TeamRole.OWNER ? TeamRole.ADMIN : s.role;
+    const gone = isGoneEmail(s.invitedEmail);
     return {
       id: s.id,
       userId: s.userId,
-      email: s.user?.email ?? s.invitedEmail,
-      name: s.user ? nameOf(s.user) : s.invitedEmail,
+      email: s.user?.email ?? (gone ? '' : s.invitedEmail),
+      name: s.user ? nameOf(s.user) : gone ? GONE_NAME : s.invitedEmail,
       avatar: s.user?.avatar ?? null,
       role,
       roleLabel: ROLE_LABEL[role],
@@ -631,7 +633,7 @@ export async function getTeamDetail(companyId: string) {
       const role = s.role === TeamRole.OWNER ? TeamRole.ADMIN : s.role;
       return {
         id: s.id,
-        email: s.invitedEmail,
+        email: isGoneEmail(s.invitedEmail) ? GONE_NAME : s.invitedEmail,
         role,
         roleLabel: ROLE_LABEL[role],
         title: s.title,

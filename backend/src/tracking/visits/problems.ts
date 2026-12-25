@@ -8,7 +8,16 @@
  */
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../config/prisma';
-import { num, numOrNull, p75, rate, viewFilters, type VisitsScope } from './sql';
+import {
+  clickFilters,
+  eventFilters,
+  num,
+  numOrNull,
+  p75,
+  rate,
+  viewFilters,
+  type VisitsScope,
+} from './sql';
 
 type Raw = Record<string, unknown>;
 
@@ -28,7 +37,11 @@ export function vitalRating(key: VitalKey, value: number | null): 'good' | 'fair
   return value <= good ? 'good' : value <= poor ? 'fair' : 'poor';
 }
 
-/** Pages need this many measured views before their speed is judged */
+/**
+ * A page's speed is judged by what was measured this often or more, each vital
+ * on its own: largest paint only comes with a full page load, and one slow load
+ * made a page "Poor" (until 24 Dec 2026)
+ */
 const MIN_VITAL_SAMPLES = 5;
 const QUICK_EXIT_MS = 5_000;
 
@@ -93,16 +106,11 @@ const RANK: Record<string, number> = { good: 0, fair: 1, poor: 2 };
 export async function problemsReport(scope: VisitsScope): Promise<ProblemsReport> {
   const now = viewFilters(scope);
   const before = viewFilters(scope, 'before');
-  const errorEvents = (period: 'now' | 'before') => {
-    const [from, to] = period === 'now' ? [scope.from, scope.to] : [scope.prevFrom, scope.prevTo];
-    return Prisma.sql`e."name" = 'js_error' AND e."createdAt" >= ${from} AND e."createdAt" < ${to}
-      ${scope.device ? Prisma.sql`AND e."device" = ${scope.device}` : Prisma.empty}`;
-  };
-  const clickPeriod = (period: 'now' | 'before') => {
-    const [from, to] = period === 'now' ? [scope.from, scope.to] : [scope.prevFrom, scope.prevTo];
-    return Prisma.sql`c."createdAt" >= ${from} AND c."createdAt" < ${to}
-      ${scope.device ? Prisma.sql`AND c."device" = ${scope.device}` : Prisma.empty}`;
-  };
+  // The errors, rage and dead clicks of the same visits as the counts above them
+  const clicksOf = (period: 'now' | 'before') => Prisma.sql`
+      SELECT COUNT(*) FILTER (WHERE c."kind" = 'rage')::int AS rage,
+             COUNT(*) FILTER (WHERE c."kind" = 'dead')::int AS dead
+      FROM "PageClick" c WHERE c."kind" IN ('rage', 'dead') AND ${clickFilters(scope, period)}`;
 
   const [
     sums,
@@ -112,6 +120,7 @@ export async function problemsReport(scope: VisitsScope): Promise<ProblemsReport
     errorPages,
     rage,
     dead,
+    clicks,
     prevClicks,
     slow,
     byDevice,
@@ -138,7 +147,7 @@ export async function problemsReport(scope: VisitsScope): Promise<ProblemsReport
              COUNT(*)::int AS count, COUNT(DISTINCT e."sessionId")::int AS sessions,
              (ARRAY_AGG(DISTINCT e."path") FILTER (WHERE e."path" IS NOT NULL))[1:5] AS pages,
              MAX(e."createdAt") AS "lastAt"
-      FROM "TrackingEvent" e WHERE ${errorEvents('now')}
+      FROM "TrackingEvent" e WHERE e."name" = 'js_error' AND ${eventFilters(scope)}
       GROUP BY 1, 2 ORDER BY count DESC LIMIT 50`,
     prisma.$queryRaw<Raw[]>`
       SELECT v."route" AS key, SUM(v."jsErrors")::int AS errors, COUNT(*)::int AS views
@@ -147,25 +156,21 @@ export async function problemsReport(scope: VisitsScope): Promise<ProblemsReport
       ORDER BY errors DESC LIMIT 20`,
     prisma.$queryRaw<Raw[]>`
       SELECT c."path", c."element", c."label", COUNT(*)::int AS clicks
-      FROM "PageClick" c WHERE ${clickPeriod('now')} AND c."kind" = 'rage'
+      FROM "PageClick" c WHERE c."kind" = 'rage' AND ${clickFilters(scope)}
       GROUP BY 1, 2, 3 ORDER BY clicks DESC LIMIT 30`,
     prisma.$queryRaw<Raw[]>`
       SELECT c."path", c."element", c."label", COUNT(*)::int AS clicks
-      FROM "PageClick" c WHERE ${clickPeriod('now')} AND c."kind" = 'dead'
+      FROM "PageClick" c WHERE c."kind" = 'dead' AND ${clickFilters(scope)}
       GROUP BY 1, 2, 3 ORDER BY clicks DESC LIMIT 30`,
+    prisma.$queryRaw<Raw[]>`${clicksOf('now')}`,
+    prisma.$queryRaw<Raw[]>`${clicksOf('before')}`,
     prisma.$queryRaw<Raw[]>`
-      SELECT COUNT(*) FILTER (WHERE c."kind" = 'rage' AND ${clickPeriod('before')})::int AS "prevRage",
-             COUNT(*) FILTER (WHERE c."kind" = 'dead' AND ${clickPeriod('before')})::int AS "prevDead",
-             COUNT(*) FILTER (WHERE c."kind" = 'rage' AND ${clickPeriod('now')})::int AS rage,
-             COUNT(*) FILTER (WHERE c."kind" = 'dead' AND ${clickPeriod('now')})::int AS dead
-      FROM "PageClick" c
-      WHERE c."createdAt" >= ${scope.prevFrom} AND c."createdAt" < ${scope.to}
-        AND c."kind" IN ('rage', 'dead')`,
-    prisma.$queryRaw<Raw[]>`
-      SELECT v."route", COUNT(v."lcpMs")::int AS samples,
-             ${p75(Prisma.sql`v."lcpMs"`)} AS lcp, ${p75(Prisma.sql`v."inpMs"`)} AS inp,
-             ${p75(Prisma.sql`v."cls"`)} AS cls, ${p75(Prisma.sql`v."ttfbMs"`)} AS ttfb,
-             ${p75(Prisma.sql`v."fcpMs"`)} AS fcp
+      SELECT v."route", COUNT(COALESCE(v."lcpMs", v."inpMs"))::int AS samples,
+             ${p75(Prisma.sql`v."lcpMs"`, MIN_VITAL_SAMPLES)} AS lcp,
+             ${p75(Prisma.sql`v."inpMs"`, MIN_VITAL_SAMPLES)} AS inp,
+             ${p75(Prisma.sql`v."cls"`, MIN_VITAL_SAMPLES)} AS cls,
+             ${p75(Prisma.sql`v."ttfbMs"`, MIN_VITAL_SAMPLES)} AS ttfb,
+             ${p75(Prisma.sql`v."fcpMs"`, MIN_VITAL_SAMPLES)} AS fcp
       FROM "PageView" v WHERE ${now}
       GROUP BY 1 HAVING COUNT(v."lcpMs") >= ${MIN_VITAL_SAMPLES} OR COUNT(v."inpMs") >= ${MIN_VITAL_SAMPLES}
       ORDER BY lcp DESC NULLS LAST LIMIT 60`,
@@ -197,7 +202,8 @@ export async function problemsReport(scope: VisitsScope): Promise<ProblemsReport
 
   const s = sums[0] ?? {};
   const p = prevSums[0] ?? {};
-  const c = prevClicks[0] ?? {};
+  const c = clicks[0] ?? {};
+  const pc = prevClicks[0] ?? {};
   const slowRows = slow.map((r) => {
     const values = {
       lcpMs: numOrNull(r.lcp),
@@ -230,9 +236,9 @@ export async function problemsReport(scope: VisitsScope): Promise<ProblemsReport
       errors: num(s.errors),
       prevErrors: num(p.errors),
       rage: num(c.rage),
-      prevRage: num(c.prevRage),
+      prevRage: num(pc.rage),
       dead: num(c.dead),
-      prevDead: num(c.prevDead),
+      prevDead: num(pc.dead),
       poorPages: slowRows.filter((r) => r.worst === 'poor').length,
     },
     notFound: notFound.map((r) => ({

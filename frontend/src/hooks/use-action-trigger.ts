@@ -23,7 +23,7 @@
 import { useEffect, useRef } from 'react';
 import { useRouter, usePathname, useSearchParams } from 'next/navigation';
 import { useAuthStore } from '@/store/auth.store';
-import type { AuthIntent } from '@/hooks/use-auth-gate';
+import type { AuthIntent } from '@/lib/auth-intent';
 
 interface Options {
   /**
@@ -32,6 +32,13 @@ interface Options {
    * shouldn't see action triggers fire.
    */
   authedOnly?: boolean;
+  /**
+   * Which of the page's buttons this is, where the page has several that do
+   * the same (a list of companies, each with its Follow). An address that
+   * names one (`?for=`) carries on with that one only: after signing in to
+   * follow a company from a list, every company on the page was followed.
+   */
+  target?: string;
 }
 
 export function useActionTrigger(
@@ -39,11 +46,14 @@ export function useActionTrigger(
   handler: () => void,
   options: Options = {},
 ): void {
-  const { authedOnly = true } = options;
+  const { authedOnly = true, target } = options;
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  // Signed in, and checked with the server (hooks/use-auth): a browser that
+  // still has the cookies of an ended session looks signed in until then, and
+  // what was asked for was used up before they were sent to sign in
+  const isSignedIn = useAuthStore((s) => s.isAuthenticated && !s.isLoading);
   const handlerRef = useRef(handler);
   // eslint-disable-next-line react-hooks/refs
   handlerRef.current = handler;
@@ -51,9 +61,11 @@ export function useActionTrigger(
 
   useEffect(() => {
     if (firedRef.current) return;
-    if (authedOnly && !isAuthenticated) return;
+    if (authedOnly && !isSignedIn) return;
     const action = searchParams?.get('action');
     if (action !== intent) return;
+    const named = searchParams?.get('for');
+    if (named && target && named !== target) return;
 
     firedRef.current = true;
     // Defer to the next tick so the host component has finished its
@@ -71,7 +83,8 @@ export function useActionTrigger(
     // re-trigger the handler. Keep all other params + the pathname.
     const next = new URLSearchParams(searchParams?.toString() ?? '');
     next.delete('action');
+    next.delete('for');
     const qs = next.toString();
     router.replace(qs ? `${pathname}?${qs}` : pathname);
-  }, [authedOnly, intent, isAuthenticated, pathname, router, searchParams]);
+  }, [authedOnly, intent, isSignedIn, pathname, router, searchParams, target]);
 }

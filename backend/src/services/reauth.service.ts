@@ -6,7 +6,11 @@ import { AppError } from '../middleware/error';
 import { codeMatches, issueCode, type CodePurpose } from '../utils/one-time-code';
 import { verifyMfaToken } from './mfa.service';
 import { emailQueue } from '../jobs/email.queue';
-import { mobileNumberReauthCode, sessionReauthCode } from '../templates/email/security';
+import {
+  accountDeletionReauthCode,
+  mobileNumberReauthCode,
+  sessionReauthCode,
+} from '../templates/email/security';
 import type { EmailTemplate } from '../types/notification-templates';
 
 /**
@@ -18,7 +22,7 @@ import type { EmailTemplate } from '../types/notification-templates';
  *
  * The same proof guards adding or changing the mobile number (2 Dec 2026): a
  * verified number can reset the password by text, so whoever adds one must
- * prove they own the account, as here.
+ * prove they own the account, as here. And deleting the account (23 Dec 2026).
  */
 export type ReauthMethod = 'password' | 'mfa' | 'email';
 
@@ -27,7 +31,7 @@ export type ReauthMethod = 'password' | 'mfa' | 'email';
  * out other devices can't add a mobile number (or the other way round), and
  * its own email saying what the code does.
  */
-export type ReauthPurpose = 'sessions' | 'mobile-number';
+export type ReauthPurpose = 'sessions' | 'mobile-number' | 'delete-account';
 
 const PURPOSES: Record<
   ReauthPurpose,
@@ -39,6 +43,11 @@ const PURPOSES: Record<
     code: 'confirm-identity-mobile',
     keyPart: 'mobile:',
     email: mobileNumberReauthCode,
+  },
+  'delete-account': {
+    code: 'confirm-identity-deletion',
+    keyPart: 'deletion:',
+    email: accountDeletionReauthCode,
   },
 };
 

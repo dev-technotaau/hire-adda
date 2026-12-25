@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useRef } from 'react';
+import { useState, useRef } from 'react';
 import { useParams, useRouter, notFound, useSearchParams } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -39,10 +39,11 @@ import Skeleton from '@/components/ui/Skeleton';
 import Tooltip from '@/components/ui/Tooltip';
 import { showToast } from '@/components/ui/Toast';
 import { candidateService } from '@/services/candidate.service';
-import { openDocumentInNewTab } from '@/lib/open-document';
+import { openCandidateResume, RESUME_FOOTER_NOTE } from '@/lib/open-candidate-resume';
 import { employerService } from '@/services/employer.service';
 import { jobService } from '@/services/job.service';
 import { QUERY_KEYS } from '@/constants/config';
+import { formatDate } from '@/lib/utils';
 import type { CandidateProfile } from '@/types/candidate';
 import type { JobApplication } from '@/types/job';
 import type { ApiError } from '@/types/api';
@@ -52,6 +53,9 @@ import CandidateEmployerView from '@/components/candidate-search/CandidateEmploy
 import SimilarCandidatesPanel from '@/components/matching/SimilarCandidatesPanel';
 import CandidateFitForJob from '@/components/matching/employer/CandidateFitForJob';
 import SearchField from '@/components/ui/SearchField';
+
+/** Their applications to the company, as this page reads them */
+const applicationsKey = (id: string) => [...QUERY_KEYS.EMPLOYERS.APPLICATIONS, 'candidate', id];
 
 export default function EmployerCandidateDetailPage() {
   const params = useParams();
@@ -80,9 +84,14 @@ export default function EmployerCandidateDetailPage() {
   const [unlockedContact, setUnlockedContact] = useState<UnlockResult | null>(null);
   // An unlock here shows the contact at once, then the profile again: what
   // comes with the unlock (the alternates, the referees' contact) appears too
+  // (and their applications: the resumes sent with them open now too)
+  const readAgain = () => {
+    queryClient.invalidateQueries({ queryKey: QUERY_KEYS.CANDIDATES.DETAIL(id) });
+    queryClient.invalidateQueries({ queryKey: applicationsKey(id) });
+  };
   const onContactUnlocked = (res: UnlockResult) => {
     setUnlockedContact(res);
-    queryClient.invalidateQueries({ queryKey: QUERY_KEYS.CANDIDATES.DETAIL(id) });
+    readAgain();
   };
   // On a team: shortlisting or selecting for a job moves applicants ("Manage
   // applicants" and seeing jobs), saving is part of the CV database
@@ -118,7 +127,7 @@ export default function EmployerCandidateDetailPage() {
   ) => {
     setJobPickerOpen(false);
     setActionedStatus(action === 'shortlist' ? 'shortlisted' : 'selected');
-    queryClient.invalidateQueries({ queryKey: QUERY_KEYS.CANDIDATES.DETAIL(id) });
+    readAgain();
     const outcome = pipelineOutcome(res, action);
     if (outcome.contact) setUnlockedContact(outcome.contact);
     if (outcome.usedUnlock) void refetchEntitlements();
@@ -147,7 +156,7 @@ export default function EmployerCandidateDetailPage() {
   });
 
   const { data: candidateAppsData } = useQuery({
-    queryKey: [...QUERY_KEYS.EMPLOYERS.APPLICATIONS, 'candidate', id],
+    queryKey: applicationsKey(id),
     queryFn: () => employerService.getAllApplications({ candidateId: id, limit: 50 }),
     enabled: !!id,
   });
@@ -185,24 +194,8 @@ export default function EmployerCandidateDetailPage() {
     : new Set<CandidateTabKey>(['overview']);
   const activeTab: CandidateTabKey = availableTabs.has(requestedTab) ? requestedTab : 'overview';
 
-  const resumeOwnerId = profile?.userId ?? id;
-  const handleResumeDownload = useCallback(
-    async (applicationId?: string) => {
-      if (!resumeOwnerId) return;
-      // The CV opens in a new tab with the company's footer on it (cv-trace.service)
-      try {
-        await openDocumentInNewTab(() =>
-          candidateService.getResumeFile(resumeOwnerId, applicationId),
-        );
-      } catch (err) {
-        // Surface the backend's reason — e.g. the contact-paywall nudge
-        // "Unlock this candidate (1 CV unlock) to download their resume."
-        const apiErr = err as unknown as ApiError;
-        showToast.error(apiErr?.message ?? 'Failed to download resume');
-      }
-    },
-    [resumeOwnerId],
-  );
+  // The newest resume they sent this company; without one, their profile's
+  const newestSent = profile?.sentResumes?.[0];
 
   return (
     <DashboardLayout requiredRole={['EMPLOYER']}>
@@ -398,8 +391,13 @@ export default function EmployerCandidateDetailPage() {
               <Button
                 variant="ghost"
                 size="sm"
-                tooltip="Download resume. It carries your company’s name and a reference at the foot of each page."
-                onClick={() => handleResumeDownload()}
+                aria-label="Download resume"
+                tooltip={
+                  newestSent
+                    ? `Download the resume they sent you on ${formatDate(newestSent.sentAt)}, for ${newestSent.jobTitle}. ${RESUME_FOOTER_NOTE}`
+                    : `Download resume. ${RESUME_FOOTER_NOTE}`
+                }
+                onClick={() => void openCandidateResume(profile.userId)}
               >
                 <Download className="h-4 w-4" />
               </Button>
@@ -425,7 +423,7 @@ export default function EmployerCandidateDetailPage() {
               profile={profile}
               activeTab={activeTab}
               availableTabs={availableTabs}
-              onResumeDownload={handleResumeDownload}
+              onResumeDownload={(which) => void openCandidateResume(profile.userId, which)}
               applications={candidateApplications}
             />
             {/* How they fit one of the company's live jobs, the one they came

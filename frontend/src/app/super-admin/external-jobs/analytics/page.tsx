@@ -1260,7 +1260,7 @@ function EngagementSection({ d }: { d: Analytics }) {
       <div className="space-y-4">
         <Stats>
           <Stat
-            label="Job page views"
+            label="Job page visits"
             value={fmtNum(g.views.current)}
             change={cmp ? g.views : null}
           />
@@ -1268,7 +1268,7 @@ function EngagementSection({ d }: { d: Analytics }) {
             label="Apply clicks"
             value={fmtNum(g.applyClicks.current)}
             change={cmp ? g.applyClicks : null}
-            hint={`${fmtPct(g.clickThroughPct)} of views`}
+            hint={`${fmtPct(g.clickThroughPct)} of visits`}
           />
           <Stat
             label="Unique clickers"
@@ -1297,10 +1297,10 @@ function EngagementSection({ d }: { d: Analytics }) {
         </Stats>
         <div className="grid gap-4 lg:grid-cols-2">
           <TrendChart
-            title="Job page views, per day"
+            title="Job page visits, per day"
             data={d.engine.series}
             dataKey="detailViews"
-            name="Views"
+            name="Visits"
           />
           <TrendChart
             title="Apply clicks, per day"
@@ -1457,7 +1457,7 @@ function BySourceSection({ d }: { d: Analytics }) {
                 ['added', 'Added'],
                 ['published', 'Published'],
                 ['closed', 'Closed'],
-                ['views', 'Views'],
+                ['views', 'Visits'],
                 ['clicks', 'Apply clicks'],
               ] as const
             ).map(

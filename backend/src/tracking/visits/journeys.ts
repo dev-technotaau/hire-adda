@@ -153,6 +153,10 @@ const TO_CONVERT: Array<[string, number]> = [
 export async function journeysReport(scope: VisitsScope): Promise<JourneysReport> {
   const label = scope.level === 'route' ? Prisma.sql`v."route"` : Prisma.sql`v."pageType"`;
   const order = Prisma.sql`ORDER BY v."seq", v."createdAt"`;
+  // Every part counts the same visits: those that began in the period
+  const began = Prisma.sql`${viewFilters(scope)} AND v."sessionId" IN (
+        SELECT v."sessionId" FROM "PageView" v WHERE ${viewFilters(scope)} AND v."entry"
+      )`;
   const sessions = Prisma.sql`s AS (
     SELECT v."sessionId",
            (ARRAY_AGG(${label} ${order}))[1:${Prisma.raw(String(MAX_STEPS + 1))}] AS steps,
@@ -185,7 +189,7 @@ export async function journeysReport(scope: VisitsScope): Promise<JourneysReport
         WITH t AS (
           SELECT ${label} AS "from",
                  LEAD(${label}) OVER (PARTITION BY v."sessionId" ${order}) AS "to"
-          FROM "PageView" v WHERE ${viewFilters(scope)}
+          FROM "PageView" v WHERE ${began}
         )
         SELECT t."from", COALESCE(t."to", ${LEFT}) AS "to", COUNT(*)::int AS views
         FROM t GROUP BY 1, 2`,
@@ -194,7 +198,7 @@ export async function journeysReport(scope: VisitsScope): Promise<JourneysReport
           SELECT v."sessionId", v."activeMs",
                  ROW_NUMBER() OVER (PARTITION BY v."sessionId" ${order}) AS step,
                  COUNT(*) OVER (PARTITION BY v."sessionId") AS total
-          FROM "PageView" v WHERE ${viewFilters(scope)}
+          FROM "PageView" v WHERE ${began}
         )
         SELECT LEAST(step, 11) AS step, COUNT(DISTINCT "sessionId")::int AS sessions,
                AVG("activeMs")::float AS active,
@@ -211,12 +215,12 @@ export async function journeysReport(scope: VisitsScope): Promise<JourneysReport
     prisma.$queryRaw<Raw[]>`
         WITH last AS (
           SELECT DISTINCT ON (v."sessionId") v."sessionId", ${label} AS key
-          FROM "PageView" v WHERE ${viewFilters(scope)}
+          FROM "PageView" v WHERE ${began}
           ORDER BY v."sessionId", v."seq" DESC, v."createdAt" DESC
         ),
         seen AS (
           SELECT ${label} AS key, COUNT(*)::int AS views
-          FROM "PageView" v WHERE ${viewFilters(scope)} GROUP BY 1
+          FROM "PageView" v WHERE ${began} GROUP BY 1
         )
         SELECT last.key, COUNT(*)::int AS sessions, MAX(seen.views) AS views
         FROM last JOIN seen ON seen.key = last.key
@@ -228,7 +232,7 @@ export async function journeysReport(scope: VisitsScope): Promise<JourneysReport
         WHERE cs.first >= s."firstAt"`,
     // Per conversion: the visits' landing, the page it was made from, the pages before, the time it took
     prisma.$queryRaw<Raw[]>`
-        WITH c AS (${sessionConversionsSql(scope)}),
+        WITH c AS (${sessionConversionsSql(scope, 'now', { signIn: true })}),
         before AS (
           SELECT c."name", c."sessionId", c."at",
                  COUNT(v.*)::int AS pages,

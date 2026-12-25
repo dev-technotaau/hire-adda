@@ -1,0 +1,12 @@
+-- Screening questions keep the answers they got (22 Dec 2026)
+--
+-- Editing a posted job deleted its screening questions and wrote them again,
+-- and every answer applicants had given went with them ("ScreeningAnswer"
+-- cascades from "ScreeningQuestion"). An edit now updates the questions in
+-- place, and one that was reworded or taken out stays with "removedAt" set:
+-- not asked any more, kept for the applications that answered it
+-- (services/screening-questions.ts).
+--
+-- Every question so far is asked (null). The code live during the rollout
+-- neither reads nor writes the column. Running this again changes nothing.
+ALTER TABLE "ScreeningQuestion" ADD COLUMN IF NOT EXISTS "removedAt" TIMESTAMP(3);

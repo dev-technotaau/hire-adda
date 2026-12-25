@@ -67,13 +67,10 @@ export type {
   UnreadCount,
 } from './notification';
 export type {
-  AdminStats,
   UserListItem,
   UserDetail,
   AuditLog,
   AuditLogFilters,
-  AnalyticsData,
-  AnalyticsFilters,
   SuspendUserRequest,
   UpdateUserRoleRequest,
   FlagJobRequest,

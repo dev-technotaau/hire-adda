@@ -11,6 +11,9 @@ export const createOrderBodySchema = z.object({
   // Units of the plan (1-3). Eligibility per plan is enforced in the
   // service (only stackable plans accept quantity > 1).
   quantity: z.number().int().min(1).max(MAX_PLAN_PURCHASE_QUANTITY).optional(),
+  // A longer option of the plan (Candidate Premium: 3). Left out, or 1, for
+  // the plan's own length; the service refuses one the plan isn't sold for.
+  months: z.number().int().min(1).max(24).optional(),
   billingAddressId: z.string().uuid().nullable().optional(),
   buyerStateCode: z.string().length(2).optional(),
   buyerIsIndian: z.boolean().optional(),

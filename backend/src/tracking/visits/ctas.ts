@@ -17,10 +17,12 @@ import {
   VIEW_SOURCE,
   change,
   convertedCte,
+  eventFilters,
   num,
   rate,
   sessionConversionsSql,
   viewFilters,
+  viewsInOrder,
   type VisitsScope,
 } from './sql';
 
@@ -51,6 +53,7 @@ export interface EntryTarget {
   /** Came from another page of the site, or began the visit here */
   fromSite: number;
   fromOutside: number;
+  /** Visits that converted after it; after the sign-in page, that signed in counts too */
   converting: number;
   conversionRate: number | null;
   conversions: Array<{ name: string; label: string; sessions: number }>;
@@ -98,27 +101,25 @@ export interface EntryPointsReport {
   }>;
 }
 
-/** The period, device and source over tracking events aliased `e` (as the conversion reports filter) */
-function eventFilters(scope: VisitsScope, period: 'now' | 'before' = 'now'): Prisma.Sql {
-  const [from, to] = period === 'now' ? [scope.from, scope.to] : [scope.prevFrom, scope.prevTo];
-  const parts: Prisma.Sql[] = [Prisma.sql`e."createdAt" >= ${from} AND e."createdAt" < ${to}`];
-  if (scope.device) parts.push(Prisma.sql`e."device" = ${scope.device}`);
-  if (scope.source) {
-    parts.push(
-      Prisma.sql`COALESCE(NULLIF(e."utmSource", ''), e."referrer", '(direct)') = ${scope.source}`
-    );
-  }
-  parts.push(Prisma.sql`COALESCE(e."props"->>'byStaff', 'false') <> 'true'`);
-  return Prisma.join(parts, ' AND ');
-}
-
 const TOP_PER_TARGET = 8;
 const KEY_TYPES = Prisma.join([...KEY_PAGE_TYPES]);
 
 export async function entryPointsReport(scope: VisitsScope): Promise<EntryPointsReport> {
   const keyView = Prisma.sql`${viewFilters(scope)} AND v."pageType" IN (${KEY_TYPES})`;
+  // What the visits that saw a key page went on to do: signing in is only the sign-in page's aim
+  const after = Prisma.sql`c AS (${sessionConversionsSql(scope, 'now', { signIn: true })}),
+      seen AS (
+        SELECT v."pageType" AS target, v."sessionId", MIN(v."createdAt") AS at
+        FROM "PageView" v WHERE ${keyView} GROUP BY 1, 2
+      ),
+      done AS (
+        SELECT seen.target, c."sessionId", c."name"
+        FROM seen JOIN c ON c."sessionId" = seen."sessionId" AND c."at" >= seen.at
+        WHERE c."name" <> 'login' OR seen.target = 'auth_login'
+      )`;
   const [
     targetRows,
+    convertingRows,
     prevRows,
     fromRows,
     viaRows,
@@ -135,14 +136,14 @@ export async function entryPointsReport(scope: VisitsScope): Promise<EntryPoints
     modalPages,
   ] = await Promise.all([
     prisma.$queryRaw<Raw[]>`
-      WITH ${convertedCte(scope)}
       SELECT v."pageType", COUNT(*)::int AS views, COUNT(DISTINCT v."sessionId")::int AS sessions,
              COUNT(*) FILTER (WHERE NOT v."entry")::int AS "fromSite",
-             COUNT(*) FILTER (WHERE v."entry")::int AS "fromOutside",
-             COUNT(DISTINCT v."sessionId") FILTER (WHERE cs.last >= v."createdAt")::int AS converting
-      FROM "PageView" v LEFT JOIN cs ON cs."sessionId" = v."sessionId"
-      WHERE ${keyView}
+             COUNT(*) FILTER (WHERE v."entry")::int AS "fromOutside"
+      FROM "PageView" v WHERE ${keyView}
       GROUP BY 1`,
+    prisma.$queryRaw<Raw[]>`
+      WITH ${after}
+      SELECT done.target, COUNT(DISTINCT done."sessionId")::int AS converting FROM done GROUP BY 1`,
     prisma.$queryRaw<Raw[]>`
       SELECT v."pageType", COUNT(*)::int AS views FROM "PageView" v
       WHERE ${viewFilters(scope, 'before')} AND v."pageType" IN (${KEY_TYPES})
@@ -150,12 +151,12 @@ export async function entryPointsReport(scope: VisitsScope): Promise<EntryPoints
     // The page before, by its kind of address
     prisma.$queryRaw<Raw[]>`
       SELECT * FROM (
-        SELECT v."pageType" AS target, p."route" AS key, MODE() WITHIN GROUP (ORDER BY p."pageType") AS "fromType",
+        SELECT v."pageType" AS target, v."prevRoute" AS key,
+               MODE() WITHIN GROUP (ORDER BY v."prevType") AS "fromType",
                COUNT(*)::int AS views,
                ROW_NUMBER() OVER (PARTITION BY v."pageType" ORDER BY COUNT(*) DESC) AS rank
-        FROM "PageView" v
-        JOIN "PageView" p ON p."sessionId" = v."sessionId" AND p."seq" = v."seq" - 1
-        WHERE ${keyView} AND NOT v."entry"
+        FROM ${viewsInOrder(scope)} v
+        WHERE v."pageType" IN (${KEY_TYPES}) AND NOT v."entry" AND v."prevRoute" IS NOT NULL
         GROUP BY 1, 2
       ) x WHERE rank <= ${TOP_PER_TARGET}`,
     prisma.$queryRaw<Raw[]>`
@@ -184,34 +185,27 @@ export async function entryPointsReport(scope: VisitsScope): Promise<EntryPoints
         GROUP BY 1, 2
       ) x WHERE rank <= 6`,
     prisma.$queryRaw<Raw[]>`
-      WITH c AS (${sessionConversionsSql(scope)}),
-      seen AS (
-        SELECT v."pageType" AS target, v."sessionId", MIN(v."createdAt") AS at
-        FROM "PageView" v WHERE ${keyView} GROUP BY 1, 2
-      )
-      SELECT seen.target, c."name", COUNT(DISTINCT c."sessionId")::int AS sessions
-      FROM seen JOIN c ON c."sessionId" = seen."sessionId" AND c."at" >= seen.at
-      GROUP BY 1, 2`,
+      WITH ${after}
+      SELECT done.target, done."name", COUNT(DISTINCT done."sessionId")::int AS sessions
+      FROM done GROUP BY 1, 2`,
     prisma.$queryRaw<Raw[]>`
-      SELECT CASE WHEN v."entry" THEN '(began here)' ELSE COALESCE(p."pageType", '(unknown)') END AS "from",
+      SELECT CASE WHEN v."entry" THEN '(began here)' ELSE COALESCE(v."prevType", '(unknown)') END AS "from",
              v."pageType" AS "to", COUNT(*)::int AS views
-      FROM "PageView" v
-      LEFT JOIN "PageView" p ON p."sessionId" = v."sessionId" AND p."seq" = v."seq" - 1
-      WHERE ${keyView}
+      FROM ${viewsInOrder(scope)} v
+      WHERE v."pageType" IN (${KEY_TYPES})
       GROUP BY 1, 2`,
     prisma.$queryRaw<Raw[]>`
       WITH ${convertedCte(scope)}
       SELECT v."viaCta" AS cta, v."viaLabel" AS label, v."viaPlace" AS place,
-             MODE() WITHIN GROUP (ORDER BY p."pageType") AS "fromType",
+             MODE() WITHIN GROUP (ORDER BY v."prevType") AS "fromType",
              MODE() WITHIN GROUP (ORDER BY v."pageType") AS "toType",
              MODE() WITHIN GROUP (ORDER BY v."route") AS "topTarget",
              COUNT(*)::int AS navigations,
              COUNT(DISTINCT v."sessionId")::int AS sessions,
              COUNT(DISTINCT v."sessionId") FILTER (WHERE cs.last >= v."createdAt")::int AS converting
-      FROM "PageView" v
-      LEFT JOIN "PageView" p ON p."sessionId" = v."sessionId" AND p."seq" = v."seq" - 1
+      FROM ${viewsInOrder(scope)} v
       LEFT JOIN cs ON cs."sessionId" = v."sessionId"
-      WHERE ${viewFilters(scope)} AND (v."viaCta" IS NOT NULL OR v."viaLabel" IS NOT NULL)
+      WHERE v."viaCta" IS NOT NULL OR v."viaLabel" IS NOT NULL
       GROUP BY 1, 2, 3
       ORDER BY navigations DESC
       LIMIT 100`,
@@ -289,18 +283,20 @@ export async function entryPointsReport(scope: VisitsScope): Promise<EntryPoints
     views: num(r.views),
   }));
   const campaigns = byTarget(campaignRows, (r) => ({ key: String(r.key), views: num(r.views) }));
-  const after = byTarget(afterRows, (r) => ({
+  const conversions = byTarget(afterRows, (r) => ({
     name: String(r.name),
     label: labels.get(String(r.name)) ?? String(r.name),
     sessions: num(r.sessions),
   }));
   const found = new Map(targetRows.map((r) => [String(r.pageType), r]));
+  const convertingBy = new Map(convertingRows.map((r) => [String(r.target), num(r.converting)]));
 
   const targets: EntryTarget[] = KEY_PAGE_TYPES.map((pageType) => {
     const r = found.get(pageType) ?? {};
     const views = num(r.views);
     const sessions = num(r.sessions);
     const before = prev.get(pageType) ?? 0;
+    const converting = convertingBy.get(pageType) ?? 0;
     return {
       pageType,
       label: KEY_PAGE_LABEL[pageType],
@@ -310,9 +306,9 @@ export async function entryPointsReport(scope: VisitsScope): Promise<EntryPoints
       change: change(views, before),
       fromSite: num(r.fromSite),
       fromOutside: num(r.fromOutside),
-      converting: num(r.converting),
-      conversionRate: rate(num(r.converting), sessions),
-      conversions: (after.get(pageType) ?? []).sort((a, b) => b.sessions - a.sessions),
+      converting,
+      conversionRate: rate(converting, sessions),
+      conversions: (conversions.get(pageType) ?? []).sort((a, b) => b.sessions - a.sessions),
       fromPages: (fromPages.get(pageType) ?? []).sort((a, b) => b.views - a.views),
       ctas: (vias.get(pageType) ?? []).sort((a, b) => b.views - a.views),
       sources: (sources.get(pageType) ?? []).sort((a, b) => b.views - a.views),

@@ -61,6 +61,8 @@ export type CodePurpose =
   | 'confirm-identity'
   /** Confirming it's them before adding or changing the mobile number (reauth.service.ts) */
   | 'confirm-identity-mobile'
+  /** Confirming it's them before the account is deleted (reauth.service.ts) */
+  | 'confirm-identity-deletion'
   /** Subject: the claim and the email it was sent to */
   | 'company-claim';
 

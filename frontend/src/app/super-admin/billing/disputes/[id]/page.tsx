@@ -12,6 +12,7 @@ import StatusBadge from '@/components/super-admin/billing/StatusBadge';
 import AdminDetailCard from '@/components/super-admin/billing/AdminDetailCard';
 import api from '@/lib/api';
 import { formatPaise } from '@/types/billing';
+import { orderPlanName } from '@/lib/plan-terms';
 import { useListHref } from '@/hooks/use-url-state';
 
 interface AdminDisputeDetail {
@@ -36,6 +37,7 @@ interface AdminDisputeDetail {
       id: string;
       receiptNumber: string | null;
       plan?: { code: string; name: string };
+      termMonths?: number | null;
       user?: { id: string; email: string };
     };
   };
@@ -225,7 +227,7 @@ export default function SuperAdminDisputeDetailPage() {
                 ),
                 mono: true,
               },
-              { label: 'Plan', value: data.payment?.order?.plan?.name ?? '—' },
+              { label: 'Plan', value: orderPlanName(data.payment?.order) ?? '—' },
               {
                 label: 'Customer',
                 value: data.payment?.order?.user?.email ? (

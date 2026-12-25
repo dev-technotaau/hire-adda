@@ -88,6 +88,14 @@ export async function handleMandateEvent(
         ? `${tokenEntity.vpa.username ?? ''}@${tokenEntity.vpa.handle ?? ''}`
         : null;
 
+  // Stopping autopay before an account is deleted makes Razorpay send this
+  // afterwards: with no account, there is nothing to keep it for
+  const known = await prisma.user.count({ where: { id: userId } });
+  if (!known) {
+    logger.info('Mandate webhook for an account that is gone: nothing to update', { event });
+    return;
+  }
+
   const data: Prisma.MandateUpsertArgs['create'] = {
     userId,
     razorpayTokenId: tokenEntity.id,

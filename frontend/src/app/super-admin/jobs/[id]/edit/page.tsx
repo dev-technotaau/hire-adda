@@ -1427,6 +1427,7 @@ export default function EditJobPage() {
                   if (!claimEdit()) return;
                   setScreeningQuestions(next);
                 }}
+                posted={Boolean(job?.publishedAt)}
               />
               <div className="grid gap-4 sm:grid-cols-2">
                 <Select

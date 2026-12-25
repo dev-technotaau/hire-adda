@@ -4,7 +4,7 @@
  * started, sent, refused, and whether it went through. Never a value typed.
  */
 export interface FormState {
-  /** performance.now() at the first field touched */
+  /** performance.now() at the first thing typed or picked */
   startedAt: number | null;
   submits: number;
   errors: number;

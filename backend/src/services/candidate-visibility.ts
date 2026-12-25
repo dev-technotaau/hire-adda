@@ -3,7 +3,8 @@
  * (9 Nov 2026).
  *
  * Three things keep a candidate away from an employer:
- * - their account is deactivated or suspended;
+ * - their account is deactivated or suspended, or they asked for it to be
+ *   deleted (account-deletion/, 23 Dec 2026);
  * - they listed the employer's company among those to keep away from
  *   (CandidateProfile.blockedCompanies, "Hide from these companies",
  *   matched loosely by utils/blocked-companies.ts);
@@ -37,9 +38,9 @@ import { CANDIDATE_MADE } from './application-origin';
 import { getActiveEntitlementsForUser } from './entitlement.service';
 import { companyAccessWhere, findAccessibleCompany } from './employer-context.service';
 
-/** Accounts an employer may be shown: active and not suspended. */
+/** Accounts an employer may be shown: active, not suspended and not being deleted. */
 export const LIVE_CANDIDATE = {
-  user: { isActive: true, isSuspended: false },
+  user: { isActive: true, isSuspended: false, deletionRequestedAt: null },
 } satisfies Prisma.CandidateProfileWhereInput;
 
 /**
@@ -80,7 +81,7 @@ const STATE_SELECT = {
   blockedCompanies: true,
   profileVisibility: true,
   resumeSearchable: true,
-  user: { select: { isActive: true, isSuspended: true } },
+  user: { select: { isActive: true, isSuspended: true, deletionRequestedAt: true } },
 } satisfies Prisma.CandidateProfileSelect;
 
 type CandidateState = Prisma.CandidateProfileGetPayload<{ select: typeof STATE_SELECT }>;
@@ -89,6 +90,7 @@ function keptAway(state: CandidateState, companyName: string | null): boolean {
   return (
     !state.user.isActive ||
     state.user.isSuspended ||
+    state.user.deletionRequestedAt !== null ||
     state.profileVisibility === CandidateProfileVisibility.PRIVATE ||
     blocksCompany(state.blockedCompanies ?? [], companyName)
   );

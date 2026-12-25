@@ -186,7 +186,11 @@ model User {
   dismissedRecommendations DismissedRecommendation[]
 
   // Security & Privacy
+  /// When they asked for the account to be deleted (Settings). Until the purge
+  /// deletes it (account-deletion/purge.ts) they can keep it, which clears this
   deletionRequestedAt DateTime?
+  /// "Download my data" requests (services/account-export)
+  dataExports         AccountDataExport[]
   knownDevices        KnownDevice[]
   loginLocations      LoginLocation[]
   consents            UserConsent[]
@@ -265,6 +269,43 @@ model User {
   @@index([role])
   @@index([emailVerificationToken])
   @@index([passwordResetToken])
+  @@index([deletionRequestedAt])
+}
+
+/// "Download my data" (23 Dec 2026; services/account-export): one request, and
+/// the file made for it, kept in the private bucket until `expiresAt`
+model AccountDataExport {
+  id           String    @id @default(uuid())
+  userId       String
+  requestedAt  DateTime  @default(now())
+  readyAt      DateTime?
+  /// It couldn't be made: they can ask again at once
+  failedAt     DateTime?
+  expiresAt    DateTime?
+  /// `account-exports/<userId>/<id>/<file>`; cleared when the file is deleted
+  fileKey      String?
+  fileSize     Int?
+  downloadedAt DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, requestedAt])
+  @@index([expiresAt])
+}
+
+/// What is kept of a deleted account (23 Dec 2026; account-deletion/records.ts):
+/// its registration details and consents, sealed (utils/encryption), for the
+/// 180 days after it ends that the IT Rules 2021 (rule 3(1)(h)) ask for. No
+/// page shows it; the purge deletes it at `keepUntil`.
+model DeletedAccountRecord {
+  id        String   @id @default(uuid())
+  /// The account's id, as the audit trail and its billing records' history name it
+  accountId String   @unique
+  sealed    String
+  deletedAt DateTime @default(now())
+  keepUntil DateTime
+
+  @@index([keepUntil])
 }
 
 model RefreshToken {
@@ -1489,7 +1530,11 @@ model JobPost {
   screeningQuestions ScreeningQuestion[]
 
   // Stats
-  views Int @default(0)
+  /// Visits to its page over its whole life, as the Analytics pages count them:
+  /// not the company's own, our staff's or automated ones. Counted again every
+  /// few minutes (analytics/job-visits.ts), never added to as pages open.
+  views      Int            @default(0)
+  pastVisits JobPastVisits?
 
   // Lifecycle
   closedReason          String? // "EXPIRED", "FILLED", "CANCELLED"
@@ -1664,7 +1709,8 @@ model JobApplication {
   interviewNotes    String?
   interviewFeedback Json? // Array of { stage, interviewer?, rating?, feedback?, date? }
   rejectionReason   String?
-  viewedAt          DateTime? // When employer first viewed
+  /// When the employer first opened it or acted on it (services/application-seen.ts)
+  viewedAt          DateTime?
   selectedAt        DateTime? // When employer selected candidate
 
   // Offer & Hiring
@@ -1679,6 +1725,7 @@ model JobApplication {
   job              JobPost           @relation(fields: [jobId], references: [id], onDelete: Cascade)
   candidate        CandidateProfile  @relation(fields: [candidateId], references: [id], onDelete: Cascade)
   screeningAnswers ScreeningAnswer[]
+  stages           ApplicationStage[]
 
   @@unique([jobId, candidateId]) // Prevent duplicate applications
   @@index([jobId])
@@ -1689,6 +1736,21 @@ model JobApplication {
   @@index([source])
   @@index([offeredAt])
   @@index([hiredAt])
+}
+
+/// Every stage an application has been at, and when. Written by a trigger on
+/// JobApplication (migration 20261224100000_application_stages), never by the
+/// code: the analytics read it.
+model ApplicationStage {
+  id            BigInt            @id @default(autoincrement())
+  applicationId String
+  status        ApplicationStatus
+  at            DateTime          @default(now())
+
+  application JobApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+  @@index([applicationId, at])
+  @@index([at])
 }
 
 model ScreeningQuestion {
@@ -1702,6 +1764,10 @@ model ScreeningQuestion {
   idealAnswer   String?
   displayOrder  Int                   @default(0)
   createdAt     DateTime              @default(now())
+  /// When an edit took it out of the job or reworded it: not asked any more,
+  /// kept for the answers it got (services/screening-questions.ts). Queries
+  /// for the questions a job asks take ASKED_NOW.
+  removedAt     DateTime?
 
   job     JobPost           @relation(fields: [jobId], references: [id], onDelete: Cascade)
   answers ScreeningAnswer[]
@@ -2889,6 +2955,9 @@ model PageView {
   maxScroll   Int       @default(0)
   docHeight   Int?
   clicks      Int       @default(0)
+  /// Whether the visitor moved the mouse, touched or pressed anything on it: a robot never does
+  /// (src/tracking/real-visits.ts). Not known before 24 Dec 2026
+  acted       Boolean?
   rageClicks  Int       @default(0)
   deadClicks  Int       @default(0)
   jsErrors    Int       @default(0)
@@ -3078,6 +3147,17 @@ enum SearchEventSurface {
   CANDIDATE_JOBS
   CANDIDATES
   COMPANIES
+}
+
+/// Visits to a job's page whose visitor records have been cleared (25 Dec
+/// 2026): page views are kept 180 days unless changed, and a job can be live
+/// longer. `JobPost.views` is these and the visits still on record
+/// (analytics/job-visits.ts).
+model JobPastVisits {
+  jobId  String @id
+  visits Int
+
+  job JobPost @relation(fields: [jobId], references: [id], onDelete: Cascade)
 }
 
 /// A job link someone shared (10 Nov 2026): one row per link made, its code
@@ -4577,6 +4657,7 @@ model Plan {
 
   features         PlanFeature[]
   resources        PlanResource[]
+  terms            PlanTerm[]
   versions         PlanVersion[]
   orders           Order[]
   subscriptions    Subscription[]
@@ -4624,6 +4705,27 @@ model PlanResource {
 
   @@unique([planId, unit])
   @@index([planId])
+}
+
+/// A longer option of a one-time plan (23 Dec 2026): the same plan and
+/// benefits for more months, at its own price. Its validity is longer and its
+/// credits are given `months` times over (entitlement.service). The plan
+/// itself is the one-month option. Candidate Premium: 3 months for ₹499.
+model PlanTerm {
+  id           String   @id @default(uuid())
+  planId       String
+  /// How many times the plan's credits it gives
+  months       Int
+  validityDays Int
+  /// In the plan's currency, with GST as the plan has it (gstInclusive)
+  pricePaise   Int
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  plan Plan @relation(fields: [planId], references: [id], onDelete: Cascade)
+
+  @@unique([planId, months])
 }
 
 model PlanVersion {
@@ -4675,7 +4777,9 @@ model BillingAddress {
 
 model Order {
   id               String  @id @default(uuid())
-  userId           String
+  /// The buyer; empty once their account is deleted. The order stays, as the
+  /// law asks of billing records, with the buyer's details copied below.
+  userId           String?
   planId           String
   planSnapshot     Json // freezes plan attributes at order time
   couponId         String?
@@ -4686,6 +4790,9 @@ model Order {
   // ALWAYS the full order totals (unit price × quantity), and the grant
   // multiplies countable plan resources by this.
   quantity Int @default(1)
+  /// The plan's longer option this order bought (PlanTerm.months); empty for
+  /// the plan's own length. Its price and days are in planSnapshot.
+  termMonths Int?
 
   // Pricing breakdown — all integer paise
   originalAmountPaise Int
@@ -4739,7 +4846,7 @@ model Order {
   updatedAt DateTime @updatedAt
 
   // Relations
-  user               User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user               User?           @relation(fields: [userId], references: [id], onDelete: SetNull)
   plan               Plan            @relation(fields: [planId], references: [id])
   coupon             Coupon?         @relation(fields: [couponId], references: [id])
   billingAddress     BillingAddress? @relation(fields: [billingAddressId], references: [id])
@@ -4773,7 +4880,8 @@ model Order {
 model Payment {
   id                String        @id @default(uuid())
   orderId           String
-  userId            String
+  /// Empty once the payer's account is deleted (see Order.userId)
+  userId            String?
   razorpayPaymentId String        @unique
   status            PaymentStatus @default(CREATED)
   method            PaymentMethod @default(UNKNOWN)
@@ -4813,7 +4921,7 @@ model Payment {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  user           User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user           User?                   @relation(fields: [userId], references: [id], onDelete: SetNull)
   order          Order                   @relation(fields: [orderId], references: [id], onDelete: Cascade)
   subscription   Subscription?           @relation(fields: [subscriptionId], references: [id])
   invoice        Invoice?                @relation(fields: [invoiceId], references: [id])
@@ -4972,7 +5080,8 @@ model PaymentMethodToken {
 model Invoice {
   id               String        @id @default(uuid())
   invoiceNumber    String        @unique
-  userId           String
+  /// Empty once the buyer's account is deleted (see Order.userId)
+  userId           String?
   orderId          String?
   subscriptionId   String?
   billingAddressId String?
@@ -5026,7 +5135,7 @@ model Invoice {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  user           User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user           User?               @relation(fields: [userId], references: [id], onDelete: SetNull)
   order          Order?              @relation(fields: [orderId], references: [id])
   subscription   Subscription?       @relation(fields: [subscriptionId], references: [id])
   billingAddress BillingAddress?     @relation(fields: [billingAddressId], references: [id])
@@ -5049,8 +5158,8 @@ model Invoice {
 model GstInvoiceRequest {
   id               String                  @id @default(uuid())
   invoiceId        String
-  /// The billing account: the invoice's owner
-  userId           String
+  /// The billing account: the invoice's owner (empty once it is deleted)
+  userId           String?
   /// Who asked: the owner, or a team member who manages billing
   requestedById    String?
   billingAddressId String?
@@ -5070,7 +5179,7 @@ model GstInvoiceRequest {
   updatedAt        DateTime                @updatedAt
 
   invoice        Invoice         @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
-  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user           User?           @relation(fields: [userId], references: [id], onDelete: SetNull)
   billingAddress BillingAddress? @relation(fields: [billingAddressId], references: [id], onDelete: SetNull)
 
   @@index([status, createdAt])
@@ -5371,7 +5480,8 @@ model ResourceLedger {
 
 model BillingLedger {
   id          String          @id @default(uuid())
-  userId      String
+  /// Empty once the account is deleted (see Order.userId)
+  userId      String?
   type        LedgerEntryType
   amountPaise Int
   currency    String          @default("INR")
@@ -5382,7 +5492,7 @@ model BillingLedger {
   metadata    Json?
   createdAt   DateTime        @default(now())
 
-  user  User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user  User?  @relation(fields: [userId], references: [id], onDelete: SetNull)
   order Order? @relation(fields: [orderId], references: [id])
 
   @@index([userId, createdAt])

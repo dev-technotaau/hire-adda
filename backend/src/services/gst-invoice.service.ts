@@ -66,6 +66,17 @@ function metaText(metadata: unknown, key: string): string | null {
   return typeof value === 'string' && value ? value : null;
 }
 
+/**
+ * Who an invoice was made out to, kept on it when the account was deleted
+ * (account-deletion/billing.ts): goes on to the ones made from it. Made again
+ * with a GSTIN, it is made out to the address that was asked for.
+ */
+function keptBuyerOf(metadata: unknown, withGst = false): Record<string, unknown> {
+  const { buyer, gstBuyer } = asRecord(metadata);
+  const kept = (withGst && gstBuyer) || buyer;
+  return kept ? { buyer: kept } : {};
+}
+
 /** "30 Nov 2027", on India's calendar */
 function istDay(date: Date): string {
   return date.toLocaleDateString('en-IN', {
@@ -223,6 +234,7 @@ async function writeCreditNote(
         relatedInvoiceDate: (invoice.issuedAt ?? invoice.createdAt).toISOString(),
         // The credit note's "Reason" line (the template reads refundReason)
         refundReason: info.reason,
+        ...keptBuyerOf(invoice.metadata),
         ...info.metadata,
       } as Prisma.InputJsonValue,
     },
@@ -571,6 +583,7 @@ export async function approveGstInvoiceRequest(args: {
         metadata: {
           ...(was.orderReceiptNumber ? { orderReceiptNumber: was.orderReceiptNumber } : {}),
           ...(was.razorpayOrderId ? { razorpayOrderId: was.razorpayOrderId } : {}),
+          ...keptBuyerOf(was, true),
           replacesInvoiceId: invoice.id,
           replacesInvoiceNumber: invoice.invoiceNumber,
           replacesInvoiceDate: (invoice.issuedAt ?? invoice.createdAt).toISOString(),
@@ -898,12 +911,14 @@ export async function listGstInvoiceRequests(args: {
           sgstPaise: invoice.sgstPaise,
           igstPaise: invoice.igstPaise,
         },
-        account: {
-          id: user.id,
-          name: [user.firstName, user.lastName].filter(Boolean).join(' ') || user.email,
-          email: user.email,
-          companyName: user.companyProfile?.companyName ?? null,
-        },
+        account: user
+          ? {
+              id: user.id,
+              name: [user.firstName, user.lastName].filter(Boolean).join(' ') || user.email,
+              email: user.email,
+              companyName: user.companyProfile?.companyName ?? null,
+            }
+          : { id: null, name: 'Deleted account', email: '', companyName: null },
         address: billingAddress
           ? {
               line1: billingAddress.line1,

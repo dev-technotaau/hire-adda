@@ -37,11 +37,18 @@ export function createOnboardingDripWorker(): Worker<OnboardingDripData> {
               isEmailVerified: true,
               isActive: true,
               isSuspended: true,
+              deletionRequestedAt: true,
               role: true,
             },
           });
 
-          if (!user || !user.isActive || user.isSuspended || !user.isEmailVerified) {
+          if (
+            !user ||
+            !user.isActive ||
+            user.isSuspended ||
+            user.deletionRequestedAt ||
+            !user.isEmailVerified
+          ) {
             logger.info(`Skipping drip ${step} for user ${userId}: inactive/unverified/deleted`);
             return { skipped: true, reason: 'user_ineligible' };
           }

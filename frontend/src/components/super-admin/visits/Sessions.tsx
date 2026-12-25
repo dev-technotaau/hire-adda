@@ -22,6 +22,7 @@ import {
   DEVICE_LABEL,
   EXIT_LABEL,
   channelColour,
+  clickFact,
   pageTypeLabel,
   viaLabel,
 } from './labels';
@@ -30,6 +31,7 @@ import {
   StatusPill,
   TableFrame,
   countryName,
+  fmtCount,
   fmtMs,
   fmtNum,
   fmtWhen,
@@ -41,7 +43,7 @@ import {
 import Tooltip from '@/components/ui/Tooltip';
 
 const CONVERTED_OPTIONS = [
-  ['', 'All visits'],
+  ['', 'Any outcome'],
   ['yes', 'Converted'],
   ['no', 'Didn’t convert'],
 ] as const;
@@ -136,7 +138,7 @@ export default function Sessions({
                         : 'Not signed in'}
                     </span>
                   </td>
-                  <td className={`${td} max-w-[14rem]`}>
+                  <td className={`${td} max-w-[12rem]`}>
                     <Tooltip content={s.landing}>
                       <span className="block truncate">{s.landing}</span>
                     </Tooltip>
@@ -144,7 +146,7 @@ export default function Sessions({
                       {pageTypeLabel(s.landingType)}
                     </span>
                   </td>
-                  <td className={`${td} max-w-[12rem] truncate`}>
+                  <td className={`${td} max-w-[9rem] truncate`}>
                     <Tooltip content={s.exitPage}>
                       <span className="block truncate">{s.exitPage}</span>
                     </Tooltip>
@@ -152,7 +154,7 @@ export default function Sessions({
                   <td className={tdNum}>{fmtNum(s.pages)}</td>
                   <td className={tdNum}>{fmtMs(s.activeMs)}</td>
                   <td className={`${td} text-xs`}>
-                    <span className="inline-flex items-center gap-1">
+                    <span className="inline-flex items-center gap-1 whitespace-nowrap">
                       <span
                         className="h-2 w-2 rounded-sm"
                         style={{ background: channelColour(s.channel) }}
@@ -180,7 +182,7 @@ export default function Sessions({
                       {s.conversions.length ? (
                         s.conversions.slice(0, 3).map((c) => (
                           <StatusPill key={c} tone="good">
-                            {c.replace(/_/g, ' ')}
+                            {c}
                           </StatusPill>
                         ))
                       ) : (
@@ -189,7 +191,7 @@ export default function Sessions({
                       {s.rageClicks + s.deadClicks + s.errors + s.notFound > 0 && (
                         <StatusPill tone="warning">
                           <AlertTriangle className="h-3 w-3" aria-hidden="true" />
-                          {s.rageClicks + s.deadClicks + s.errors + s.notFound} problems
+                          {fmtCount(s.rageClicks + s.deadClicks + s.errors + s.notFound, 'problem')}
                         </StatusPill>
                       )}
                     </div>
@@ -255,7 +257,7 @@ function TimelineBody({ v }: { v: SessionTimeline }) {
           [string, string]
         >)
       : []),
-    ...(s.clickIdType ? ([['Ad click', s.clickIdType]] as Array<[string, string]>) : []),
+    ...(s.clickIdType ? [clickFact(s.clickIdType, s.clickIsAd)] : []),
     ['Where', [s.city, s.region, countryName(s.country)].filter(Boolean).join(', ')],
     [
       'Device',
@@ -285,7 +287,7 @@ function TimelineBody({ v }: { v: SessionTimeline }) {
             <dd className="mt-1 flex flex-wrap gap-1">
               {s.conversions.map((c) => (
                 <StatusPill key={c} tone="good">
-                  {c.replace(/_/g, ' ')}
+                  {c}
                 </StatusPill>
               ))}
             </dd>
@@ -374,17 +376,22 @@ function Step({ step }: { step: SessionStep }) {
         )}
         <p className="mt-1 text-xs text-[var(--text-secondary)]">
           {fmtMs(step.activeMs)} in use · {fmtMs(step.durationMs)} open · read {step.maxScroll ?? 0}
-          % down · {fmtNum(step.clicks ?? 0)} clicks
+          % down · {fmtCount(step.clicks ?? 0, 'click')}
           {problems > 0 && (
             <span className="text-[#7a5200]">
               {' '}
-              · {step.rageClicks ? `${step.rageClicks} rage` : ''}{' '}
-              {step.deadClicks ? `${step.deadClicks} dead` : ''}{' '}
-              {step.errors ? `${step.errors} errors` : ''}
+              ·{' '}
+              {[
+                step.rageClicks && fmtCount(step.rageClicks, 'rage click'),
+                step.deadClicks && fmtCount(step.deadClicks, 'dead click'),
+                step.errors && fmtCount(step.errors, 'script error'),
+              ]
+                .filter(Boolean)
+                .join(', ')}
             </span>
           )}
         </p>
-        {!step.nextPath && step.exitKind && (
+        {step.exitKind && (
           <p className="mt-1 text-xs text-[var(--text-muted)]">
             <LogOut className="mr-1 inline h-3 w-3" aria-hidden="true" />
             {EXIT_LABEL[step.exitKind] ?? step.exitKind}

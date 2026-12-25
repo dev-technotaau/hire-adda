@@ -25,6 +25,12 @@ interface Props {
   subheadline?: string;
   /** What the list holds: the drawing and the perks follow it */
   variant?: 'jobs' | 'companies';
+  /**
+   * The signed-in search with this list's filters, where the search is saved
+   * after signing in (lib/candidate-search-address). Without it (the company
+   * lists) signing in comes back to the list.
+   */
+  saveSearchAt?: string;
 }
 
 const PERKS = {
@@ -37,8 +43,13 @@ export default function InlineSignupCard({
   headline = 'Get the latest jobs delivered to your inbox',
   subheadline = 'Sign up free to save jobs, set alerts, and apply with one click.',
   variant = 'jobs',
+  saveSearchAt,
 }: Props) {
-  const { gatedAction } = useAuthGate();
+  const { gatedAction, signInAndReturn } = useAuthGate();
+  const go = (surface: 'register-candidate' | 'login-candidate') =>
+    saveSearchAt
+      ? gatedAction('save_search', { surface, redirectTo: saveSearchAt })
+      : signInAndReturn(surface);
   const Art = variant === 'companies' ? CompaniesArt : JobAlertsArt;
 
   return (
@@ -88,7 +99,7 @@ export default function InlineSignupCard({
             size="md"
             variant="primary"
             fullWidth
-            onClick={() => gatedAction('save_search', { surface: 'register-candidate' })}
+            onClick={() => go('register-candidate')}
             rightIcon={<ArrowRight className="h-4 w-4" />}
             data-track-cta="listing_inline_signup"
           >
@@ -96,7 +107,7 @@ export default function InlineSignupCard({
           </Button>
           <button
             type="button"
-            onClick={() => gatedAction('save_search', { surface: 'login-candidate' })}
+            onClick={() => go('login-candidate')}
             className="text-primary inline-flex items-center justify-center gap-1 rounded-md py-1 text-sm font-medium hover:underline focus-visible:outline-2 focus-visible:outline-[var(--primary)]"
             data-track-cta="listing_inline_login"
           >

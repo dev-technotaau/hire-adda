@@ -166,14 +166,30 @@ class SavedCandidateService {
       /* fail closed — strip everything */
     }
 
+    // The resume a card's button opens: the one they sent this company, else
+    // their profile's (sent-resume.ts)
+    const { withResumeSentAt } = await import('./sent-resume');
+    const cards = new Map(
+      (
+        await withResumeSentAt(
+          employerId,
+          kept
+            .filter((s) => s.candidate?.candidateProfile)
+            .map((s) => {
+              const unlocked = allVisible || visibleSet.has(s.candidateId);
+              // What a card shows, not the whole profile (9 Nov 2026)
+              return toCandidateCard({
+                ...s.candidate.candidateProfile,
+                ...(unlocked ? {} : { phone: null, alternatePhone: null, alternateEmail: null }),
+              });
+            })
+        )
+      ).map((card) => [card.userId as string, card])
+    );
     const sanitized = kept.map((s) => {
       const unlocked = allVisible || visibleSet.has(s.candidateId);
-      // What a card shows, not the whole profile (9 Nov 2026)
       const profile = s.candidate?.candidateProfile
-        ? toCandidateCard({
-            ...s.candidate.candidateProfile,
-            ...(unlocked ? {} : { phone: null, alternatePhone: null, alternateEmail: null }),
-          })
+        ? cards.get(s.candidateId)
         : s.candidate?.candidateProfile;
       return {
         ...s,

@@ -3,12 +3,13 @@
  * `analytics.conversions`), from Hire Adda's own events (TrackingEvent).
  *
  * Aggregates only: no report names who did what. A journey is a visit (its
- * session id); without consent, one page load. A conversion is counted from
- * the copy its catalog entry names (tracking/catalog.ts): the API's for what
- * the API is sure of, the browser's otherwise. The browser's copy of an API
- * conversion shows how many the tags in the browser saw ("browser match").
+ * session id); without consent, one page load. Visits are counted from their
+ * page views, as the visitor reports count them, and only those someone made
+ * (tracking/real-visits.ts). A conversion is counted from the copy its catalog
+ * entry names (tracking/catalog.ts): the API's for what the API is sure of, the
+ * browser's otherwise. The browser's copy of an API conversion shows how many
+ * the tags in the browser saw ("browser match").
  */
-import { z } from 'zod';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../config/prisma';
 import {
@@ -18,110 +19,49 @@ import {
   TRACKING_EVENTS,
   funnelById,
   type FunnelDef,
+  type FunnelStepDef,
 } from './catalog';
+import { adClickSql, mediumSql, sourceSql } from './click-ids';
+import { idleVisits, realVisit } from './real-visits';
+import { DAY_MS, TZ, spanOf, type ConversionsScope, type Period } from './scope';
+import {
+  VIEW_MEDIUM,
+  VIEW_SOURCE,
+  convertedCte,
+  cookieChoicesSql,
+  num,
+  periodDays,
+  rate,
+  viewFilters,
+} from './visits/sql';
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-const TZ = 'Asia/Kolkata';
-
-// ═══════════════════════════════════════════════════════════════════════
-// The period asked about
-// ═══════════════════════════════════════════════════════════════════════
-
-const instant = z.preprocess(
-  (v) => (v === '' || v === null ? undefined : v),
-  z
-    .string()
-    .max(40)
-    .refine((v) => !Number.isNaN(Date.parse(v)), 'Not a date')
-    .optional()
-);
-const optionalText = (max: number) =>
-  z.preprocess((v) => (v === '' || v === null ? undefined : v), z.string().max(max).optional());
-
-export const conversionsQuerySchema = z.object({
-  from: instant,
-  to: instant,
-  device: z.preprocess(
-    (v) => (v === '' || v === 'all' ? undefined : v),
-    z.enum(['mobile', 'tablet', 'desktop']).optional()
-  ),
-  /** A traffic source (utm_source, else the referring site, else "(direct)") */
-  source: optionalText(100),
-  /** The events tab: one event's daily counts */
-  name: optionalText(48),
-});
-export type ConversionsQuery = z.infer<typeof conversionsQuerySchema>;
-
-export interface ConversionsScope {
-  from: Date;
-  to: Date;
-  /** The same length just before, for the change */
-  prevFrom: Date;
-  prevTo: Date;
-  device: string | null;
-  source: string | null;
-  name: string | null;
-}
-
-export function conversionsScopeOf(q: ConversionsQuery, now = new Date()): ConversionsScope {
-  const to = q.to ? new Date(q.to) : now;
-  const from = q.from ? new Date(q.from) : new Date(to.getTime() - 30 * DAY_MS);
-  const [earlier, b] = from <= to ? [from, to] : [to, from];
-  // At most a year and a bit at once
-  const a =
-    b.getTime() - earlier.getTime() > 400 * DAY_MS ? new Date(b.getTime() - 400 * DAY_MS) : earlier;
-  const length = b.getTime() - a.getTime();
-  return {
-    from: a,
-    to: b,
-    prevFrom: new Date(a.getTime() - length),
-    prevTo: a,
-    device: q.device ?? null,
-    source: q.source?.trim() || null,
-    name: q.name?.trim() || null,
-  };
-}
-
-/** The visit's source as the reports group it */
-const SOURCE_SQL = Prisma.sql`COALESCE(NULLIF("utmSource", ''), "referrer", '(direct)')`;
-const MEDIUM_SQL = Prisma.sql`COALESCE(NULLIF("utmMedium", ''), CASE WHEN "referrer" IS NOT NULL THEN 'referral' ELSE '(none)' END)`;
+/** The visit's source and medium as the reports group them (tracking/click-ids.ts) */
+const SOURCE_SQL = sourceSql();
+const MEDIUM_SQL = mediumSql();
 const JOURNEY_SQL = Prisma.sql`COALESCE("sessionId", "visitorId", "id")`;
 /** The India day an event fell on (createdAt is stored in UTC) */
 const DAY_SQL = Prisma.sql`to_char((("createdAt" AT TIME ZONE 'UTC') AT TIME ZONE ${TZ})::date, 'YYYY-MM-DD')`;
 
-function inPeriod(from: Date, to: Date): Prisma.Sql {
-  return Prisma.sql`"createdAt" >= ${from} AND "createdAt" < ${to}`;
-}
-
 /** The period plus the device and source filters */
-function filters(scope: ConversionsScope, period: 'now' | 'before' = 'now'): Prisma.Sql {
-  const [from, to] = period === 'now' ? [scope.from, scope.to] : [scope.prevFrom, scope.prevTo];
-  const parts = [inPeriod(from, to)];
+function filters(scope: ConversionsScope, period: Period = 'now'): Prisma.Sql {
+  const [from, to] = spanOf(scope, period);
+  const parts = [Prisma.sql`"createdAt" >= ${from} AND "createdAt" < ${to}`];
   if (scope.device) parts.push(Prisma.sql`"device" = ${scope.device}`);
   if (scope.source) parts.push(Prisma.sql`${SOURCE_SQL} = ${scope.source}`);
   return Prisma.join(parts, ' AND ');
 }
 
-const num = (v: unknown): number => {
-  if (typeof v === 'bigint') return Number(v);
-  if (typeof v === 'number') return v;
-  if (v instanceof Prisma.Decimal) return v.toNumber();
-  const n = Number(v);
-  return Number.isFinite(n) ? n : 0;
-};
-const rate = (part: number, whole: number) => (whole > 0 ? part / whole : null);
-const dayOf = (v: unknown): string =>
-  typeof v === 'string'
-    ? v.slice(0, 10)
-    : v instanceof Date
-      ? v.toISOString().slice(0, 10)
-      : String(v);
+/** The same, over the events of visits someone made */
+const realEvents = (scope: ConversionsScope, period: Period = 'now') =>
+  Prisma.sql`${filters(scope, period)} AND ${realVisit(scope, Prisma.sql`"TrackingEvent"."sessionId"`, period)}`;
+
+const NOT_STAFF = Prisma.sql`COALESCE("props"->>'byStaff', 'false') <> 'true'`;
 
 /** Each conversion counted from the copy its catalog entry names; staff's own actions never count */
 const COUNTED_SQL = Prisma.sql`((${Prisma.join(
   CONVERSIONS.map((c) => Prisma.sql`("name" = ${c.name} AND "source" = ${c.source})`),
   ' OR '
-)}) AND COALESCE("props"->>'byStaff', 'false') <> 'true')`;
+)}) AND ${NOT_STAFF})`;
 
 // ═══════════════════════════════════════════════════════════════════════
 // Overview
@@ -136,7 +76,7 @@ export interface ConversionRow {
   count: number;
   previous: number;
   value: number;
-  /** An API conversion's browser copies: how many the browser's tags saw */
+  /** An API conversion's browser copies: how many the browser's tags saw (null: browsers send none) */
   browserSeen: number | null;
   browserMatch: number | null;
 }
@@ -148,94 +88,109 @@ export interface ConversionsOverview {
   previousVisits: number;
   visitors: number;
   conversions: ConversionRow[];
-  /** Primary conversions per visit */
+  /** Visits that converted (signing in doesn't count), and their share of all */
+  convertingVisits: number;
   conversionRate: number | null;
   revenue: number;
   previousRevenue: number;
   signUpsByRole: { role: string; count: number }[];
-  daily: { day: string; visits: number; conversions: Record<string, number> }[];
-  topSources: { source: string; medium: string; visits: number; conversions: number }[];
+  daily: { day: string; conversions: Record<string, number> }[];
+  /** `converting`: visits that converted. One visit can make several conversions */
+  topSources: {
+    source: string;
+    medium: string;
+    visits: number;
+    converting: number;
+    conversions: number;
+  }[];
+  /** The cookie choice each visit ended with */
   consent: { choice: string; visits: number }[];
   devices: { device: string; visits: number; conversions: number }[];
 }
 
+/** The visits and those that converted: all of them, or by each value of `columns` (that many) */
+function visitsBy<T>(
+  scope: ConversionsScope,
+  period: Period = 'now',
+  columns: Prisma.Sql = Prisma.sql`'all' AS key`,
+  many = 1
+) {
+  return prisma.$queryRaw<(T & { visits: unknown; visitors: unknown; converting: unknown })[]>`
+        WITH ${convertedCte(scope, period)}
+        SELECT ${columns}, COUNT(DISTINCT v."sessionId") AS visits,
+               COUNT(DISTINCT v."visitorId") AS visitors, COUNT(DISTINCT cs."sessionId") AS converting
+        FROM "PageView" v LEFT JOIN cs ON cs."sessionId" = v."sessionId"
+        WHERE ${viewFilters(scope, period)}
+        GROUP BY ${Prisma.raw(many === 1 ? '1' : '1, 2')}`;
+}
+
 export async function conversionsOverview(scope: ConversionsScope): Promise<ConversionsOverview> {
-  const now = filters(scope, 'now');
-  const before = filters(scope, 'before');
+  const now = realEvents(scope, 'now');
+  const before = realEvents(scope, 'before');
 
   const [
     counts,
     previous,
-    visits,
+    [visitsNow],
+    [visitsBefore],
     signUps,
     daily,
-    dailyVisits,
     sources,
     sourceVisits,
     consent,
     devices,
+    deviceVisits,
   ] = await Promise.all([
     prisma.$queryRaw<{ name: string; source: string; n: unknown; value: unknown }[]>`
         SELECT "name", "source", COUNT(*) AS n, COALESCE(SUM("value"), 0) AS value
         FROM "TrackingEvent"
-        WHERE "category" = 'conversion' AND ${now}
+        WHERE "category" = 'conversion' AND ${NOT_STAFF} AND ${now}
         GROUP BY "name", "source"`,
     prisma.$queryRaw<{ name: string; n: unknown; value: unknown }[]>`
         SELECT "name", COUNT(*) AS n, COALESCE(SUM("value"), 0) AS value
         FROM "TrackingEvent"
         WHERE "category" = 'conversion' AND ${COUNTED_SQL} AND ${before}
         GROUP BY "name"`,
-    prisma.$queryRaw<{ period: string; visits: unknown; visitors: unknown }[]>`
-        SELECT CASE WHEN "createdAt" >= ${scope.from} THEN 'now' ELSE 'before' END AS period,
-               COUNT(*) AS visits, COUNT(DISTINCT "visitorId") AS visitors
-        FROM "TrackingEvent"
-        WHERE "name" = 'session_start' AND (${now} OR ${before})
-        GROUP BY 1`,
+    visitsBy<object>(scope),
+    visitsBy<object>(scope, 'before'),
     prisma.$queryRaw<{ role: string | null; n: unknown }[]>`
         SELECT "role", COUNT(*) AS n FROM "TrackingEvent"
-        WHERE "name" = 'sign_up' AND "source" = 'SERVER' AND ${now}
+        WHERE "name" = 'sign_up' AND "source" = 'SERVER' AND ${NOT_STAFF} AND ${now}
         GROUP BY "role" ORDER BY n DESC`,
     prisma.$queryRaw<{ day: string; name: string; n: unknown }[]>`
         SELECT ${DAY_SQL} AS day, "name", COUNT(*) AS n
         FROM "TrackingEvent"
         WHERE "category" = 'conversion' AND ${COUNTED_SQL} AND ${now}
-        GROUP BY 1, 2 ORDER BY 1`,
-    prisma.$queryRaw<{ day: string; n: unknown }[]>`
-        SELECT ${DAY_SQL} AS day, COUNT(*) AS n
-        FROM "TrackingEvent"
-        WHERE "name" = 'session_start' AND ${now}
-        GROUP BY 1 ORDER BY 1`,
+        GROUP BY 1, 2`,
     prisma.$queryRaw<{ source: string; medium: string; n: unknown }[]>`
         SELECT ${SOURCE_SQL} AS source, ${MEDIUM_SQL} AS medium, COUNT(*) AS n
         FROM "TrackingEvent"
         WHERE "category" = 'conversion' AND ${COUNTED_SQL} AND "name" <> 'login' AND ${now}
-        GROUP BY 1, 2 ORDER BY n DESC LIMIT 15`,
-    prisma.$queryRaw<{ source: string; medium: string; n: unknown }[]>`
-        SELECT ${SOURCE_SQL} AS source, ${MEDIUM_SQL} AS medium, COUNT(*) AS n
+        GROUP BY 1, 2`,
+    visitsBy<{ source: string; medium: string }>(
+      scope,
+      'now',
+      Prisma.sql`${VIEW_SOURCE} AS source, ${VIEW_MEDIUM} AS medium`,
+      2
+    ),
+    prisma.$queryRaw<{ choice: string | null; n: unknown }[]>`${cookieChoicesSql(scope)}`,
+    prisma.$queryRaw<{ device: string | null; n: unknown }[]>`
+        SELECT "device", COUNT(*) AS n
         FROM "TrackingEvent"
-        WHERE "name" = 'session_start' AND ${now}
-        GROUP BY 1, 2 ORDER BY n DESC LIMIT 40`,
-    prisma.$queryRaw<{ choice: string | null; n: unknown }[]>`
-        SELECT "props"->>'consent' AS choice, COUNT(*) AS n
-        FROM "TrackingEvent"
-        WHERE "name" = 'session_start' AND ${now}
-        GROUP BY 1 ORDER BY n DESC`,
-    prisma.$queryRaw<{ device: string | null; visits: unknown; conversions: unknown }[]>`
-        SELECT "device",
-               COUNT(*) FILTER (WHERE "name" = 'session_start') AS visits,
-               COUNT(*) FILTER (WHERE "category" = 'conversion' AND ${COUNTED_SQL} AND "name" <> 'login') AS conversions
-        FROM "TrackingEvent"
-        WHERE ("name" = 'session_start' OR "category" = 'conversion') AND ${now}
-        GROUP BY 1 ORDER BY visits DESC`,
+        WHERE "category" = 'conversion' AND ${COUNTED_SQL} AND "name" <> 'login' AND ${now}
+        GROUP BY 1`,
+    visitsBy<{ device: string | null }>(scope, 'now', Prisma.sql`v."device" AS device`),
   ]);
 
   const byKey = new Map(counts.map((r) => [`${r.name}|${r.source}`, r]));
   const prevByName = new Map(previous.map((r) => [r.name, r]));
   const conversions: ConversionRow[] = CONVERSIONS.map((c) => {
     const own = byKey.get(`${c.name}|${c.source}`);
-    const web = c.source === 'SERVER' ? byKey.get(`${c.name}|WEB`) : undefined;
     const count = num(own?.n);
-    const browserSeen = c.source === 'SERVER' ? num(web?.n) : null;
+    const browserSeen =
+      c.source === 'SERVER' && TRACKING_EVENTS[c.name].web !== false
+        ? num(byKey.get(`${c.name}|WEB`)?.n)
+        : null;
     return {
       name: c.name,
       label: c.label,
@@ -249,65 +204,69 @@ export async function conversionsOverview(scope: ConversionsScope): Promise<Conv
     };
   });
 
-  const visitsNow = visits.find((v) => v.period === 'now');
-  const visitsBefore = visits.find((v) => v.period === 'before');
-  const primaryTotal = conversions.filter((c) => c.primary).reduce((s, c) => s + c.count, 0);
-  const purchase = conversions.find((c) => c.name === 'purchase');
+  const byDay = new Map<string, Record<string, number>>();
+  for (const r of daily) {
+    byDay.set(r.day, { ...byDay.get(r.day), [r.name]: num(r.n) });
+  }
 
-  const days = new Map<
-    string,
-    { day: string; visits: number; conversions: Record<string, number> }
-  >();
-  const dayRow = (day: string) => {
-    let row = days.get(day);
-    if (!row) {
-      row = { day, visits: 0, conversions: {} };
-      days.set(day, row);
-    }
+  const bySource = new Map<string, ConversionsOverview['topSources'][number]>();
+  const sourceRow = ({ source, medium }: { source: string; medium: string }) => {
+    const key = `${source}\u0000${medium}`;
+    const row = bySource.get(key) ?? { source, medium, visits: 0, converting: 0, conversions: 0 };
+    bySource.set(key, row);
     return row;
   };
-  for (const r of dailyVisits) dayRow(dayOf(r.day)).visits = num(r.n);
-  for (const r of daily) dayRow(dayOf(r.day)).conversions[r.name] = num(r.n);
+  for (const r of sources) sourceRow(r).conversions = num(r.n);
+  for (const r of sourceVisits) {
+    Object.assign(sourceRow(r), { visits: num(r.visits), converting: num(r.converting) });
+  }
 
-  const visitsBySource = new Map(sourceVisits.map((r) => [`${r.source}|${r.medium}`, num(r.n)]));
-  const sourceKeys = new Set<string>([
-    ...sources.map((r) => `${r.source}|${r.medium}`),
-    ...sourceVisits.slice(0, 10).map((r) => `${r.source}|${r.medium}`),
-  ]);
-  const conversionsBySource = new Map(sources.map((r) => [`${r.source}|${r.medium}`, num(r.n)]));
+  const byDevice = new Map<string, ConversionsOverview['devices'][number]>();
+  const deviceRow = (name: string | null) => {
+    const device = name ?? 'unknown';
+    const row = byDevice.get(device) ?? { device, visits: 0, conversions: 0 };
+    byDevice.set(device, row);
+    return row;
+  };
+  for (const r of deviceVisits) deviceRow(r.device).visits = num(r.visits);
+  for (const r of devices) deviceRow(r.device).conversions = num(r.n);
 
+  const visits = num(visitsNow?.visits);
   return {
     from: scope.from.toISOString(),
     to: scope.to.toISOString(),
-    visits: num(visitsNow?.visits),
+    visits,
     previousVisits: num(visitsBefore?.visits),
     visitors: num(visitsNow?.visitors),
     conversions,
-    conversionRate: rate(primaryTotal, num(visitsNow?.visits)),
-    revenue: purchase?.value ?? 0,
+    convertingVisits: num(visitsNow?.converting),
+    conversionRate: rate(num(visitsNow?.converting), visits),
+    revenue: conversions.find((c) => c.name === 'purchase')?.value ?? 0,
     previousRevenue: num(prevByName.get('purchase')?.value),
     signUpsByRole: signUps.map((r) => ({ role: r.role ?? 'UNKNOWN', count: num(r.n) })),
-    daily: [...days.values()].sort((a, b) => a.day.localeCompare(b.day)),
-    topSources: [...sourceKeys]
-      .map((key) => {
-        const [source, medium] = key.split('|');
-        return {
-          source,
-          medium,
-          visits: visitsBySource.get(key) ?? 0,
-          conversions: conversionsBySource.get(key) ?? 0,
-        };
-      })
+    daily: periodDays(scope).map((day) => ({ day, conversions: byDay.get(day) ?? {} })),
+    topSources: [...bySource.values()]
       .sort((a, b) => b.conversions - a.conversions || b.visits - a.visits)
       .slice(0, 15),
     consent: consent.map((r) => ({ choice: r.choice ?? 'unknown', visits: num(r.n) })),
-    devices: devices.map((r) => ({
-      device: r.device ?? 'unknown',
-      visits: num(r.visits),
-      conversions: num(r.conversions),
-    })),
+    devices: [...byDevice.values()].sort((a, b) => b.visits - a.visits),
   };
 }
+
+/** The page views of a period's visits (a visit can begin the day before or end the day after) */
+const viewsAround = (from: Date, to: Date) =>
+  Prisma.sql`"PageView" WHERE "createdAt" >= ${new Date(from.getTime() - DAY_MS)} AND "createdAt" < ${new Date(to.getTime() + DAY_MS)}`;
+
+/**
+ * The visits a funnel or form leaves out, as a CTE's query: those nobody made,
+ * or a first step loses people who were never there (127 of the 158 visits to
+ * the candidate sign-up page in the 30 days to 23 Dec 2026). None when every
+ * visit is asked for.
+ */
+const leftOut = (scope: ConversionsScope, period: Period = 'now') =>
+  scope.visits === 'all'
+    ? Prisma.sql`SELECT "sessionId" FROM "PageView" WHERE FALSE`
+    : idleVisits(...spanOf(scope, period));
 
 // ═══════════════════════════════════════════════════════════════════════
 // Funnels
@@ -317,15 +276,19 @@ export interface FunnelStepReport {
   key: string;
   label: string;
   optional: boolean;
-  /** Journeys that reached it */
+  /** Everyone who got at least this far: `leftHere` + `skippedHere` + the next step's `journeys` */
   journeys: number;
   /** Of those that started */
   fromStart: number | null;
-  /** Of those at the step before it (the last required one) */
+  /** Of those that got as far as the step before */
   fromPrevious: number | null;
-  /** Journeys whose furthest step was this one: they left here */
+  /** Got this far and no further */
   leftHere: number;
-  /** Median seconds from the journey's first step to reaching this one */
+  /** Got this far and chose "Skip for now" (onboarding, which can be picked up again) */
+  skippedHere: number;
+  /** Those the step was shown to: fewer than `journeys` where some go straight past it */
+  shownTo: number;
+  /** Median seconds from the first step to being shown this one, for those who began at the first */
   medianSeconds: number | null;
 }
 
@@ -333,9 +296,13 @@ export interface FunnelReport {
   id: string;
   label: string;
   description: string;
+  /** Each person counted once over all their visits, not once a visit */
+  byPerson: boolean;
   started: number;
   completed: number;
   completionRate: number | null;
+  /** Visits left out: nobody made them (tracking/real-visits.ts) */
+  idleVisits: number;
   steps: FunnelStepReport[];
   byDevice: { device: string; started: number; completed: number }[];
   bySource: { source: string; started: number; completed: number }[];
@@ -354,30 +321,85 @@ export interface FunnelSummary {
   completed: number;
   completionRate: number | null;
   previousRate: number | null;
-  /** The step most journeys leave at */
-  biggestDropStep: string | null;
+  /** The step most journeys left at, and how many had got there */
+  biggestDrop: { step: string; left: number; of: number } | null;
 }
 
-/** What a funnel's rows are: its funnel_step events, or (for event steps) the browser's copies of those events */
-function funnelRows(funnel: FunnelDef): { where: Prisma.Sql; stepCol: Prisma.Sql } {
-  const eventSteps = funnel.steps.filter((s) => s.event);
-  if (eventSteps.length === funnel.steps.length) {
-    return {
-      where: Prisma.sql`"source" = 'WEB' AND "name" IN (${Prisma.join(eventSteps.map((s) => s.event!))})`,
-      stepCol: Prisma.sql`"name"`,
-    };
+/** What tells that a step was reached: its events, or its own name among the funnel's steps */
+const namesOf = (s: FunnelStepDef): string[] => [s.event ?? s.key, ...(s.or ? [s.or] : [])];
+
+/** Onboarding's "Skip for now": no step of its own, but not the same as leaving */
+const SKIPPED = 'skipped';
+
+/**
+ * The journeys of these funnels, as CTEs ending in `j`: the step each began at
+ * and how far it got (`begins`, `far`: their numbers), whether it chose "Skip
+ * for now", and the device, source and stage it began with. A journey is a visit, or for
+ * a funnel done once (`byPerson`) a person, whenever the visits are known to be
+ * theirs.
+ */
+function journeysCte(funnels: FunnelDef[], scope: ConversionsScope, period: Period): Prisma.Sql {
+  const where = filters(scope, period);
+  const columns = Prisma.sql`"createdAt" AS shown_at, ${JOURNEY_SQL} AS visit, "userId", "device", ${SOURCE_SQL} AS src, "props"->>'stage' AS stage`;
+  const stepFunnels = funnels.filter((f) => f.steps.some((s) => !s.event));
+  const eventFunnels = funnels.filter((f) => f.steps.every((s) => s.event));
+  const events = [
+    ...(stepFunnels.length
+      ? [
+          Prisma.sql`SELECT "subject" AS funnel, "step" AS step, ${columns} FROM "TrackingEvent"
+        WHERE "name" = 'funnel_step' AND "subject" IN (${Prisma.join(stepFunnels.map((f) => f.id))}) AND ${where}`,
+        ]
+      : []),
+    // Steps that are events of their own: the browser's copies of them
+    ...eventFunnels.map(
+      (
+        f
+      ) => Prisma.sql`SELECT ${f.id}::text AS funnel, "name" AS step, ${columns} FROM "TrackingEvent"
+        WHERE "source" = 'WEB' AND "name" IN (${Prisma.join(f.steps.flatMap(namesOf))}) AND ${where}`
+    ),
+  ];
+  // Typed: untyped, Postgres took the numbers for text and put step "9" after step "13"
+  const steps = funnels.flatMap((f) =>
+    f.steps.flatMap((s, i) =>
+      namesOf(s).map((name) => Prisma.sql`(${f.id}::text, ${name}::text, ${i}::int)`)
+    )
+  );
+  const once = funnels.filter((f) => f.byPerson).map((f) => f.id);
+  const visitOrPerson = once.length
+    ? Prisma.sql`CASE WHEN e.funnel IN (${Prisma.join(once)}) THEN COALESCE(MAX(e."userId") OVER (PARTITION BY e.funnel, e.visit), e.visit) ELSE e.visit END`
+    : Prisma.sql`e.visit`;
+  return Prisma.sql`steps(funnel, step, no) AS (VALUES ${Prisma.join(steps)}),
+      idle AS (${leftOut(scope, period)}),
+      events AS (${Prisma.join(events, ' UNION ALL ')}),
+      seen AS (
+        SELECT e.funnel, ${visitOrPerson} AS who, e.shown_at, e."device", e.src, e.stage, s.no, e.step = ${SKIPPED} AS skipped
+        FROM events e LEFT JOIN steps s ON s.funnel = e.funnel AND s.step = e.step
+        WHERE e.visit NOT IN (SELECT "sessionId" FROM idle)
+      ),
+      j AS (
+        SELECT funnel, who, MIN(no) AS begins, MAX(no) AS far, BOOL_OR(skipped) AS skipped,
+               MIN(shown_at) AS began,
+               (ARRAY_AGG("device" ORDER BY shown_at))[1] AS device,
+               (ARRAY_AGG(src ORDER BY shown_at))[1] AS src, MAX(stage) AS stage
+        FROM seen GROUP BY 1, 2 HAVING MAX(no) IS NOT NULL
+      )`;
+}
+
+/**
+ * What became of a funnel's journeys, step by step. Each step counts everyone
+ * who got at least that far, so those there less those who stopped there are
+ * the next step's, whatever was optional, hidden or answered on an earlier day.
+ */
+export function stepsReached(
+  steps: number,
+  journeys: { far: number; skipped: boolean; n: number }[]
+): { here: number; left: number; skipped: number }[] {
+  const out = Array.from({ length: steps }, () => ({ here: 0, left: 0, skipped: 0 }));
+  for (const { far, skipped, n } of journeys) {
+    for (let i = 0; i <= far; i++) out[i].here += n;
+    if (far < steps - 1) out[far][skipped ? 'skipped' : 'left'] += n;
   }
-  return {
-    where: Prisma.sql`"name" = 'funnel_step' AND "subject" = ${funnel.id}`,
-    stepCol: Prisma.sql`"step"`,
-  };
-}
-
-function stepIndexSql(funnel: FunnelDef, stepCol: Prisma.Sql): Prisma.Sql {
-  return Prisma.sql`CASE ${stepCol} ${Prisma.join(
-    funnel.steps.map((s, i) => Prisma.sql`WHEN ${s.event ?? s.key} THEN ${i}`),
-    ' '
-  )} ELSE NULL END`;
+  return out;
 }
 
 export async function funnelReport(
@@ -386,174 +408,120 @@ export async function funnelReport(
 ): Promise<FunnelReport | null> {
   const funnel = funnelById(id);
   if (!funnel) return null;
-  const { where, stepCol } = funnelRows(funnel);
-  const now = filters(scope, 'now');
-  const index = stepIndexSql(funnel, stepCol);
+  const cte = journeysCte([funnel], scope, 'now');
 
-  const [steps, journeys] = await Promise.all([
-    prisma.$queryRaw<{ step: string; journeys: unknown; median_s: unknown }[]>`
-      WITH j AS (
-        SELECT ${JOURNEY_SQL} AS jid, ${stepCol} AS step, MIN("createdAt") AS t
-        FROM "TrackingEvent" WHERE ${where} AND ${now}
-        GROUP BY 1, 2
-      ), firsts AS (SELECT jid, MIN(t) AS t0 FROM j GROUP BY jid)
-      SELECT j.step, COUNT(*) AS journeys,
-             percentile_cont(0.5) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM (j.t - firsts.t0))) AS median_s
-      FROM j JOIN firsts USING (jid)
-      GROUP BY j.step`,
+  const [rows, shown, idle] = await Promise.all([
     prisma.$queryRaw<
-      { furthest: unknown; device: string | null; src: string; stage: string | null; n: unknown }[]
+      {
+        far: unknown;
+        skipped: boolean;
+        device: string | null;
+        src: string;
+        stage: string | null;
+        n: unknown;
+      }[]
     >`
-      WITH j AS (
-        SELECT ${JOURNEY_SQL} AS jid, MAX(${index}) AS furthest,
-               MIN("device") AS device, MIN(${SOURCE_SQL}) AS src,
-               MIN("props"->>'stage') AS stage
-        FROM "TrackingEvent" WHERE ${where} AND ${now}
-        GROUP BY 1
-      )
-      SELECT furthest, device, src, stage, COUNT(*) AS n FROM j
-      WHERE furthest IS NOT NULL GROUP BY 1, 2, 3, 4`,
+      WITH ${cte}
+      SELECT far, skipped, device, src, stage, COUNT(*) AS n FROM j GROUP BY 1, 2, 3, 4, 5`,
+    prisma.$queryRaw<{ no: unknown; n: unknown; median_s: unknown }[]>`
+      WITH ${cte}
+      SELECT x.no, COUNT(*) AS n,
+             percentile_cont(0.5) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM (x.first_at - j.began)))
+               FILTER (WHERE j.begins = 0) AS median_s
+      FROM (SELECT who, no, MIN(shown_at) AS first_at FROM seen WHERE no IS NOT NULL GROUP BY 1, 2) x
+      JOIN j USING (who)
+      GROUP BY 1`,
+    prisma.$queryRaw<{ n: unknown }[]>`
+      WITH ${cte}
+      SELECT COUNT(DISTINCT visit) AS n FROM events WHERE visit IN (SELECT "sessionId" FROM idle)`,
   ]);
 
-  const byStep = new Map(steps.map((s) => [s.step, s]));
+  const journeys = rows.map((r) => ({ ...r, far: num(r.far), n: num(r.n) }));
   const last = funnel.steps.length - 1;
-  const leftAt = new Map<number, number>();
-  const devices = new Map<string, { started: number; completed: number }>();
-  const sources = new Map<string, { started: number; completed: number }>();
-  const stages = new Map<string, { started: number; completed: number }>();
-  for (const r of journeys) {
-    const furthest = num(r.furthest);
-    const n = num(r.n);
-    leftAt.set(furthest, (leftAt.get(furthest) ?? 0) + n);
-    const done = furthest === last;
-    for (const [map, key] of [
-      [devices, r.device ?? 'unknown'],
-      [sources, r.src],
-      [stages, r.stage ?? 'not chosen'],
-    ] as const) {
-      const row = map.get(key) ?? { started: 0, completed: 0 };
-      row.started += n;
-      if (done) row.completed += n;
-      map.set(key, row);
-    }
-  }
+  const reached = stepsReached(funnel.steps.length, journeys);
+  const started = reached[0].here;
+  const completed = reached[last].here;
+  const shownAt = new Map(shown.map((r) => [num(r.no), r]));
 
-  const reached = funnel.steps.map((s) => num(byStep.get(s.event ?? s.key)?.journeys));
-  // Everyone who reached any step started the funnel, even when the first step wasn't reported
-  const started = Math.max(reached[0] ?? 0, ...reached);
-  let previousRequired: number | null = null;
-  const stepReports: FunnelStepReport[] = funnel.steps.map((s, i) => {
-    const count = reached[i];
-    const report: FunnelStepReport = {
-      key: s.key,
-      label: s.label,
-      optional: Boolean(s.optional),
-      journeys: count,
-      fromStart: rate(count, started),
-      fromPrevious: i === 0 ? null : rate(count, previousRequired ?? started),
-      leftHere: i === last ? 0 : (leftAt.get(i) ?? 0),
-      medianSeconds: (() => {
-        const v = byStep.get(s.event ?? s.key)?.median_s;
-        return v === null || v === undefined ? null : Math.round(num(v));
-      })(),
-    };
-    if (!s.optional) previousRequired = count;
-    return report;
-  });
-  const completed = reached[last] ?? 0;
+  const split = (keyOf: (r: (typeof journeys)[number]) => string) => {
+    const out = new Map<string, { started: number; completed: number }>();
+    for (const r of journeys) {
+      const row = out.get(keyOf(r)) ?? { started: 0, completed: 0 };
+      row.started += r.n;
+      if (r.far === last) row.completed += r.n;
+      out.set(keyOf(r), row);
+    }
+    return [...out.entries()].sort((a, b) => b[1].started - a[1].started);
+  };
 
   return {
     id: funnel.id,
     label: funnel.label,
     description: funnel.description,
+    byPerson: Boolean(funnel.byPerson),
     started,
     completed,
     completionRate: rate(completed, started),
-    steps: stepReports,
-    byDevice: [...devices.entries()]
-      .map(([device, v]) => ({ device, ...v }))
-      .sort((a, b) => b.started - a.started),
-    bySource: [...sources.entries()]
+    idleVisits: num(idle[0]?.n),
+    steps: funnel.steps.map((s, i) => {
+      const seen = shownAt.get(i);
+      return {
+        key: s.key,
+        label: s.label,
+        optional: Boolean(s.optional),
+        journeys: reached[i].here,
+        fromStart: rate(reached[i].here, started),
+        fromPrevious: i === 0 ? null : rate(reached[i].here, reached[i - 1].here),
+        leftHere: reached[i].left,
+        skippedHere: reached[i].skipped,
+        shownTo: num(seen?.n),
+        medianSeconds:
+          seen?.median_s === null || seen?.median_s === undefined
+            ? null
+            : Math.round(num(seen.median_s)),
+      };
+    }),
+    byDevice: split((r) => r.device ?? 'unknown').map(([device, v]) => ({ device, ...v })),
+    bySource: split((r) => r.src)
       .map(([source, v]) => ({ source, ...v }))
-      .sort((a, b) => b.started - a.started)
       .slice(0, 12),
     // Only a funnel whose steps carry a stage has this breakdown
-    byStage: [...stages.keys()].some((k) => k !== 'not chosen')
-      ? [...stages.entries()]
-          .map(([stage, v]) => ({ stage, ...v }))
-          .sort((a, b) => b.started - a.started)
+    byStage: journeys.some((r) => r.stage)
+      ? split((r) => r.stage ?? 'not chosen').map(([stage, v]) => ({ stage, ...v }))
       : [],
   };
 }
 
-/** Every funnel's start, finish and worst step, with the period before for comparison */
+/** Every funnel's start, finish and the step most leave at, with the period before for comparison */
 export async function funnelSummaries(scope: ConversionsScope): Promise<FunnelSummary[]> {
-  const stepFunnels = FUNNELS.filter((f) => f.steps.some((s) => !s.event));
-  const eventFunnels = FUNNELS.filter((f) => f.steps.every((s) => s.event));
-  const eventNames = [...new Set(eventFunnels.flatMap((f) => f.steps.map((s) => s.event!)))];
-
-  const [stepRows, eventRows] = await Promise.all([
-    prisma.$queryRaw<{ subject: string; step: string; period: string; n: unknown }[]>`
-      SELECT "subject", "step",
-             CASE WHEN "createdAt" >= ${scope.from} THEN 'now' ELSE 'before' END AS period,
-             COUNT(DISTINCT ${JOURNEY_SQL}) AS n
-      FROM "TrackingEvent"
-      WHERE "name" = 'funnel_step'
-        AND "subject" IN (${Prisma.join(stepFunnels.map((f) => f.id))})
-        AND (${filters(scope, 'now')} OR ${filters(scope, 'before')})
-      GROUP BY 1, 2, 3`,
-    eventNames.length
-      ? prisma.$queryRaw<{ name: string; period: string; n: unknown }[]>`
-          SELECT "name",
-                 CASE WHEN "createdAt" >= ${scope.from} THEN 'now' ELSE 'before' END AS period,
-                 COUNT(DISTINCT ${JOURNEY_SQL}) AS n
-          FROM "TrackingEvent"
-          WHERE "source" = 'WEB' AND "name" IN (${Prisma.join(eventNames)})
-            AND (${filters(scope, 'now')} OR ${filters(scope, 'before')})
-          GROUP BY 1, 2`
-      : Promise.resolve([] as { name: string; period: string; n: unknown }[]),
-  ]);
-
-  const count = (f: FunnelDef, key: string, period: string): number => {
-    const step = f.steps.find((s) => s.key === key)!;
-    if (step.event) {
-      return num(eventRows.find((r) => r.name === step.event && r.period === period)?.n);
-    }
-    return num(
-      stepRows.find((r) => r.subject === f.id && r.step === key && r.period === period)?.n
+  const read = (period: Period) =>
+    prisma.$queryRaw<{ funnel: string; far: unknown; skipped: boolean; n: unknown }[]>`
+      WITH ${journeysCte(FUNNELS, scope, period)}
+      SELECT funnel, far, skipped, COUNT(*) AS n FROM j GROUP BY 1, 2, 3`;
+  const [now, before] = await Promise.all([read('now'), read('before')]);
+  const reachedBy = (rows: Awaited<ReturnType<typeof read>>, f: FunnelDef) =>
+    stepsReached(
+      f.steps.length,
+      rows
+        .filter((r) => r.funnel === f.id)
+        .map((r) => ({ far: num(r.far), skipped: r.skipped, n: num(r.n) }))
     );
-  };
 
   return FUNNELS.map((f) => {
-    const reached = (period: string) => f.steps.map((s) => count(f, s.key, period));
-    const now = reached('now');
-    const before = reached('before');
-    const started = Math.max(0, ...now);
-    const completed = now[now.length - 1] ?? 0;
-    const startedBefore = Math.max(0, ...before);
-    // The biggest fall between required steps
-    let biggestDropStep: string | null = null;
-    let biggest = 0;
-    let prev: number | null = null;
-    f.steps.forEach((s, i) => {
-      if (s.optional) return;
-      if (prev !== null && prev > 0) {
-        const drop = (prev - now[i]) / prev;
-        if (drop > biggest) {
-          biggest = drop;
-          biggestDropStep = s.label;
-        }
-      }
-      prev = now[i];
-    });
+    const steps = reachedBy(now, f);
+    const earlier = reachedBy(before, f);
+    const last = f.steps.length - 1;
+    const worst = steps.reduce((most, s, i) => (s.left > steps[most].left ? i : most), 0);
     return {
       id: f.id,
       label: f.label,
-      started,
-      completed,
-      completionRate: rate(completed, started),
-      previousRate: rate(before[before.length - 1] ?? 0, startedBefore),
-      biggestDropStep,
+      started: steps[0].here,
+      completed: steps[last].here,
+      completionRate: rate(steps[last].here, steps[0].here),
+      previousRate: rate(earlier[last].here, earlier[0].here),
+      biggestDrop: steps[worst].left
+        ? { step: f.steps[worst].label, left: steps[worst].left, of: steps[worst].here }
+        : null,
     };
   });
 }
@@ -565,12 +533,19 @@ export async function funnelSummaries(scope: ConversionsScope): Promise<FunnelSu
 export interface FormReport {
   form: string;
   label: string;
+  /** Visits that typed, picked or sent something: `successes` + `abandons` */
   starts: number;
-  submits: number;
+  /** Of those, the visits it went through in */
   successes: number;
-  errors: number;
+  /** Of those, the visits it didn't */
   abandons: number;
-  /** Accepted of started */
+  /** Of `abandons`: left after at least one error */
+  leftAfterError: number;
+  /** Of `abandons`: onboarding put off with "Skip for now" */
+  skipped: number;
+  /** Times the page's checks or the server said no */
+  errors: number;
+  /** Went through, of started */
   completionRate: number | null;
   /** Median seconds from the first field to sending */
   medianSecondsToSubmit: number | null;
@@ -579,26 +554,70 @@ export interface FormReport {
   topAbandonFields: { field: string; count: number }[];
 }
 
+/**
+ * Each form's visits, once each, as CTEs ending in `v`. A form is started by
+ * typing, picking or sending something (`how`, from 24 Dec 2026). Until then a
+ * page that put the cursor in its first box "started" it, so an older start
+ * counts only when the visit clicked something.
+ */
+function formsCte(scope: ConversionsScope): Prisma.Sql {
+  return Prisma.sql`idle AS (${leftOut(scope)}),
+      clicked AS (SELECT "sessionId" FROM ${viewsAround(scope.from, scope.to)} GROUP BY 1 HAVING SUM("clicks") > 0),
+      f AS (
+        SELECT "subject" AS form, ${JOURNEY_SQL} AS visit,
+               BOOL_OR("name" = 'form_success' AND COALESCE("props"->>'skipped', 'false') <> 'true') AS ok,
+               BOOL_OR("name" = 'form_success' AND COALESCE("props"->>'skipped', 'false') = 'true') AS skipped,
+               BOOL_OR("name" IN ('form_submit', 'form_error', 'form_success') OR "props"->>'how' IS NOT NULL) AS acted,
+               COUNT(*) FILTER (WHERE "name" = 'form_error') AS errors,
+               (ARRAY_AGG("props"->>'lastField' ORDER BY "createdAt" DESC) FILTER (WHERE "name" = 'form_abandon'))[1] AS field
+        FROM "TrackingEvent"
+        WHERE "category" = 'form' AND "subject" IS NOT NULL AND ${filters(scope, 'now')}
+        GROUP BY 1, 2
+      ),
+      v AS (
+        SELECT * FROM f
+        WHERE visit NOT IN (SELECT "sessionId" FROM idle)
+          AND (acted OR visit IN (SELECT "sessionId" FROM clicked))
+      )`;
+}
+
+/** A form's name for the reports; one the catalog doesn't name, by its id's words */
+function formLabelOf(form: string): string {
+  const words = form.replace(/[^A-Za-z0-9]+/g, ' ').trim();
+  return FORM_LABELS[form] ?? words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 export async function formsReport(scope: ConversionsScope): Promise<FormReport[]> {
   const now = filters(scope, 'now');
-  const [counts, errors, abandons, timing] = await Promise.all([
-    prisma.$queryRaw<{ subject: string; name: string; n: unknown; journeys: unknown }[]>`
-      SELECT "subject", "name", COUNT(*) AS n, COUNT(DISTINCT ${JOURNEY_SQL}) AS journeys
-      FROM "TrackingEvent"
-      WHERE "category" = 'form' AND "subject" IS NOT NULL AND ${now}
-      GROUP BY 1, 2`,
-    prisma.$queryRaw<{ subject: string; code: string | null; n: unknown }[]>`
-      SELECT "subject", "props"->>'code' AS code, COUNT(*) AS n
-      FROM "TrackingEvent"
-      WHERE "name" = 'form_error' AND "subject" IS NOT NULL AND ${now}
+  const cte = formsCte(scope);
+  const [visits, errors, fields, timing] = await Promise.all([
+    prisma.$queryRaw<
+      {
+        form: string;
+        started: unknown;
+        ok: unknown;
+        after_error: unknown;
+        skipped: unknown;
+        errors: unknown;
+      }[]
+    >`
+      WITH ${cte}
+      SELECT form, COUNT(*) AS started, COUNT(*) FILTER (WHERE ok) AS ok,
+             COUNT(*) FILTER (WHERE NOT ok AND errors > 0) AS after_error,
+             COUNT(*) FILTER (WHERE NOT ok AND skipped) AS skipped, SUM(errors) AS errors
+      FROM v GROUP BY 1`,
+    prisma.$queryRaw<{ form: string; code: string | null; n: unknown }[]>`
+      WITH ${cte}
+      SELECT form, "props"->>'code' AS code, COUNT(*) AS n
+      FROM "TrackingEvent" JOIN v ON v.form = "subject" AND v.visit = ${JOURNEY_SQL}
+      WHERE "name" = 'form_error' AND ${now}
       GROUP BY 1, 2 ORDER BY n DESC LIMIT 300`,
-    prisma.$queryRaw<{ subject: string; field: string | null; n: unknown }[]>`
-      SELECT "subject", "props"->>'lastField' AS field, COUNT(*) AS n
-      FROM "TrackingEvent"
-      WHERE "name" = 'form_abandon' AND "subject" IS NOT NULL AND ${now}
+    prisma.$queryRaw<{ form: string; field: string | null; n: unknown }[]>`
+      WITH ${cte}
+      SELECT form, field, COUNT(*) AS n FROM v WHERE NOT ok AND NOT skipped
       GROUP BY 1, 2 ORDER BY n DESC LIMIT 300`,
-    prisma.$queryRaw<{ subject: string; median_s: unknown }[]>`
-      SELECT "subject",
+    prisma.$queryRaw<{ form: string; median_s: unknown }[]>`
+      SELECT "subject" AS form,
              percentile_cont(0.5) WITHIN GROUP (ORDER BY ("props"->>'ms')::numeric / 1000) AS median_s
       FROM "TrackingEvent"
       WHERE "name" = 'form_submit' AND "subject" IS NOT NULL AND ${now}
@@ -606,52 +625,35 @@ export async function formsReport(scope: ConversionsScope): Promise<FormReport[]
       GROUP BY 1`,
   ]);
 
-  const forms = new Map<string, FormReport>();
-  const formOf = (subject: string) => {
-    let f = forms.get(subject);
-    if (!f) {
-      f = {
-        form: subject,
-        label: FORM_LABELS[subject] ?? subject,
-        starts: 0,
-        submits: 0,
-        successes: 0,
-        errors: 0,
-        abandons: 0,
-        completionRate: null,
-        medianSecondsToSubmit: null,
-        topErrors: [],
-        topAbandonFields: [],
+  const seconds = new Map(timing.map((r) => [r.form, r.median_s]));
+  return visits
+    .map((r): FormReport => {
+      const starts = num(r.started);
+      const successes = num(r.ok);
+      const median = seconds.get(r.form);
+      return {
+        form: r.form,
+        label: formLabelOf(r.form),
+        starts,
+        successes,
+        abandons: starts - successes,
+        leftAfterError: num(r.after_error),
+        skipped: num(r.skipped),
+        errors: num(r.errors),
+        completionRate: rate(successes, starts),
+        medianSecondsToSubmit:
+          median === null || median === undefined ? null : Math.round(num(median)),
+        topErrors: errors
+          .filter((e) => e.form === r.form)
+          .slice(0, 5)
+          .map((e) => ({ code: e.code ?? 'UNKNOWN', count: num(e.n) })),
+        topAbandonFields: fields
+          .filter((e) => e.form === r.form)
+          .slice(0, 5)
+          .map((e) => ({ field: e.field ?? '', count: num(e.n) })),
       };
-      forms.set(subject, f);
-    }
-    return f;
-  };
-  for (const r of counts) {
-    const f = formOf(r.subject);
-    if (r.name === 'form_start') f.starts = num(r.journeys);
-    else if (r.name === 'form_submit') f.submits = num(r.n);
-    else if (r.name === 'form_success') f.successes = num(r.n);
-    else if (r.name === 'form_error') f.errors = num(r.n);
-    else if (r.name === 'form_abandon') f.abandons = num(r.journeys);
-  }
-  for (const r of errors) {
-    const f = formOf(r.subject);
-    if (f.topErrors.length < 5) f.topErrors.push({ code: r.code ?? 'unknown', count: num(r.n) });
-  }
-  for (const r of abandons) {
-    const f = formOf(r.subject);
-    if (f.topAbandonFields.length < 5) {
-      f.topAbandonFields.push({ field: r.field ?? '(none)', count: num(r.n) });
-    }
-  }
-  for (const r of timing) {
-    if (r.median_s !== null) formOf(r.subject).medianSecondsToSubmit = Math.round(num(r.median_s));
-  }
-  for (const f of forms.values()) {
-    f.completionRate = rate(f.successes, Math.max(f.starts, f.successes));
-  }
-  return [...forms.values()].sort((a, b) => b.starts - a.starts || b.submits - a.submits);
+    })
+    .sort((a, b) => b.starts - a.starts || a.label.localeCompare(b.label));
 }
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -669,10 +671,12 @@ export interface EventsReport {
   }[];
   /** The asked-for event, day by day */
   series: { day: string; web: number; server: number }[] | null;
-  /** The latest events, without who sent them */
+  /** The latest events, staff's own among them, without who sent them */
   recent: {
     at: string;
     name: string;
+    label: string;
+    byStaff: boolean;
     subject: string | null;
     step: string | null;
     source: string;
@@ -685,21 +689,21 @@ export interface EventsReport {
 }
 
 export async function eventsReport(scope: ConversionsScope): Promise<EventsReport> {
-  const now = filters(scope, 'now');
-  const before = filters(scope, 'before');
+  const now = realEvents(scope, 'now');
+  const before = realEvents(scope, 'before');
   const named = scope.name ? Prisma.sql` AND "name" = ${scope.name}` : Prisma.empty;
   const [totals, previous, series, recent] = await Promise.all([
     prisma.$queryRaw<{ name: string; category: string; source: string; n: unknown }[]>`
       SELECT "name", "category", "source", COUNT(*) AS n FROM "TrackingEvent"
-      WHERE ${now} GROUP BY 1, 2, 3 ORDER BY n DESC`,
+      WHERE ${now} AND ${NOT_STAFF} GROUP BY 1, 2, 3 ORDER BY n DESC`,
     prisma.$queryRaw<{ name: string; source: string; n: unknown }[]>`
       SELECT "name", "source", COUNT(*) AS n FROM "TrackingEvent"
-      WHERE ${before} GROUP BY 1, 2`,
+      WHERE ${before} AND ${NOT_STAFF} GROUP BY 1, 2`,
     scope.name
       ? prisma.$queryRaw<{ day: string; source: string; n: unknown }[]>`
           SELECT ${DAY_SQL} AS day, "source", COUNT(*) AS n
-          FROM "TrackingEvent" WHERE ${now}${named}
-          GROUP BY 1, 2 ORDER BY 1`
+          FROM "TrackingEvent" WHERE ${now} AND ${NOT_STAFF}${named}
+          GROUP BY 1, 2`
       : Promise.resolve(null),
     prisma.$queryRaw<
       {
@@ -713,27 +717,19 @@ export async function eventsReport(scope: ConversionsScope): Promise<EventsRepor
         traffic: string;
         path: string | null;
         value: unknown;
+        by_staff: boolean;
       }[]
     >`
       SELECT "createdAt", "name", "subject", "step", "source", "role", "device",
-             ${SOURCE_SQL} AS traffic, "path", "value"
+             ${SOURCE_SQL} AS traffic, "path", "value", NOT ${NOT_STAFF} AS by_staff
       FROM "TrackingEvent" WHERE ${now}${named}
       ORDER BY "createdAt" DESC LIMIT 100`,
   ]);
 
   const prev = new Map(previous.map((r) => [`${r.name}|${r.source}`, num(r.n)]));
-  let seriesOut: EventsReport['series'] = null;
-  if (series) {
-    const days = new Map<string, { day: string; web: number; server: number }>();
-    for (const r of series) {
-      const day = dayOf(r.day);
-      const row = days.get(day) ?? { day, web: 0, server: 0 };
-      if (r.source === 'SERVER') row.server += num(r.n);
-      else row.web += num(r.n);
-      days.set(day, row);
-    }
-    seriesOut = [...days.values()].sort((a, b) => a.day.localeCompare(b.day));
-  }
+  // Every day of the period, so a day without the event shows as none
+  const on = (day: string, server: boolean) =>
+    num(series?.find((r) => r.day === day && (r.source === 'SERVER') === server)?.n);
 
   return {
     totals: totals.map((r) => ({
@@ -744,10 +740,14 @@ export async function eventsReport(scope: ConversionsScope): Promise<EventsRepor
       count: num(r.n),
       previous: prev.get(`${r.name}|${r.source}`) ?? 0,
     })),
-    series: seriesOut,
+    series: series?.length
+      ? periodDays(scope).map((day) => ({ day, web: on(day, false), server: on(day, true) }))
+      : null,
     recent: recent.map((r) => ({
       at: r.createdAt.toISOString(),
       name: r.name,
+      label: TRACKING_EVENTS[r.name]?.label ?? r.name,
+      byStaff: r.by_staff,
       subject: r.subject,
       step: r.step,
       source: r.source,
@@ -767,6 +767,8 @@ export async function eventsReport(scope: ConversionsScope): Promise<EventsRepor
 export interface AttributionRow {
   key: string;
   visits: number;
+  /** Visits that converted. One visit can make several conversions */
+  converting: number;
   conversions: Record<string, number>;
   total: number;
   revenue: number;
@@ -777,65 +779,100 @@ export interface AttributionReport {
   sources: AttributionRow[];
   campaigns: AttributionRow[];
   landingPages: AttributionRow[];
-  /** Visits from ad clicks, by the click id they arrived with */
+  /** Visits from ads, by the click tag they arrived with (tracking/click-ids.ts isAdClick) */
   paidClicks: { type: string; visits: number; conversions: number }[];
 }
 
 const ATTRIBUTED = CONVERSIONS.filter((c) => c.name !== 'login');
 
+/** One way to group them, over the events and over the page views (aliased v) */
+type Grouping = { events: Prisma.Sql; views: Prisma.Sql };
+
 async function attributionBy(
   scope: ConversionsScope,
-  key: Prisma.Sql,
+  by: Grouping,
   limit: number
 ): Promise<AttributionRow[]> {
-  const now = filters(scope, 'now');
-  const rows = await prisma.$queryRaw<
-    { key: string | null; name: string; n: unknown; value: unknown }[]
-  >`
-    SELECT ${key} AS key, "name", COUNT(*) AS n, COALESCE(SUM("value"), 0) AS value
+  const [conversions, visits] = await Promise.all([
+    prisma.$queryRaw<{ key: string | null; name: string; n: unknown; value: unknown }[]>`
+    SELECT ${by.events} AS key, "name", COUNT(*) AS n, COALESCE(SUM("value"), 0) AS value
     FROM "TrackingEvent"
-    WHERE (("name" = 'session_start') OR ("category" = 'conversion' AND ${COUNTED_SQL} AND "name" <> 'login'))
-      AND ${now}
-    GROUP BY 1, 2`;
+    WHERE "category" = 'conversion' AND ${COUNTED_SQL} AND "name" <> 'login' AND ${realEvents(scope)}
+    GROUP BY 1, 2`,
+    visitsBy<{ key: string | null }>(scope, 'now', Prisma.sql`${by.views} AS key`),
+  ]);
   const out = new Map<string, AttributionRow>();
-  for (const r of rows) {
-    const k = r.key ?? '(not set)';
-    const row = out.get(k) ?? { key: k, visits: 0, conversions: {}, total: 0, revenue: 0 };
-    if (r.name === 'session_start') row.visits += num(r.n);
-    else {
-      row.conversions[r.name] = (row.conversions[r.name] ?? 0) + num(r.n);
-      row.total += num(r.n);
-      if (r.name === 'purchase') row.revenue += num(r.value);
-    }
-    out.set(k, row);
+  const rowOf = (name: string | null) => {
+    const key = name ?? '(not set)';
+    const row = out.get(key) ?? {
+      key,
+      visits: 0,
+      converting: 0,
+      conversions: {},
+      total: 0,
+      revenue: 0,
+    };
+    out.set(key, row);
+    return row;
+  };
+  for (const r of visits) {
+    Object.assign(rowOf(r.key), { visits: num(r.visits), converting: num(r.converting) });
+  }
+  for (const r of conversions) {
+    const row = rowOf(r.key);
+    row.conversions[r.name] = num(r.n);
+    row.total += num(r.n);
+    if (r.name === 'purchase') row.revenue += num(r.value);
   }
   return [...out.values()].sort((a, b) => b.total - a.total || b.visits - a.visits).slice(0, limit);
 }
 
 export async function attributionReport(scope: ConversionsScope): Promise<AttributionReport> {
-  const now = filters(scope, 'now');
-  const [sources, campaigns, landingPages, paid] = await Promise.all([
-    attributionBy(scope, Prisma.sql`${SOURCE_SQL} || ' / ' || ${MEDIUM_SQL}`, 30),
-    attributionBy(scope, Prisma.sql`"utmCampaign"`, 30),
-    attributionBy(scope, Prisma.sql`"landingPath"`, 30),
-    prisma.$queryRaw<{ type: string; visits: unknown; conversions: unknown }[]>`
-      SELECT "clickIdType" AS type,
-             COUNT(*) FILTER (WHERE "name" = 'session_start') AS visits,
-             COUNT(*) FILTER (WHERE "category" = 'conversion' AND ${COUNTED_SQL} AND "name" <> 'login') AS conversions
+  const [sources, campaigns, landingPages, adVisits, adConversions] = await Promise.all([
+    attributionBy(
+      scope,
+      {
+        events: Prisma.sql`${SOURCE_SQL} || ' / ' || ${MEDIUM_SQL}`,
+        views: Prisma.sql`${VIEW_SOURCE} || ' / ' || ${VIEW_MEDIUM}`,
+      },
+      30
+    ),
+    attributionBy(
+      scope,
+      { events: Prisma.sql`"utmCampaign"`, views: Prisma.sql`v."utmCampaign"` },
+      30
+    ),
+    attributionBy(
+      scope,
+      { events: Prisma.sql`"landingPath"`, views: Prisma.sql`v."landingPath"` },
+      30
+    ),
+    prisma.$queryRaw<{ type: string; n: unknown }[]>`
+      SELECT v."clickIdType" AS type, COUNT(DISTINCT v."sessionId") AS n
+      FROM "PageView" v
+      WHERE v."clickIdType" IS NOT NULL AND ${adClickSql('v')} AND ${viewFilters(scope)}
+      GROUP BY 1`,
+    prisma.$queryRaw<{ type: string; n: unknown }[]>`
+      SELECT "clickIdType" AS type, COUNT(*) AS n
       FROM "TrackingEvent"
-      WHERE "clickIdType" IS NOT NULL AND ${now}
-      GROUP BY 1 ORDER BY visits DESC`,
+      WHERE "clickIdType" IS NOT NULL AND ${adClickSql()} AND "category" = 'conversion'
+        AND ${COUNTED_SQL} AND "name" <> 'login' AND ${realEvents(scope)}
+      GROUP BY 1`,
   ]);
+  const count = (rows: { type: string; n: unknown }[], type: string) =>
+    num(rows.find((r) => r.type === type)?.n);
   return {
     conversions: ATTRIBUTED.map((c) => ({ name: c.name, label: c.label })),
     sources,
     campaigns: campaigns.filter((c) => c.key !== '(not set)'),
     landingPages,
-    paidClicks: paid.map((r) => ({
-      type: r.type,
-      visits: num(r.visits),
-      conversions: num(r.conversions),
-    })),
+    paidClicks: [...new Set([...adVisits, ...adConversions].map((r) => r.type))]
+      .map((type) => ({
+        type,
+        visits: count(adVisits, type),
+        conversions: count(adConversions, type),
+      }))
+      .sort((a, b) => b.visits - a.visits),
   };
 }
 
@@ -853,7 +890,7 @@ export interface TagHealthReport {
 }
 
 export async function tagHealthReport(scope: ConversionsScope): Promise<TagHealthReport> {
-  const now = filters(scope, 'now');
+  const now = realEvents(scope);
   const [checked, tags, consent, choices] = await Promise.all([
     prisma.$queryRaw<{ n: unknown }[]>`
       SELECT COUNT(*) AS n FROM "TrackingEvent" WHERE "name" = 'tag_check' AND ${now}`,

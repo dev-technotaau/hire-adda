@@ -1,10 +1,12 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useContext, type ReactNode } from 'react';
 import { ArrowDownRight, ArrowUpRight, Minus } from 'lucide-react';
 import { BarChart } from '@/components/charts';
 import { fmtNum, fmtPct } from '@/components/super-admin/resume-insights/Overview';
 import { Panel } from '@/components/super-admin/search-insights/Overview';
+import { CHOICE_LABEL, DEVICE_LABEL } from '@/components/super-admin/visits/labels';
+import { Comparable, fmtCount } from '@/components/super-admin/visits/viz';
 import type { ConversionsOverview } from '@/types/conversions';
 
 /* The validated categorical palette, in order (the same as the other insight
@@ -26,7 +28,8 @@ export const fmtInr = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')
 
 /** The change from the period before, with an arrow and words (never colour alone) */
 export function Change({ now, before }: { now: number; before: number }) {
-  if (!before && !now) return <span className="text-[var(--text-muted)]">—</span>;
+  const comparable = useContext(Comparable);
+  if (!comparable || (!before && !now)) return <span className="text-[var(--text-muted)]">—</span>;
   if (!before) return <span className="text-[var(--text-secondary)]">new</span>;
   const change = (now - before) / before;
   const pct = `${Math.abs(Math.round(change * 100))}%`;
@@ -58,14 +61,18 @@ export function Stat({ label, value, sub }: { label: string; value: ReactNode; s
   );
 }
 
-const CONSENT_LABEL: Record<string, string> = {
-  all: 'Accepted all',
-  analytics: 'Analytics only',
-  marketing: 'Marketing only',
-  none: 'Declined',
-  unset: 'Not chosen yet',
-  unknown: 'Unknown',
-};
+const ROLE_LABEL: Record<string, string> = { CANDIDATE: 'candidate', EMPLOYER: 'employer' };
+
+/** The visits that converted, of those that came: never over 100%, as conversions per visit could be */
+export function Converted({ visits, converting }: { visits: number; converting: number }) {
+  if (!visits) return <span className="text-[var(--text-muted)]">—</span>;
+  return (
+    <>
+      {fmtNum(converting)}{' '}
+      <span className="text-xs text-[var(--text-muted)]">({fmtPct(converting / visits)})</span>
+    </>
+  );
+}
 
 /** The overview: visits, conversions against the period before, by day, by source. */
 export default function Overview({ data }: { data: ConversionsOverview }) {
@@ -77,6 +84,17 @@ export default function Overview({ data }: { data: ConversionsOverview }) {
     ...Object.fromEntries(CHART_SERIES.map((k) => [k, d.conversions[k] ?? 0])),
   }));
   const consentTotal = data.consent.reduce((s, c) => s + c.visits, 0);
+  const comparable = useContext(Comparable);
+  /** The change beside what else there is to say, or that alone */
+  const sub = (now: number, before: number, more?: string) =>
+    comparable ? (
+      <>
+        <Change now={now} before={before} />
+        {more && ` · ${more}`}
+      </>
+    ) : (
+      more
+    );
 
   return (
     <div className="space-y-6">
@@ -84,60 +102,52 @@ export default function Overview({ data }: { data: ConversionsOverview }) {
         <Stat
           label="Visits"
           value={fmtNum(data.visits)}
-          sub={
-            <>
-              <Change now={data.visits} before={data.previousVisits} /> · {fmtNum(data.visitors)}{' '}
-              different visitors (with consent)
-            </>
-          }
+          sub={sub(
+            data.visits,
+            data.previousVisits,
+            `${fmtCount(data.visitors, 'person', 'people')} among those who allow cookies`,
+          )}
         />
         <Stat
-          label="Conversion rate"
+          label="Visits that converted"
           value={fmtPct(data.conversionRate)}
-          sub="main conversions per visit"
+          sub={`${fmtNum(data.convertingVisits)} of ${fmtNum(data.visits)}: any conversion below but signing in`}
         />
         <Stat
           label="Sign-ups"
           value={fmtNum(n('sign_up'))}
-          sub={
-            <>
-              <Change now={n('sign_up')} before={prev('sign_up')} />
-              {data.signUpsByRole.length > 0 &&
-                ` · ${data.signUpsByRole
-                  .map((r) => `${fmtNum(r.count)} ${r.role.toLowerCase()}`)
-                  .join(', ')}`}
-            </>
-          }
+          sub={sub(
+            n('sign_up'),
+            prev('sign_up'),
+            data.signUpsByRole
+              .map((r) => fmtCount(r.count, ROLE_LABEL[r.role] ?? r.role.toLowerCase()))
+              .join(', '),
+          )}
         />
         <Stat
           label="Revenue"
           value={fmtInr(data.revenue)}
-          sub={
-            <>
-              <Change now={data.revenue} before={data.previousRevenue} /> · {fmtNum(n('purchase'))}{' '}
-              purchases
-            </>
-          }
+          sub={sub(data.revenue, data.previousRevenue, fmtCount(n('purchase'), 'purchase'))}
         />
         <Stat
           label="Job applications"
           value={fmtNum(n('application_submitted'))}
-          sub={<Change now={n('application_submitted')} before={prev('application_submitted')} />}
+          sub={sub(n('application_submitted'), prev('application_submitted'), 'on Hire Adda')}
         />
         <Stat
           label="Jobs posted"
           value={fmtNum(n('job_posted'))}
-          sub={<Change now={n('job_posted')} before={prev('job_posted')} />}
+          sub={sub(n('job_posted'), prev('job_posted'), 'by employers')}
         />
         <Stat
           label="Leads"
           value={fmtNum(n('generate_lead'))}
-          sub={<Change now={n('generate_lead')} before={prev('generate_lead')} />}
+          sub={sub(n('generate_lead'), prev('generate_lead'), 'enquiry forms sent')}
         />
         <Stat
           label="Calls and WhatsApp"
           value={fmtNum(n('call_click') + n('whatsapp_click'))}
-          sub={`${fmtNum(n('call_click'))} calls · ${fmtNum(n('whatsapp_click'))} WhatsApp · ${fmtNum(n('email_click'))} emails · ${fmtNum(n('whatsapp_channel_click'))} WhatsApp channel`}
+          sub={`${fmtCount(n('call_click'), 'call')} · ${fmtNum(n('whatsapp_click'))} WhatsApp. Also ${fmtCount(n('email_click'), 'email')}, ${fmtNum(n('whatsapp_channel_click'))} to the WhatsApp channel`}
         />
       </div>
 
@@ -170,7 +180,7 @@ export default function Overview({ data }: { data: ConversionsOverview }) {
 
       <Panel
         title="Every conversion"
-        note="Counted from the API's record where the API knows for certain (marked API), otherwise from the browser. “Browser saw” is how many of the API's the tags in the browser also caught: what ad blockers and closed tabs cost the ad platforms."
+        note="Counted from the API's record where the API knows for certain (marked API), otherwise from the browser. What staff do is left out. “Browser saw” is how many of the API's the tags in the browser also caught: what ad blockers and closed tabs cost the ad platforms (— where no browser reports it)."
       >
         <div className="-mx-4 overflow-x-auto sm:mx-0">
           <table className="w-full min-w-[640px]">
@@ -178,7 +188,7 @@ export default function Overview({ data }: { data: ConversionsOverview }) {
               <tr>
                 <th className={th}>Conversion</th>
                 <th className={`${th} text-right`}>Count</th>
-                <th className={th}>Change</th>
+                {comparable && <th className={th}>Change</th>}
                 <th className={`${th} text-right`}>Value</th>
                 <th className={th}>Counted by</th>
                 <th className={`${th} text-right`}>Browser saw</th>
@@ -194,14 +204,13 @@ export default function Overview({ data }: { data: ConversionsOverview }) {
                         main
                       </span>
                     )}
-                    <span className="block font-mono text-[11px] text-[var(--text-muted)]">
-                      {c.name}
-                    </span>
                   </td>
                   <td className={`${td} text-right tabular-nums`}>{fmtNum(c.count)}</td>
-                  <td className={`${td} text-xs`}>
-                    <Change now={c.count} before={c.previous} />
-                  </td>
+                  {comparable && (
+                    <td className={`${td} text-xs`}>
+                      <Change now={c.count} before={c.previous} />
+                    </td>
+                  )}
                   <td className={`${td} text-right tabular-nums`}>
                     {c.value ? fmtInr(c.value) : '—'}
                   </td>
@@ -220,33 +229,33 @@ export default function Overview({ data }: { data: ConversionsOverview }) {
         </div>
       </Panel>
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Panel
           title="Where conversions came from"
-          note="The visit's campaign source (utm_source), else the site that sent it, else direct. Login is left out."
+          note="The visit's campaign source (utm_source), else the site that sent it, else direct. One visit can make several conversions. Signing in isn't one."
         >
           {data.topSources.length ? (
             <div className="-mx-4 overflow-x-auto sm:mx-0">
-              <table className="w-full min-w-[420px]">
+              <table className="w-full min-w-[400px]">
                 <thead className="bg-[var(--bg-secondary)]">
                   <tr>
                     <th className={th}>Source / medium</th>
                     <th className={`${th} text-right`}>Visits</th>
+                    <th className={`${th} text-right`}>Converted</th>
                     <th className={`${th} text-right`}>Conversions</th>
-                    <th className={`${th} text-right`}>Rate</th>
                   </tr>
                 </thead>
                 <tbody>
                   {data.topSources.map((s) => (
                     <tr key={`${s.source}|${s.medium}`} className="border-t border-[var(--border)]">
-                      <td className={td}>
+                      <td className={`${td} [overflow-wrap:anywhere]`}>
                         {s.source} <span className="text-[var(--text-muted)]">/ {s.medium}</span>
                       </td>
                       <td className={`${td} text-right tabular-nums`}>{fmtNum(s.visits)}</td>
-                      <td className={`${td} text-right tabular-nums`}>{fmtNum(s.conversions)}</td>
-                      <td className={`${td} text-right tabular-nums`}>
-                        {s.visits ? fmtPct(s.conversions / s.visits) : '—'}
+                      <td className={`${td} text-right whitespace-nowrap tabular-nums`}>
+                        <Converted visits={s.visits} converting={s.converting} />
                       </td>
+                      <td className={`${td} text-right tabular-nums`}>{fmtNum(s.conversions)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -264,10 +273,12 @@ export default function Overview({ data }: { data: ConversionsOverview }) {
                 <tbody>
                   {data.devices.map((d) => (
                     <tr key={d.device} className="border-t border-[var(--border)] first:border-t-0">
-                      <td className={`${td} capitalize`}>{d.device}</td>
-                      <td className={`${td} text-right tabular-nums`}>{fmtNum(d.visits)} visits</td>
+                      <td className={td}>{DEVICE_LABEL[d.device] ?? d.device}</td>
                       <td className={`${td} text-right tabular-nums`}>
-                        {fmtNum(d.conversions)} conversions
+                        {d.visits ? fmtCount(d.visits, 'visit') : '—'}
+                      </td>
+                      <td className={`${td} text-right tabular-nums`}>
+                        {fmtCount(d.conversions, 'conversion')}
                       </td>
                     </tr>
                   ))}
@@ -278,8 +289,8 @@ export default function Overview({ data }: { data: ConversionsOverview }) {
             )}
           </Panel>
           <Panel
-            title="Cookie choices at the start of a visit"
-            note="Tags that need consent load only for those who gave it. A visit without consent is still counted here, without anything that identifies it."
+            title="Cookie choices"
+            note="The choice each visit ended with. Tags that need consent load only for those who gave it. A visit without consent is still counted here, without anything that identifies it."
           >
             {data.consent.length ? (
               <ul className="space-y-2">
@@ -289,7 +300,7 @@ export default function Overview({ data }: { data: ConversionsOverview }) {
                     <li key={c.choice}>
                       <div className="flex justify-between text-xs">
                         <span className="text-[var(--text)]">
-                          {CONSENT_LABEL[c.choice] ?? c.choice}
+                          {CHOICE_LABEL[c.choice] ?? c.choice}
                         </span>
                         <span className="text-[var(--text-secondary)] tabular-nums">
                           {fmtNum(c.visits)} · {fmtPct(share)}

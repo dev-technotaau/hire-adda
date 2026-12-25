@@ -3,7 +3,7 @@
 /**
  * HomeJobCard — a polished, enterprise-grade job card used ONLY by the homepage
  * "Latest Jobs" section. It reuses the EXACT same behaviour as the shared
- * PublicJobCard (auth-gated apply/save via useAuthGate, salary computation,
+ * PublicJobCard (apply/save via usePublicJobActions, salary computation,
  * new/hot/quick-apply flags, detail href) — only the LAYOUT is redesigned into
  * a clean vertical card that stays readable in the narrow 3-column homepage
  * grid (the shared card's horizontal split wrapped badly there). The shared
@@ -29,11 +29,10 @@ import {
 import Button from '@/components/ui/Button';
 import { JOB_TYPE_LABELS, WORK_MODE_LABELS } from '@/constants/enums';
 import { formatSalaryAsLPA } from '@/utils/format';
-import { formatRelativeDate, formatSalaryRange, truncate, jobPostedAt } from '@/lib/utils';
+import { cn, formatRelativeDate, formatSalaryRange, truncate, jobPostedAt } from '@/lib/utils';
 import { useClock } from '@/hooks/use-clock';
 import { htmlToText } from '@/lib/html-text';
-import { useAuthGate } from '@/hooks/use-auth-gate';
-import { candidateApplyHref } from '@/lib/job-apply';
+import { usePublicJobActions } from '@/hooks/use-public-job-actions';
 import { analytics } from '@/lib/analytics/track';
 import { experienceText, isExternalJob, jobTypeKnown, sourceLogoOf } from '@/lib/external-jobs';
 import SourceLogo from '@/components/jobs/SourceLogo';
@@ -61,7 +60,7 @@ function jobDetailHref(job: PublicJobCardData): string {
 }
 
 export default function HomeJobCard({ job, isGuest }: Props) {
-  const { gatedAction, isAuthenticated } = useAuthGate();
+  const { isAuthenticated, apply, toggleSave, isSaved, isSaving } = usePublicJobActions();
   const guest = isGuest ?? !isAuthenticated;
 
   const showLPA = (job.currency || 'INR').toUpperCase() === 'INR' && job.salaryType === 'ANNUAL';
@@ -78,17 +77,15 @@ export default function HomeJobCard({ job, isGuest }: Props) {
   const canQuickApply = !external && job.applyMethod === 'IN_PLATFORM';
 
   const handleApply = () => {
-    if (guest && gatedAction('apply', { redirectTo: jobDetailHref(job) })) return;
-    // Signed in: the candidate job page opens the apply flow.
-    analytics.track({
-      name: 'job_apply_click',
-      props: { jobId: job.id, origin: 'NATIVE', surface: 'card' },
-    });
-    window.location.href = candidateApplyHref(job.id);
+    if (!guest) {
+      analytics.track({
+        name: 'job_apply_click',
+        props: { jobId: job.id, origin: 'NATIVE', surface: 'card' },
+      });
+    }
+    apply(job.id);
   };
-  const handleSave = () => {
-    if (guest && gatedAction('save', { redirectTo: jobDetailHref(job) })) return;
-  };
+  const saved = isSaved(job.id);
 
   const salaryNumMin =
     typeof job.salaryMin === 'string' ? Number(job.salaryMin) : (job.salaryMin ?? null);
@@ -192,11 +189,18 @@ export default function HomeJobCard({ job, isGuest }: Props) {
 
         <button
           type="button"
-          onClick={handleSave}
-          aria-label={guest ? 'Sign in to save' : 'Save job'}
-          className="hover:text-primary -mt-1 -mr-1 flex-none cursor-pointer rounded-lg p-2 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-secondary)] max-[360px]:ml-auto"
+          onClick={() => toggleSave(job.id)}
+          disabled={isSaving(job.id)}
+          aria-label={
+            guest ? 'Sign in to save' : saved ? 'Remove from your saved jobs' : 'Save job'
+          }
+          aria-pressed={guest ? undefined : saved}
+          className={cn(
+            'hover:text-primary -mt-1 -mr-1 flex-none cursor-pointer rounded-lg p-2 transition-colors hover:bg-[var(--bg-secondary)] max-[360px]:ml-auto',
+            saved ? 'text-primary' : 'text-[var(--text-muted)]',
+          )}
         >
-          <Bookmark className="h-5 w-5" />
+          <Bookmark className={cn('h-5 w-5', saved && 'fill-current')} />
         </button>
       </div>
 

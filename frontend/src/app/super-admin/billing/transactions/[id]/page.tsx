@@ -26,6 +26,7 @@ import Can from '@/components/common/Can';
 import Select from '@/components/ui/Select';
 import { superAdminBillingService } from '@/services/super-admin-billing.service';
 import { formatPaise } from '@/types/billing';
+import { orderPlanName } from '@/lib/plan-terms';
 import { PERM } from '@/constants/permissions';
 import { useListHref } from '@/hooks/use-url-state';
 
@@ -59,6 +60,7 @@ interface AdminPaymentDetail {
     receiptNumber: string | null;
     totalPaise: number;
     plan?: { code: string; name: string };
+    termMonths?: number | null;
     user?: { id: string; email: string };
   };
   refunds?: Array<{
@@ -393,7 +395,7 @@ export default function SuperAdminTransactionDetailPage() {
                   '—'
                 ),
               },
-              { label: 'Plan', value: payment.order?.plan?.name ?? '—' },
+              { label: 'Plan', value: orderPlanName(payment.order) ?? '—' },
               {
                 label: 'User',
                 value: payment.order?.user?.email ? (

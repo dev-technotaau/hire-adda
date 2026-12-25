@@ -12,6 +12,10 @@
  *   - script errors, rage clicks, dead clicks
  *   - a slow page (Google's Web Vitals)
  *
+ * Automated visits don't count (tracking/real-visits.ts): before 24 Dec 2026
+ * their coming and going raised most of the alerts. Only the tracker's own
+ * rule takes every page view.
+ *
  * One alert per rule and thing (`<rule>:<subject>`). Staff acknowledge,
  * snooze or resolve it (/super-admin/conversions, Needs attention); a
  * snoozed alert stays quiet until its time; a resolved one opens again if it
@@ -22,11 +26,12 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../../config/prisma';
 import logger from '../../config/logger';
 import { CONVERSIONS } from '../catalog';
+import { realVisit } from '../real-visits';
+import { DAY_MS, conversionsScopeOf } from '../scope';
 import { KEY_PAGE_LABEL } from './ctas';
-import { KEY_PAGE_TYPES, num, numOrNull, p75 } from './sql';
+import { KEY_PAGE_TYPES, convertedCte, num, numOrNull, p75, viewFilters } from './sql';
 
 const HOUR_MS = 60 * 60 * 1000;
-const DAY_MS = 24 * HOUR_MS;
 type Raw = Record<string, unknown>;
 
 export type Severity = 'critical' | 'warning' | 'info';
@@ -52,7 +57,7 @@ export const ATTENTION_RULES: Array<{ rule: string; label: string; watches: stri
   {
     rule: 'traffic_spike',
     label: 'Visits jumping',
-    watches: 'Three times the usual visits in a day: a campaign, a mention, or robots.',
+    watches: 'Three times the usual visits in a day: a campaign or a mention, usually.',
   },
   {
     rule: 'tracking_silent',
@@ -123,6 +128,8 @@ export async function evaluateAttention(now = new Date()): Promise<AlertCandidat
   const eightDays = new Date(now.getTime() - 8 * DAY_MS);
   const threeHours = new Date(now.getTime() - 3 * HOUR_MS);
   const out: AlertCandidate[] = [];
+  const since = (from: Date) =>
+    conversionsScopeOf({ from: from.toISOString(), to: now.toISOString() });
 
   const [
     traffic,
@@ -141,7 +148,7 @@ export async function evaluateAttention(now = new Date()): Promise<AlertCandidat
     prisma.$queryRaw<Raw[]>`
       SELECT COUNT(DISTINCT v."sessionId") FILTER (WHERE v."createdAt" >= ${day})::int AS today,
              COUNT(DISTINCT v."sessionId") FILTER (WHERE v."createdAt" < ${day})::int AS week
-      FROM "PageView" v WHERE v."createdAt" >= ${eightDays} AND v."createdAt" < ${now}`,
+      FROM "PageView" v WHERE ${viewFilters(since(eightDays))}`,
     prisma.$queryRaw<Raw[]>`
       SELECT COUNT(*) FILTER (WHERE v."createdAt" >= ${threeHours})::int AS recent,
              COUNT(*) FILTER (WHERE v."createdAt" < ${day})::int AS week
@@ -150,20 +157,20 @@ export async function evaluateAttention(now = new Date()): Promise<AlertCandidat
       SELECT v."route" AS key,
              COUNT(*) FILTER (WHERE v."createdAt" >= ${week})::int AS now,
              COUNT(*) FILTER (WHERE v."createdAt" < ${week})::int AS before
-      FROM "PageView" v WHERE v."createdAt" >= ${twoWeeks} AND v."createdAt" < ${now}
+      FROM "PageView" v WHERE ${viewFilters(since(twoWeeks))}
       GROUP BY 1 HAVING COUNT(*) FILTER (WHERE v."createdAt" < ${week}) >= 100`,
     prisma.$queryRaw<Raw[]>`
       SELECT v."channel" AS key,
              COUNT(DISTINCT v."sessionId") FILTER (WHERE v."createdAt" >= ${week})::int AS now,
              COUNT(DISTINCT v."sessionId") FILTER (WHERE v."createdAt" < ${week})::int AS before
-      FROM "PageView" v WHERE v."createdAt" >= ${twoWeeks} AND v."createdAt" < ${now}
+      FROM "PageView" v WHERE ${viewFilters(since(twoWeeks))}
       GROUP BY 1`,
     prisma.$queryRaw<Raw[]>`
       SELECT v."pageType" AS key,
              COUNT(*) FILTER (WHERE v."createdAt" >= ${week})::int AS now,
              COUNT(*) FILTER (WHERE v."createdAt" < ${week})::int AS before
       FROM "PageView" v
-      WHERE v."createdAt" >= ${twoWeeks} AND v."createdAt" < ${now}
+      WHERE ${viewFilters(since(twoWeeks))}
         AND v."pageType" IN (${Prisma.join([...KEY_PAGE_TYPES])})
       GROUP BY 1`,
     prisma.$queryRaw<Raw[]>`
@@ -177,26 +184,29 @@ export async function evaluateAttention(now = new Date()): Promise<AlertCandidat
           ' OR '
         )})
         AND COALESCE(e."props"->>'byStaff', 'false') <> 'true'
+        AND ${realVisit(since(twoWeeks), Prisma.sql`e."sessionId"`)}
       GROUP BY 1`,
     prisma.$queryRaw<Raw[]>`
-      WITH sv AS (
+      WITH ${convertedCte(since(week))},
+      sv AS (
         SELECT v."sessionId", COUNT(*)::int AS n, SUM(v."activeMs")::bigint AS a
-        FROM "PageView" v WHERE v."createdAt" >= ${week} AND v."createdAt" < ${now}
+        FROM "PageView" v WHERE ${viewFilters(since(week))}
         GROUP BY 1
       )
       SELECT v."route" AS key, COUNT(*)::int AS entries,
-             COUNT(*) FILTER (WHERE sv.n = 1 AND sv.a < 10000)::int AS bounces
+             COUNT(*) FILTER (WHERE sv.n = 1 AND sv.a < 10000 AND cs."sessionId" IS NULL)::int AS bounces
       FROM "PageView" v JOIN sv ON sv."sessionId" = v."sessionId"
-      WHERE v."createdAt" >= ${week} AND v."createdAt" < ${now} AND v."entry"
+      LEFT JOIN cs ON cs."sessionId" = v."sessionId"
+      WHERE ${viewFilters(since(week))} AND v."entry"
       GROUP BY 1 HAVING COUNT(*) >= 50`,
     prisma.$queryRaw<Raw[]>`
       SELECT v."path" AS key, COUNT(*)::int AS views
       FROM "PageView" v
-      WHERE v."createdAt" >= ${week} AND v."createdAt" < ${now} AND v."status" = 404
+      WHERE ${viewFilters(since(week))} AND v."status" = 404
       GROUP BY 1 HAVING COUNT(*) >= 10 ORDER BY views DESC LIMIT 15`,
     prisma.$queryRaw<Raw[]>`
       SELECT v."route" AS key, SUM(v."jsErrors")::int AS errors, COUNT(*)::int AS views
-      FROM "PageView" v WHERE v."createdAt" >= ${day} AND v."createdAt" < ${now}
+      FROM "PageView" v WHERE ${viewFilters(since(day))}
       GROUP BY 1 HAVING SUM(v."jsErrors") >= 20 ORDER BY errors DESC LIMIT 15`,
     prisma.$queryRaw<Raw[]>`
       SELECT c."path", COALESCE(c."label", c."element", 'something') AS what, COUNT(*)::int AS clicks
@@ -210,9 +220,9 @@ export async function evaluateAttention(now = new Date()): Promise<AlertCandidat
       GROUP BY 1, 2 HAVING COUNT(*) >= 30 ORDER BY clicks DESC LIMIT 15`,
     prisma.$queryRaw<Raw[]>`
       SELECT v."route" AS key, COUNT(v."lcpMs")::int AS samples,
-             ${p75(Prisma.sql`v."lcpMs"`)} AS lcp, ${p75(Prisma.sql`v."inpMs"`)} AS inp,
-             ${p75(Prisma.sql`v."cls"`)} AS cls
-      FROM "PageView" v WHERE v."createdAt" >= ${week} AND v."createdAt" < ${now}
+             ${p75(Prisma.sql`v."lcpMs"`, 20)} AS lcp, ${p75(Prisma.sql`v."inpMs"`, 20)} AS inp,
+             ${p75(Prisma.sql`v."cls"`, 20)} AS cls
+      FROM "PageView" v WHERE ${viewFilters(since(week))}
       GROUP BY 1 HAVING COUNT(v."lcpMs") >= 20`,
   ]);
 
@@ -237,7 +247,7 @@ export async function evaluateAttention(now = new Date()): Promise<AlertCandidat
       severity: 'info',
       subject: null,
       title: `Visits ${Math.round(today / usual)}× the usual in the last 24 hours`,
-      detail: `${today} visits against ${Math.round(usual)} a day the week before: a campaign or a mention, or robots (check Traffic by channel and Geography).`,
+      detail: `${today} visits against ${Math.round(usual)} a day the week before: a campaign or a mention, usually (Traffic by channel and Geography show where from).`,
       metric: today,
       baseline: Math.round(usual),
     });
@@ -328,7 +338,7 @@ export async function evaluateAttention(now = new Date()): Promise<AlertCandidat
       severity: share >= 0.9 ? 'critical' : 'warning',
       subject: String(r.key),
       title: `${String(r.key)}: ${pct(share)} of visits leave at once`,
-      detail: `${num(r.bounces)} of ${entries} visits that began here this week left within 10 seconds without opening another page.`,
+      detail: `${num(r.bounces)} of ${entries} visits that began here this week left within 10 seconds, without opening another page or converting.`,
       metric: share,
       baseline: 0.75,
     });

@@ -13,12 +13,6 @@ export const suspendUserSchema = z.object({
   }),
 });
 
-export const analyticsQuerySchema = z.object({
-  query: z.object({
-    period: z.enum(['week', 'month', 'quarter']).default('month'),
-  }),
-});
-
 export const auditLogQuerySchema = z.object({
   query: z.object({
     action: z.string().optional(),

@@ -18,15 +18,13 @@
  * on the route (5-minute TTL).
  */
 import { prisma } from '../config/prisma';
-import { OrderStatus, PlanBillingCycle, SubscriptionStatus, type Prisma } from '@prisma/client';
+import { OrderStatus, PlanBillingCycle, Prisma, SubscriptionStatus } from '@prisma/client';
+import { addDays, indiaDay, startOfIndiaDay } from '../community/india-time';
+import { indiaDayOf } from '../staff-dashboard/counts';
 import { listOrderBy, type ListSort } from '../utils/list-sort';
 
 const MONTH_DAYS = 30;
 const MS_PER_DAY = 86_400_000;
-
-function startOfDayUTC(d: Date = new Date()): Date {
-  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
-}
 
 // =====================================================================
 // MRR / ARR
@@ -87,15 +85,17 @@ async function totalRevenuePaiseSince(since: Date): Promise<number> {
 }
 
 async function payingUsersSince(since: Date): Promise<number> {
-  const distinct = await prisma.payment.findMany({
+  const payments = await prisma.payment.findMany({
     where: {
       status: 'CAPTURED',
       capturedAt: { gte: since },
     },
-    distinct: ['userId'],
-    select: { userId: true },
+    distinct: ['userId', 'orderId'],
+    select: { userId: true, orderId: true },
   });
-  return distinct.length;
+  // A payment whose account has been deleted counts by its order: together
+  // they would be one payer, with everybody's money
+  return new Set(payments.map((p) => p.userId ?? p.orderId)).size;
 }
 
 async function computeChurnPercent(): Promise<number> {
@@ -129,27 +129,21 @@ interface RevenuePoint {
   count: number;
 }
 
+/**
+ * India's days, today last. They were UTC's: money taken before 5:30 in the
+ * morning was yesterday's, on "Today", "Yesterday" and the chart.
+ */
 async function dailyRevenueSeries(days: number = 30): Promise<RevenuePoint[]> {
-  const series: RevenuePoint[] = [];
-  const today = startOfDayUTC();
-  for (let i = days - 1; i >= 0; i--) {
-    const dayStart = new Date(today.getTime() - i * MS_PER_DAY);
-    const dayEnd = new Date(dayStart.getTime() + MS_PER_DAY);
-    const agg = await prisma.payment.aggregate({
-      where: {
-        status: 'CAPTURED',
-        capturedAt: { gte: dayStart, lt: dayEnd },
-      },
-      _sum: { capturedPaise: true },
-      _count: { _all: true },
-    });
-    series.push({
-      date: dayStart.toISOString().slice(0, 10),
-      paise: agg._sum.capturedPaise ?? 0,
-      count: agg._count._all ?? 0,
-    });
-  }
-  return series;
+  const today = indiaDay();
+  const list = Array.from({ length: days }, (_, i) => addDays(today, i + 1 - days));
+  const rows = await prisma.$queryRaw<RevenuePoint[]>`
+    SELECT ${indiaDayOf(Prisma.sql`p."capturedAt"`)} AS "date",
+           COALESCE(SUM(p."capturedPaise"), 0)::float8 AS "paise", COUNT(*)::int AS "count"
+    FROM "Payment" p
+    WHERE p."status" = 'CAPTURED' AND p."capturedAt" >= ${startOfIndiaDay(list[0])}
+    GROUP BY 1`;
+  const byDay = new Map(rows.map((r) => [r.date, r]));
+  return list.map((date) => byDay.get(date) ?? { date, paise: 0, count: 0 });
 }
 
 // =====================================================================

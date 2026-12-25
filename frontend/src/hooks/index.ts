@@ -8,7 +8,7 @@ export {
   useMyJobs,
   useJobApplications,
   useApplyJob,
-  useToggleSaveJob,
+  useSaveJob,
   useWithdrawApplication,
   useUpdateApplicationStatus,
 } from './use-jobs';

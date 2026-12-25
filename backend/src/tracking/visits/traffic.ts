@@ -6,13 +6,16 @@
  * A visit is a session (with analytics consent the visit's id, without it the
  * page load's), "engaged" as GA4 counts it: two pages or more, 10 seconds in
  * use, or a conversion. People are counted only where they allowed it.
+ * Automated visits are left out unless asked for (tracking/real-visits.ts).
  */
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../config/prisma';
+import { realVisit } from '../real-visits';
+import { TZ, type Period } from '../scope';
 import {
-  TZ,
   VIEW_DAY,
   change,
+  cookieChoicesSql,
   num,
   periodDays,
   rate,
@@ -72,6 +75,7 @@ export interface TrafficReport {
   systems: Array<{ key: string; sessions: number }>;
   countries: Array<{ key: string; sessions: number }>;
   pageTypes: Array<{ key: string; views: number; activeMs: number | null }>;
+  /** The cookie choice each visit ended with (as the overview counts them) */
   consent: Array<{ key: string; sessions: number }>;
   /** Right now (as of the report, at most a minute old): whatever the period */
   live: LiveNow;
@@ -87,12 +91,18 @@ export interface LiveNow {
   channels: Array<{ key: string; visits: number }>;
 }
 
-/** Who is on the site now: the last 5 minutes' visits and the last 30 minutes' page views */
-export async function liveNow(now = new Date()): Promise<LiveNow> {
+/**
+ * Who is on the site now: the last 5 minutes' visits and the last 30 minutes'
+ * page views. Without the automated ones, a visit shows once its visitor has
+ * moved, touched or clicked something.
+ */
+export async function liveNow(visits: VisitsScope['visits'], now = new Date()): Promise<LiveNow> {
   const five = new Date(now.getTime() - 5 * 60_000);
   const thirty = new Date(now.getTime() - 30 * 60_000);
+  const threeHours = new Date(now.getTime() - 3 * 60 * 60_000);
   const recent = Prisma.sql`(v."createdAt" >= ${five} OR v."leftAt" >= ${five})`;
-  const window = Prisma.sql`v."createdAt" >= ${new Date(now.getTime() - 3 * 60 * 60_000)}`;
+  const span = { from: threeHours, to: now, prevFrom: threeHours, prevTo: threeHours, visits };
+  const window = Prisma.sql`v."createdAt" >= ${threeHours} AND ${realVisit(span, Prisma.sql`v."sessionId"`)}`;
   const [counts, minutes, pages, channels] = await Promise.all([
     prisma.$queryRaw<Array<Record<string, unknown>>>`
       SELECT COUNT(DISTINCT v."sessionId") FILTER (WHERE ${recent})::int AS active,
@@ -100,7 +110,7 @@ export async function liveNow(now = new Date()): Promise<LiveNow> {
       FROM "PageView" v WHERE ${window}`,
     prisma.$queryRaw<Array<Record<string, unknown>>>`
       SELECT date_trunc('minute', v."createdAt") AS minute, COUNT(*)::int AS views
-      FROM "PageView" v WHERE v."createdAt" >= ${thirty} AND v."createdAt" < ${now}
+      FROM "PageView" v WHERE ${window} AND v."createdAt" >= ${thirty} AND v."createdAt" < ${now}
       GROUP BY 1`,
     prisma.$queryRaw<Array<Record<string, unknown>>>`
       SELECT v."path", COUNT(DISTINCT v."sessionId")::int AS visits
@@ -128,7 +138,7 @@ export async function liveNow(now = new Date()): Promise<LiveNow> {
 }
 
 /** One row per visit in the period, with whether it converted */
-function sessionsCte(scope: VisitsScope, period: 'now' | 'before') {
+function sessionsCte(scope: VisitsScope, period: Period) {
   return Prisma.sql`
     s AS (
       SELECT v."sessionId",
@@ -145,7 +155,7 @@ function sessionsCte(scope: VisitsScope, period: 'now' | 'before') {
     c AS (SELECT DISTINCT "sessionId" FROM (${sessionConversionsSql(scope, period)}) x)`;
 }
 
-async function kpis(scope: VisitsScope, period: 'now' | 'before'): Promise<TrafficKpis> {
+async function kpis(scope: VisitsScope, period: Period): Promise<TrafficKpis> {
   const from = period === 'now' ? scope.from : scope.prevFrom;
   const [row] = await prisma.$queryRaw<Array<Record<string, unknown>>>`
     WITH ${sessionsCte(scope, period)}
@@ -269,8 +279,8 @@ export async function trafficReport(scope: VisitsScope): Promise<TrafficReport> 
         SELECT v."pageType" AS key, COUNT(*)::int AS views, AVG(v."activeMs")::float AS active
         FROM "PageView" v WHERE ${viewFilters(scope)}
         GROUP BY 1 ORDER BY views DESC`,
-    split(scope, Prisma.sql`v."level"`),
-    liveNow(),
+    prisma.$queryRaw<{ choice: string | null; n: unknown }[]>`${cookieChoicesSql(scope)}`,
+    liveNow(scope.visits),
   ]);
 
   const byDay = new Map(dayRows.map((r) => [String(r.day), r]));
@@ -318,7 +328,7 @@ export async function trafficReport(scope: VisitsScope): Promise<TrafficReport> 
       views: num(r.views),
       activeMs: r.active === null ? null : num(r.active),
     })),
-    consent,
+    consent: consent.map((r) => ({ key: r.choice ?? 'unknown', sessions: num(r.n) })),
     live,
   };
 }

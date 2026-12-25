@@ -15,14 +15,10 @@ import type {
   UpdateCompanyRequest,
 } from '@/types/employer';
 import type {
-  AdminStats,
-  RecentActivity,
   UserListItem,
   UserDetail,
   AuditLog,
   AuditLogFilters,
-  AnalyticsData,
-  AnalyticsFilters,
   SuspendUserRequest,
   UpdateUserRoleRequest,
   FlagJobRequest,
@@ -31,110 +27,19 @@ import type {
   UpdateUserProfileRequest,
   AdminResetPasswordRequest,
   UserSession,
-  DailyActiveUsersData,
   AdminApplication,
   ApplicationStats,
   ExportJob,
   JobApplication,
   JobPost,
   VerificationRequest,
-  OnlineStats,
-  TrendingData,
-  KafkaDlqMessage,
-  HealthReadyResponse,
 } from '@/types/admin';
 import type { Job } from '@/types/job';
 import type { AnonymousState } from '@/types/anonymous-profile';
 import type { JobReviewQueuePage } from '@/types/job-review';
 import type { FeatureFlags } from '@/types/feature-flag';
 
-interface RawStatsData {
-  users?: {
-    total?: number;
-    candidates?: number;
-    employers?: number;
-    admins?: number;
-    newThisWeek?: number;
-    newThisMonth?: number;
-    activeThisWeek?: number;
-  };
-  jobs?: {
-    total?: number;
-    active?: number;
-    expired?: number;
-    newThisWeek?: number;
-    newThisMonth?: number;
-    /** The external jobs engine's jobs, apart from employers' (the fields above) */
-    external?: { total?: number; active?: number; newThisWeek?: number };
-  };
-  applications?: { total?: number; thisWeek?: number; conversionRate?: number };
-  verifications?: { pending?: number; approved?: number; rejected?: number };
-  totalUsers?: number;
-  totalCandidates?: number;
-  totalEmployers?: number;
-  totalJobs?: number;
-  activeJobs?: number;
-  totalApplications?: number;
-  newUsersToday?: number;
-  newUsersThisWeek?: number;
-  newUsersThisMonth?: number;
-  pendingVerifications?: number;
-  topSkills?: Array<{ skill: string; count: number }>;
-  topLocations?: Array<{ location: string; count: number }>;
-  registrationTrends?: Array<{ date: string; count: number }>;
-}
-
-function transformStats(body: ApiResponse<RawStatsData>): ApiResponse<AdminStats> {
-  const d = body.data;
-  return {
-    ...body,
-    data: {
-      totalUsers: d?.users?.total ?? d?.totalUsers ?? 0,
-      totalCandidates: d?.users?.candidates ?? d?.totalCandidates ?? 0,
-      totalEmployers: d?.users?.employers ?? d?.totalEmployers ?? 0,
-      totalJobs: d?.jobs?.total ?? d?.totalJobs ?? 0,
-      activeJobs: d?.jobs?.active ?? d?.activeJobs ?? 0,
-      totalApplications: d?.applications?.total ?? d?.totalApplications ?? 0,
-      newUsersToday: d?.newUsersToday ?? 0,
-      newUsersThisWeek: d?.users?.newThisWeek ?? d?.newUsersThisWeek ?? 0,
-      newUsersThisMonth: d?.users?.newThisMonth ?? d?.newUsersThisMonth ?? 0,
-      pendingVerifications: d?.verifications?.pending ?? d?.pendingVerifications ?? 0,
-      // Comprehensive fields
-      totalAdmins: d?.users?.admins,
-      activeThisWeek: d?.users?.activeThisWeek,
-      expiredJobs: d?.jobs?.expired,
-      newJobsThisWeek: d?.jobs?.newThisWeek,
-      newJobsThisMonth: d?.jobs?.newThisMonth,
-      externalJobs: d?.jobs?.external?.total,
-      externalActiveJobs: d?.jobs?.external?.active,
-      externalNewJobsThisWeek: d?.jobs?.external?.newThisWeek,
-      applicationsThisWeek: d?.applications?.thisWeek,
-      applicationConversionRate: d?.applications?.conversionRate,
-      verificationsApproved: d?.verifications?.approved,
-      verificationsRejected: d?.verifications?.rejected,
-      topSkills: d?.topSkills,
-      topLocations: d?.topLocations,
-      registrationTrends: d?.registrationTrends,
-    },
-  };
-}
-
 export const adminService = {
-  async getStats(): Promise<ApiResponse<AdminStats>> {
-    const res = await api.get(API.ADMIN.STATS);
-    return transformStats(res.data);
-  },
-
-  async getComprehensiveStats(): Promise<ApiResponse<AdminStats>> {
-    const res = await api.get(API.ADMIN.COMPREHENSIVE_STATS);
-    return transformStats(res.data);
-  },
-
-  async getActivity(): Promise<ApiResponse<RecentActivity>> {
-    const res = await api.get(API.ADMIN.ACTIVITY);
-    return res.data;
-  },
-
   async getUsers(
     filters?: Record<string, string | number | string[] | undefined>,
   ): Promise<PaginatedResponse<UserListItem>> {
@@ -181,26 +86,6 @@ export const adminService = {
     return res.data;
   },
 
-  async getAnalytics(filters?: AnalyticsFilters): Promise<ApiResponse<AnalyticsData[]>> {
-    const qs = buildQueryString((filters || {}) as Record<string, string | undefined>);
-    const res = await api.get(`${API.ADMIN.ANALYTICS}${qs}`);
-    const body = res.data;
-    const d = body.data;
-    // Backend may return a single summary object → Frontend expects AnalyticsData[]
-    if (Array.isArray(d)) return body;
-    return {
-      ...body,
-      data: [
-        {
-          period: d?.period ?? filters?.groupBy ?? 'month',
-          registrations: d?.newRegistrations ?? d?.registrations ?? 0,
-          jobPostings: d?.newJobs ?? d?.jobPostings ?? 0,
-          applications: d?.totalApplications ?? d?.applications ?? 0,
-        },
-      ],
-    };
-  },
-
   async getAuditLogs(filters?: AuditLogFilters): Promise<PaginatedResponse<AuditLog>> {
     const qs = buildQueryString((filters || {}) as Record<string, string | number | undefined>);
     const res = await api.get(`${API.ADMIN.AUDIT_LOGS}${qs}`);
@@ -236,24 +121,6 @@ export const adminService = {
 
   async removeAdmin(id: string): Promise<ApiResponse<null>> {
     const res = await api.delete(API.SUPER_ADMIN.REMOVE_ADMIN(id));
-    return res.data;
-  },
-
-  async exportUsers(): Promise<Blob> {
-    const res = await api.get(API.ADMIN.REPORTS.USERS, { responseType: 'blob' });
-    return res.data;
-  },
-
-  async exportJobs(): Promise<Blob> {
-    const res = await api.get(API.ADMIN.REPORTS.JOBS, { responseType: 'blob' });
-    return res.data;
-  },
-
-  async exportAnalytics(period: 'week' | 'month' | 'year'): Promise<Blob> {
-    const res = await api.get(API.ADMIN.REPORTS.ANALYTICS, {
-      params: { period },
-      responseType: 'blob',
-    });
     return res.data;
   },
 
@@ -311,14 +178,6 @@ export const adminService = {
 
   async revokeUserSessions(id: string): Promise<ApiResponse<null>> {
     const res = await api.delete(API.SUPER_ADMIN.REVOKE_USER_SESSIONS(id));
-    return res.data;
-  },
-
-  // ── Daily Active Users ──
-
-  async getDailyActiveUsers(days?: number): Promise<ApiResponse<DailyActiveUsersData[]>> {
-    const qs = days ? `?days=${days}` : '';
-    const res = await api.get(`${API.ADMIN.DAILY_ACTIVE_USERS}${qs}`);
     return res.data;
   },
 
@@ -404,39 +263,6 @@ export const adminService = {
     return res.data;
   },
 
-  // ── Analytics Dashboard (advanced) ──
-
-  async getAnalyticsDashboard(params?: { startDate?: string; endDate?: string }): Promise<
-    ApiResponse<{
-      userGrowth: unknown;
-      applicationFunnel: unknown;
-      popularSkills: unknown;
-      salaryTrends: unknown;
-      jobTrends: unknown;
-    }>
-  > {
-    const qs = buildQueryString((params || {}) as Record<string, string | undefined>);
-    const [userGrowth, applicationFunnel, popularSkills, salaryTrends, jobTrends] =
-      await Promise.all([
-        api.get(`${API.ADVANCED_ANALYTICS.USER_GROWTH}${qs}`),
-        api.get(`${API.ADVANCED_ANALYTICS.APPLICATION_FUNNEL}${qs}`),
-        api.get(`${API.ADVANCED_ANALYTICS.POPULAR_SKILLS}${qs}`),
-        api.get(`${API.ADVANCED_ANALYTICS.SALARY_TRENDS}${qs}`),
-        api.get(`${API.ADVANCED_ANALYTICS.JOB_TRENDS}${qs}`),
-      ]);
-    return {
-      status: 'success',
-      message: 'Analytics dashboard loaded',
-      data: {
-        userGrowth: userGrowth.data?.data,
-        applicationFunnel: applicationFunnel.data?.data,
-        popularSkills: popularSkills.data?.data,
-        salaryTrends: salaryTrends.data?.data,
-        jobTrends: jobTrends.data?.data,
-      },
-    };
-  },
-
   // ── Unified Report Export ──
 
   /**
@@ -506,13 +332,6 @@ export const adminService = {
 
   async getKafkaEvents(limit?: number): Promise<ApiResponse<unknown>> {
     const res = await api.get(API.ADMIN.KAFKA_EVENTS, { params: { limit } });
-    return res.data;
-  },
-
-  // ── Live Counters ──
-
-  async getLiveCounters(): Promise<ApiResponse<unknown>> {
-    const res = await api.get(API.ADMIN.LIVE_COUNTERS);
     return res.data;
   },
 
@@ -996,59 +815,6 @@ export const adminService = {
     }>
   > {
     const res = await api.post('/super-admin/users/bulk/delete', { userIds });
-    return res.data;
-  },
-
-  // ── Online Stats ──
-
-  async getOnlineStats(): Promise<ApiResponse<OnlineStats>> {
-    const res = await api.get(API.ADMIN.ONLINE_STATS);
-    return res.data;
-  },
-
-  // ── Trending ──
-
-  async getTrending(): Promise<ApiResponse<TrendingData>> {
-    const res = await api.get(API.ADMIN.TRENDING);
-    return res.data;
-  },
-
-  // ── Kafka DLQ ──
-
-  async getDlqMessages(
-    page?: number,
-    limit?: number,
-    replayed?: boolean,
-  ): Promise<PaginatedResponse<KafkaDlqMessage>> {
-    const params: Record<string, string | number> = {};
-    if (page) params.page = page;
-    if (limit) params.limit = limit;
-    if (replayed !== undefined) params.replayed = String(replayed);
-    const qs = buildQueryString(params);
-    const res = await api.get(`${API.ADMIN.KAFKA_DLQ}${qs}`);
-    return res.data;
-  },
-
-  async replayDlqMessage(id: string): Promise<ApiResponse<null>> {
-    const res = await api.post(API.ADMIN.KAFKA_DLQ_REPLAY(id));
-    return res.data;
-  },
-
-  // ── Kafka Event Replay ──
-
-  async replayEvents(
-    startTime: string,
-    endTime: string,
-    eventTypes?: string[],
-  ): Promise<ApiResponse<{ replayed: number }>> {
-    const res = await api.post(API.ADMIN.KAFKA_REPLAY, { startTime, endTime, eventTypes });
-    return res.data;
-  },
-
-  // ── Health Ready (with Kafka lag) ──
-
-  async getHealthReady(): Promise<HealthReadyResponse> {
-    const res = await api.get(`${API.HEALTH}/ready`);
     return res.data;
   },
 };

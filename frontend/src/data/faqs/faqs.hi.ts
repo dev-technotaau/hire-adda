@@ -20,7 +20,7 @@ const HI_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'delete-account': {
     question: 'मैं अपना खाता कैसे हटाऊँ?',
     answer:
-      'खाता हटाने के लिए Settings → "Danger Zone" → "Delete Account" पर जाएँ और पुष्टि करें। ध्यान दें: खाता हटाना स्थायी है — आपकी सभी जानकारी (एप्लिकेशन, सहेजी गई जॉब, मैसेज) 30 दिनों के भीतर पूरी तरह हटा दी जाएगी।',
+      'Settings → Account में "Danger Zone" → "Delete Account" पर जाएँ और अपने पासवर्ड या कोड से पुष्टि करें। आप साइन आउट हो जाएँगे, नियोक्ता आपको खोज नहीं पाएँगे, और आगे कोई शुल्क नहीं लगेगा। आपका खाता 30 दिनों के भीतर हमेशा के लिए हटा दिया जाता है: सही तारीख आपको पेज पर और ईमेल में बताई जाती है। तब तक आप साइन इन करके "Keep my account" चुन सकते हैं। हम केवल वही रखते हैं जो कानून माँगता है, जैसे इनवॉइस और भुगतान के रिकॉर्ड।',
   },
   'contact-support': {
     question: 'सहायता टीम से कैसे संपर्क करें?',
@@ -85,7 +85,12 @@ const HI_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'candidate-premium-benefits': {
     question: 'Candidate Premium (₹199) में क्या-क्या शामिल है?',
     answer:
-      'Candidate Premium ₹199 (एक-बार) में 30 दिनों के लिए मिलता है। इसमें ऐसी matching है जो आपको समझती है: हर job पर Match Coach (आपकी प्रोफ़ाइल से हर requirement की जाँच, आपका match किस वजह से कम है, कौन-से steps उसे बढ़ाएँगे और हर step से score कितना होगा, apply करें या नहीं, और तैयार application note), good match से एक step दूर की jobs, आपके target role के skill gaps, हर list में आपकी priorities, match से और उन jobs से search जिनके लिए आप qualify करते हैं, और job के applicants में आपकी स्थिति। सबसे पहले खबर: 70% या उससे अधिक fit होने वाली jobs तुरंत app, push, email और WhatsApp पर (दिन में 3 तक, quiet hours का ध्यान रखते हुए)। सबसे पहले दिखें: recruiter searches में Top Visibility, employers की lists में बराबर fit वालों से आगे, 7 दिन का Profile Boost और Verified Badge (ID verify होने पर)। Premium Resume Builder (सभी 15 templates और पूरा design control) और हर महीने 5 AI resume parses, साथ ही hiring करने वालों से सीधी बात: shortlist होने पर recruiter का contact, जिन jobs पर यह सुविधा है वहाँ Call या WhatsApp HR, और Priority WhatsApp सहायता (+91 80540 50551 पर chat)।',
+      'Candidate Premium ₹199 (एक-बार) में 30 दिनों के लिए, या ₹499 में 3 महीनों के लिए मिलता है। इसमें ऐसी matching है जो आपको समझती है: हर job पर Match Coach (आपकी प्रोफ़ाइल से हर requirement की जाँच, आपका match किस वजह से कम है, कौन-से steps उसे बढ़ाएँगे और हर step से score कितना होगा, apply करें या नहीं, और तैयार application note), good match से एक step दूर की jobs, आपके target role के skill gaps, हर list में आपकी priorities, match से और उन jobs से search जिनके लिए आप qualify करते हैं, और job के applicants में आपकी स्थिति। सबसे पहले खबर: 70% या उससे अधिक fit होने वाली jobs तुरंत app, push, email और WhatsApp पर (दिन में 3 तक, quiet hours का ध्यान रखते हुए)। सबसे पहले दिखें: recruiter searches में Top Visibility, employers की lists में बराबर fit वालों से आगे, 7 दिन का Profile Boost (3 महीने वाले विकल्प में 21 दिन) और Verified Badge (ID verify होने पर)। Premium Resume Builder (सभी 15 templates और पूरा design control) और हर महीने 5 AI resume parses, साथ ही hiring करने वालों से सीधी बात: shortlist होने पर recruiter का contact, जिन jobs पर यह सुविधा है वहाँ Call या WhatsApp HR, और Priority WhatsApp सहायता (+91 80540 50551 पर chat)।',
+  },
+  'candidate-premium-three-months': {
+    question: 'क्या Candidate Premium एक महीने से ज़्यादा के लिए मिलता है?',
+    answer:
+      'हाँ। Candidate Premium ₹199 में 30 दिनों के लिए, या ₹499 में 3 महीनों (90 दिन) के लिए मिलता है, जो हर महीने अलग-अलग लेने से ₹98 कम है। Plan और उसके सारे benefits वही हैं, और credits तीन गुना: Profile Boost 7 की जगह 21 दिन, और 15 AI resume parses (हर महीने 5)। भुगतान एक ही बार होता है और plan अपने-आप renew नहीं होता। Premium चलते हुए दोबारा लेने पर नए दिन आपके बचे हुए दिनों के बाद जुड़ते हैं, इसलिए कोई दिन बेकार नहीं जाता।',
   },
   'whatsapp-support-channel': {
     question: 'WhatsApp सहायता से कैसे संपर्क करें?',
@@ -170,7 +175,7 @@ const HI_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'employer-analytics': {
     question: 'कौन-से analytics उपलब्ध हैं?',
     answer:
-      'Employer Analytics आपकी हायरिंग funnel (Views → Applies → Shortlists → Interviews → Hires) हर जॉब पर और कुल मिलाकर दिखाता है, time-to-hire और time-to-fill मेट्रिक्स, स्रोत-वार breakdown (organic search, recommendations, applications, CV unlocks), और multi-seat प्लान पर team-member productivity। CSV export उपलब्ध है। Premium और CV Enterprise प्लान अतिरिक्त cohort + benchmark views देते हैं।',
+      'Analytics पेज में सात tabs हैं: Overview (अभी आपकी टीम को क्या करना है), आपकी सभी jobs साथ-साथ (visits, applications, shortlisted, hired), applicants को कितनी जल्दी जवाब मिलता है और वे कहाँ तक पहुँचते हैं, CV database में आपकी टीम का काम, आपका company page, टीम और प्लान, और services। कोई भी तारीखें चुनें और उनकी तुलना पिछली अवधि या एक साल पहले से करें। एक tab CSV में, या सभी tabs Excel में download करें। यह हर प्लान में मिलता है; team members को वही tabs दिखते हैं जो उनकी role में हैं।',
   },
   'vendor-what-is': {
     question: 'Vendor Connect क्या है और किसके लिए है?',
@@ -290,7 +295,7 @@ const HI_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'export-data': {
     question: 'मैं अपना डेटा कैसे export करूँ?',
     answer:
-      'Settings → Privacy → "Export my data" आपकी प्रोफ़ाइल, applications, संदेश और audit log को JSON + PDF के रूप में युक्त एक ZIP जनरेट करता है। निर्माण में कुछ मिनट लगते हैं; हम 24 घंटे के लिए मान्य download link ईमेल करते हैं। दुरुपयोग रोकने के लिए exports प्रत्येक 7 दिनों में एक तक सीमित हैं। यह DPDP Act के data portability अधिकार को पूरा करता है — आप चाहें तो दूसरे प्लेटफ़ॉर्म पर migrate करने के लिए export का उपयोग कर सकते हैं।',
+      'Settings → Privacy → "Download My Data" पर जाएँ और "Request My Data" पर क्लिक करें। हम आपकी प्रोफ़ाइल, applications, संदेश, ऑर्डर और गतिविधि की एक ZIP फ़ाइल बनाते हैं: पढ़ने के लिए PDF, वही जानकारी डेटा (JSON) के रूप में, और आपकी अपनी फ़ाइलें। इसमें कुछ मिनट लगते हैं, और तैयार होने पर हम आपको ईमेल करते हैं। आप इसे साइन इन करके उसी पेज से 7 दिनों तक डाउनलोड कर सकते हैं; उसके बाद नई कॉपी माँग सकते हैं। DPDP Act के तहत आपको यह देखने का अधिकार है कि हम आपका कौन-सा व्यक्तिगत डेटा रखते हैं।',
   },
   'account-suspended': {
     question: 'मेरा account suspend किया गया था — मैं कैसे appeal करूँ?',

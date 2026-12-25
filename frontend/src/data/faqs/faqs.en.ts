@@ -48,7 +48,7 @@ export const FAQS_EN: FaqEntry[] = [
     keywords: ['close account', 'remove account', 'delete profile', 'erase data'],
     question: 'How do I delete my account?',
     answer:
-      'You can request account deletion from your account settings page. Navigate to Settings, then scroll to the "Danger Zone" section and click "Delete Account." You will be asked to confirm your decision. Please note that account deletion is permanent and all your data, including applications, saved jobs, and messages, will be permanently removed within 30 days.',
+      'Go to Settings → Account, scroll to "Danger Zone" and click "Delete Account", then confirm it is you with your password or a code. You are signed out, employers can no longer find you, and nothing more is charged. Your account is deleted for good within 30 days: we show you the exact date and email it to you. Until then you can sign in and choose "Keep my account". We keep only what the law asks, such as invoices and payment records.',
   },
   {
     id: 'contact-support',
@@ -232,7 +232,7 @@ export const FAQS_EN: FaqEntry[] = [
     keywords: ['export data', 'download my data', 'gdpr export', 'data portability'],
     question: 'How do I export my data?',
     answer:
-      'Settings → Privacy → "Export my data" generates a ZIP containing your profile, applications, messages, and audit log as JSON + PDF. Generation takes a few minutes; we email a download link valid for 24 hours. Exports are rate-limited to one per 7 days to prevent abuse. This satisfies the DPDP Act\'s data portability right — you can use the export to migrate to another platform if you wish.',
+      'Go to Settings → Privacy → "Download My Data" and click "Request My Data". We make a ZIP file with your profile, applications, messages, orders and activity: a PDF to read, the same as data (JSON), and your own files. It takes a few minutes, and we email you when it is ready. You download it from the same page, signed in, for 7 days; after that you can ask for a new copy. The DPDP Act gives you the right to see the personal data we keep about you.',
   },
   {
     id: 'account-suspended',
@@ -310,7 +310,29 @@ export const FAQS_EN: FaqEntry[] = [
     ],
     question: 'What does Candidate Premium (₹199) include?',
     answer:
-      "Candidate Premium is ₹199 (one-time) for 30 days. It adds matching that understands you: a Match Coach on every job (each requirement checked against your profile, what holds your match down, the steps that would raise it with the score each reaches, whether to apply, and a ready application note), jobs one step from a good match, skill gaps for your target role, your priorities in every list, search by match and by the jobs you qualify for, and how your match compares among a job's applicants. You hear first: jobs that fit you 70% or more reach you instantly in the app, by push, email and WhatsApp (up to 3 a day, quiet hours respected). You're seen first: top visibility in recruiter searches, ahead of equal fits on employers' lists, a 7-day Profile Boost and the Verified Badge (once your ID is verified). You stand out with the Premium Resume Builder (all 15 templates and full design control) and 5 AI resume parses a month, and you can talk to the people hiring: the recruiter's contact once you're shortlisted, Call or WhatsApp HR on jobs that offer it, and priority WhatsApp support (chat at +91 80540 50551).",
+      "Candidate Premium is ₹199 (one-time) for 30 days, or ₹499 for 3 months. It adds matching that understands you: a Match Coach on every job (each requirement checked against your profile, what holds your match down, the steps that would raise it with the score each reaches, whether to apply, and a ready application note), jobs one step from a good match, skill gaps for your target role, your priorities in every list, search by match and by the jobs you qualify for, and how your match compares among a job's applicants. You hear first: jobs that fit you 70% or more reach you instantly in the app, by push, email and WhatsApp (up to 3 a day, quiet hours respected). You're seen first: top visibility in recruiter searches, ahead of equal fits on employers' lists, a 7-day Profile Boost (21 days on the 3-month option) and the Verified Badge (once your ID is verified). You stand out with the Premium Resume Builder (all 15 templates and full design control) and 5 AI resume parses a month, and you can talk to the people hiring: the recruiter's contact once you're shortlisted, Call or WhatsApp HR on jobs that offer it, and priority WhatsApp support (chat at +91 80540 50551).",
+  },
+  {
+    id: 'candidate-premium-three-months',
+    category: 'candidates',
+    audiences: ['candidate'],
+    pageContexts: ['pricing', 'pricing-candidate', 'login-candidate', 'dashboard-candidate'],
+    keywords: [
+      '3 months',
+      'three months',
+      '90 days',
+      '₹499',
+      'longer plan',
+      'multi month',
+      'quarterly',
+      'save',
+      'discount',
+      'renew premium',
+      'extend premium',
+    ],
+    question: 'Can I buy Candidate Premium for longer than a month?',
+    answer:
+      'Yes. Candidate Premium is ₹199 for 30 days, or ₹499 for 3 months (90 days), which is ₹98 less than buying it month by month. It is the same plan with the same benefits, and three times the credits: 21 days of Profile Boost instead of 7, and 15 AI resume parses (5 each month). You pay once and it never renews by itself. If you buy Premium again while it is still running, the new days are added after the ones you have left, so you never lose a day.',
   },
   {
     id: 'whatsapp-support-channel',
@@ -591,7 +613,7 @@ export const FAQS_EN: FaqEntry[] = [
     keywords: ['analytics', 'reports', 'hiring funnel', 'time to hire'],
     question: 'What analytics are available?',
     answer:
-      'Employer Analytics shows your hiring funnel (Views → Applies → Shortlists → Interviews → Hires) per job and aggregated, time-to-hire and time-to-fill metrics, source breakdown (organic search, recommendations, applications, CV unlocks), and team-member productivity if you are on a multi-seat plan. CSV export available. Premium and CV Enterprise plans get additional cohort + benchmark views.',
+      'The Analytics page has seven tabs: an overview with what needs your team now, all your jobs side by side (visits, applications, shortlisted, hired), how fast applicants are answered and how far they get, your team in the CV database, your company page, your team and plans, and services. Pick any dates and compare them with the period before or a year earlier. Download one tab as CSV or all of them as Excel. It comes with every plan, and team members see the tabs their role allows.',
   },
   {
     id: 'employer-edit-job',

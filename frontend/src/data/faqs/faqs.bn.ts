@@ -19,7 +19,7 @@ const BN_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'delete-account': {
     question: 'আমি কীভাবে আমার অ্যাকাউন্ট মুছে ফেলব?',
     answer:
-      'অ্যাকাউন্ট মুছে ফেলতে Settings → "Danger Zone" → "Delete Account" এ যান এবং নিশ্চিত করুন। দ্রষ্টব্য: অ্যাকাউন্ট মুছে ফেলা স্থায়ী — আপনার সমস্ত ডেটা (applications, সংরক্ষিত jobs, বার্তা) 30 দিনের মধ্যে সম্পূর্ণ মুছে ফেলা হবে।',
+      'Settings → Account-এ "Danger Zone" → "Delete Account" এ যান এবং আপনার পাসওয়ার্ড বা কোড দিয়ে নিশ্চিত করুন। আপনি সাইন আউট হয়ে যাবেন, নিয়োগকর্তারা আপনাকে আর খুঁজে পাবেন না, এবং আর কোনো টাকা কাটা হবে না। আপনার অ্যাকাউন্ট 30 দিনের মধ্যে স্থায়ীভাবে মুছে ফেলা হয়: সঠিক তারিখ আপনাকে পেজে ও ইমেলে জানানো হয়। তার আগে সাইন ইন করে "Keep my account" বেছে নিতে পারেন। আইন যা রাখতে বলে আমরা শুধু তাই রাখি, যেমন ইনভয়েস ও পেমেন্টের রেকর্ড।',
   },
   'contact-support': {
     question: 'কাস্টমার সাপোর্টের সাথে কীভাবে যোগাযোগ করব?',
@@ -109,7 +109,7 @@ const BN_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'export-data': {
     question: 'আমার ডেটা কীভাবে export করব?',
     answer:
-      'Settings → Privacy → "Export my data" আপনার profile, applications, messages, এবং audit log JSON + PDF হিসাবে সম্বলিত একটি ZIP generate করে। Generation কয়েক মিনিট সময় নেয়; আমরা একটি 24 ঘন্টা valid download link email করি। অপব্যবহার রোধ করতে exports প্রতি 7 দিনে একটিতে rate-limited। এটি DPDP Act-এর data portability right সন্তুষ্ট করে।',
+      'Settings → Privacy → "Download My Data" এ যান এবং "Request My Data" এ ক্লিক করুন। আমরা আপনার profile, applications, বার্তা, অর্ডার ও কার্যকলাপ নিয়ে একটি ZIP ফাইল তৈরি করি: পড়ার জন্য PDF, একই তথ্য ডেটা (JSON) হিসাবে, এবং আপনার নিজের ফাইলগুলি। এতে কয়েক মিনিট সময় লাগে, এবং তৈরি হলে আমরা আপনাকে ইমেল করি। সাইন ইন করে একই পেজ থেকে 7 দিন পর্যন্ত ডাউনলোড করতে পারেন; তারপর নতুন কপি চাইতে পারেন। DPDP Act অনুযায়ী আমরা আপনার কোন ব্যক্তিগত ডেটা রাখি তা দেখার অধিকার আপনার আছে।',
   },
   'account-suspended': {
     question: 'আমার অ্যাকাউন্ট suspend করা হয়েছে — কীভাবে appeal করব?',
@@ -139,7 +139,12 @@ const BN_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'candidate-premium-benefits': {
     question: 'Candidate Premium (₹199) এ কী অন্তর্ভুক্ত আছে?',
     answer:
-      'Candidate Premium ₹199 (এককালীন), 30 দিনের জন্য। এতে আছে এমন matching যা আপনাকে বোঝে: প্রতিটি job-এ Match Coach (আপনার প্রোফাইলের সাথে প্রতিটি requirement যাচাই, আপনার match কেন কম, কোন steps তা বাড়াবে এবং প্রতিটিতে score কত হবে, apply করবেন কিনা, আর একটি তৈরি application note), ভালো match থেকে এক step দূরের jobs, আপনার target role-এর skill gaps, প্রতিটি list-এ আপনার priorities, match এবং যেসব job-এর জন্য আপনি qualify করেন সেই অনুযায়ী search, এবং একটি job-এর applicants-এর মধ্যে আপনার অবস্থান। সবার আগে খবর: 70% বা তার বেশি fit হওয়া jobs সঙ্গে সঙ্গে app, push, email ও WhatsApp-এ (দিনে 3টি পর্যন্ত, quiet hours মেনে)। সবার আগে চোখে পড়ুন: recruiter searches-এ Top Visibility, employers-এর lists-এ সমান fit-দের আগে, 7 দিনের Profile Boost এবং Verified Badge (ID verify হলে)। Premium Resume Builder (সব 15টি templates ও পুরো design control) ও মাসে 5টি AI resume parses, আর যাঁরা hiring করছেন তাঁদের সাথে সরাসরি যোগাযোগ: shortlist হলে recruiter-এর contact, যেসব job-এ সুবিধাটি আছে সেখানে Call বা WhatsApp HR, এবং Priority WhatsApp সাপোর্ট।',
+      'Candidate Premium ₹199 (এককালীন), 30 দিনের জন্য, অথবা ₹499-এ 3 মাসের জন্য। এতে আছে এমন matching যা আপনাকে বোঝে: প্রতিটি job-এ Match Coach (আপনার প্রোফাইলের সাথে প্রতিটি requirement যাচাই, আপনার match কেন কম, কোন steps তা বাড়াবে এবং প্রতিটিতে score কত হবে, apply করবেন কিনা, আর একটি তৈরি application note), ভালো match থেকে এক step দূরের jobs, আপনার target role-এর skill gaps, প্রতিটি list-এ আপনার priorities, match এবং যেসব job-এর জন্য আপনি qualify করেন সেই অনুযায়ী search, এবং একটি job-এর applicants-এর মধ্যে আপনার অবস্থান। সবার আগে খবর: 70% বা তার বেশি fit হওয়া jobs সঙ্গে সঙ্গে app, push, email ও WhatsApp-এ (দিনে 3টি পর্যন্ত, quiet hours মেনে)। সবার আগে চোখে পড়ুন: recruiter searches-এ Top Visibility, employers-এর lists-এ সমান fit-দের আগে, 7 দিনের Profile Boost (3 মাসের বিকল্পে 21 দিন) এবং Verified Badge (ID verify হলে)। Premium Resume Builder (সব 15টি templates ও পুরো design control) ও মাসে 5টি AI resume parses, আর যাঁরা hiring করছেন তাঁদের সাথে সরাসরি যোগাযোগ: shortlist হলে recruiter-এর contact, যেসব job-এ সুবিধাটি আছে সেখানে Call বা WhatsApp HR, এবং Priority WhatsApp সাপোর্ট।',
+  },
+  'candidate-premium-three-months': {
+    question: 'Candidate Premium কি এক মাসের বেশি সময়ের জন্য নেওয়া যায়?',
+    answer:
+      'হ্যাঁ। Candidate Premium ₹199-এ 30 দিনের জন্য, অথবা ₹499-এ 3 মাসের (90 দিন) জন্য পাওয়া যায়, যা প্রতি মাসে আলাদা করে নেওয়ার চেয়ে ₹98 কম। Plan ও তার সব benefits একই, আর credits তিন গুণ: Profile Boost 7 দিনের বদলে 21 দিন, এবং 15টি AI resume parses (প্রতি মাসে 5টি)। একবারই payment করতে হয় এবং plan নিজে থেকে renew হয় না। Premium চলার সময় আবার নিলে নতুন দিনগুলো আপনার বাকি দিনগুলোর পরে যোগ হয়, তাই কোনো দিন নষ্ট হয় না।',
   },
   'candidate-applications-track': {
     question: 'আমার applications কীভাবে track করব?',
@@ -254,7 +259,7 @@ const BN_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'employer-analytics': {
     question: 'কী analytics available?',
     answer:
-      'Employer Analytics আপনার hiring funnel (Views → Applies → Shortlists → Interviews → Hires) per job এবং aggregated, time-to-hire এবং time-to-fill metrics, source breakdown (organic search, recommendations, applications, CV unlocks), এবং multi-seat plan-এ থাকলে team-member productivity দেখায়। CSV export available। Premium এবং CV Enterprise plans additional cohort + benchmark views পায়।',
+      'Analytics page-এ সাতটি tab আছে: Overview (এখন আপনার team-এর কী করা দরকার), আপনার সব job পাশাপাশি (visits, applications, shortlisted, hired), applicants কত তাড়াতাড়ি উত্তর পান এবং কত দূর এগোন, CV database-এ আপনার team-এর কাজ, আপনার company page, team ও plan, এবং services। যেকোনো তারিখ বেছে নিন এবং আগের সময়ের বা এক বছর আগের সঙ্গে তুলনা করুন। একটি tab CSV-তে, বা সব tab Excel-এ download করুন। এটি প্রতিটি plan-এ আছে; team members তাঁদের role অনুযায়ী tabs দেখেন।',
   },
   'employer-edit-job': {
     question: 'Posting করার পরে job কীভাবে edit করব?',

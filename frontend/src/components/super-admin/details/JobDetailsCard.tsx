@@ -105,7 +105,7 @@ export default function JobDetailsCard({ job }: { job: Job }) {
         { label: 'Hired through Hire Adda', value: detailNumber(job._hiredCount ?? 0) },
         { label: 'Hired elsewhere (recorded)', value: detailNumber(job.offlineHiresCount ?? 0) },
         { label: 'Applications', value: detailNumber(job._applicationCount ?? 0) },
-        { label: 'Views', value: detailNumber(job.views ?? 0) },
+        { label: 'Visits', value: detailNumber(job.views ?? 0) },
         { label: 'Shares', value: detailNumber(job.shareCount ?? 0) },
         { label: 'Reference code', value: job.referenceCode },
       ],

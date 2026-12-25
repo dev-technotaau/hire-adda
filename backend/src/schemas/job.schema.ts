@@ -456,6 +456,17 @@ export const applyToJobSchema = z.object({
   }),
 });
 
+// --- Save a job ---
+
+/**
+ * `saved`: true saves it, false takes it off the list. Without it (or without
+ * a body, as pages opened before 22 Dec 2026 ask) it's the other way round
+ * from now.
+ */
+export const saveJobSchema = z.object({
+  body: z.object({ saved: z.boolean().optional() }).optional(),
+});
+
 // --- Application status update schema ---
 
 export const updateApplicationStatusSchema = z.object({

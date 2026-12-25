@@ -76,6 +76,38 @@ describe('channelOf', () => {
     expect(v({ referrer: 'some-blog.example' })).toBe('Referral');
     expect(v({ utmSource: 'whatsapp', utmMedium: 'whatsapp' })).toBe('WhatsApp & SMS');
   });
+
+  it('knows an email from a search, and a search from Google’s other sites', () => {
+    expect(v({ referrer: 'mail.google.com' })).toBe('Email');
+    expect(v({ referrer: 'in.mail.yahoo.com' })).toBe('Email');
+    expect(v({ referrer: 'google.co.in' })).toBe('Organic search');
+    expect(v({ referrer: 'in.search.yahoo.com' })).toBe('Organic search');
+    expect(v({ referrer: 'docs.google.com' })).toBe('Referral');
+    expect(v({ referrer: 'com.google.android.apps.something' })).toBe('Referral');
+  });
+
+  it('counts Hire Adda opened from its icon as direct', () => {
+    expect(v({ utmSource: 'pwa', utmMedium: 'app' })).toBe('Direct');
+  });
+
+  it('calls a Facebook or Pinterest link an ad only when the link says so', () => {
+    expect(v({ clickIdType: 'fbclid' })).toBe('Organic social');
+    expect(v({ clickIdType: 'fbclid', referrer: 'l.facebook.com' })).toBe('Organic social');
+    expect(v({ clickIdType: 'epik' })).toBe('Organic social');
+    expect(v({ clickIdType: 'fbclid', utmMedium: 'paid_social' })).toBe('Paid social');
+    // What Meta's own ads write
+    expect(v({ clickIdType: 'fbclid', utmSource: 'ig', utmMedium: 'paid' })).toBe('Paid social');
+    expect(v({ utmSource: 'facebook', utmMedium: 'cpc' })).toBe('Paid social');
+    // Tags only ads carry
+    expect(v({ clickIdType: 'li_fat_id' })).toBe('Paid social');
+  });
+
+  it('keeps search ads apart from social ones', () => {
+    expect(v({ utmSource: 'google', utmMedium: 'cpc' })).toBe('Paid search');
+    expect(v({ clickIdType: 'gclid', utmSource: 'youtube', utmMedium: 'cpc' })).toBe('Paid search');
+    // A Google ad's address, copied and shared on Facebook
+    expect(v({ clickIdType: 'fbclid', utmSource: 'google', utmMedium: 'cpc' })).toBe('Paid search');
+  });
 });
 
 describe('geoOf', () => {
@@ -178,6 +210,12 @@ describe('pageViewRow', () => {
     expect(row.viaLabel).toBeNull();
     expect(row.viaCta).toBe('hero_signup');
   });
+
+  it('keeps whether anyone touched the page, and that it isn’t known', () => {
+    const acted = (value?: boolean) =>
+      pageViewRow({ id, t: 'start', path: '/', acted: value }, sender, now).acted;
+    expect([acted(true), acted(false), acted()]).toEqual([true, false, null]);
+  });
 });
 
 describe('pageClickRows', () => {
@@ -271,12 +309,12 @@ describe('bucket SQL', () => {
 describe('outcomeOf', () => {
   const labels = new Map([
     ['sign_up', 'Sign-up'],
-    ['login', 'Sign-in'],
+    ['email_click', 'Email link tapped'],
   ]);
   it('names the most telling conversion, else where the visit was left', () => {
-    expect(outcomeOf(['login', 'sign_up'], 3, 'home', labels)).toBe('Converted: Sign-up');
-    expect(outcomeOf(null, 1, 'home', labels)).toBe('Left from the landing page');
-    expect(outcomeOf([], 4, 'job', labels)).toBe('Left from job page');
+    expect(outcomeOf(['email_click', 'sign_up'], 3, 'home', labels)).toBe('converted:Sign-up');
+    expect(outcomeOf(null, 1, 'home', labels)).toBe('left');
+    expect(outcomeOf([], 4, 'job', labels)).toBe('left:job');
   });
 });
 

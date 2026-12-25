@@ -54,6 +54,7 @@ import {
 import { prisma } from '../config/prisma';
 import logger from '../config/logger';
 import { AppError, NotFoundError, BadRequestError } from '../exceptions';
+import { GONE_NAME, isGoneEmail } from '../account-deletion/gone-email';
 import {
   ALL_TEAM_PERMISSIONS,
   ASSIGNABLE_ROLES,
@@ -316,13 +317,28 @@ export async function prepareSeat(args: {
 
 /**
  * A restricted company (Company Integrity) adds nobody to its team until the
- * restriction is lifted: no invitations, approvals or acceptances.
+ * restriction is lifted: no invitations, approvals or acceptances. Nor does
+ * one whose owner's account is being deleted: a member would stop the
+ * deletion, and lose the company with it.
  */
 async function assertCompanyCanGrow(companyId: string, forInvitee = false): Promise<void> {
   const company = await prisma.companyProfile.findUnique({
     where: { id: companyId },
-    select: { companyName: true, integrityStatus: true },
+    select: {
+      companyName: true,
+      integrityStatus: true,
+      user: { select: { deletionRequestedAt: true } },
+    },
   });
+  if (company?.user?.deletionRequestedAt) {
+    throw new AppError(
+      forInvitee
+        ? `${company.companyName} is closing its account, so nobody can join its team.`
+        : 'The owner’s account is being deleted, so nobody can join the team. Keep the account (Settings) first.',
+      409,
+      'ACCOUNT_DELETION_PENDING'
+    );
+  }
   if (company?.integrityStatus === CompanyIntegrityStatus.RESTRICTED) {
     throw new AppError(
       forInvitee
@@ -754,6 +770,7 @@ export async function listTeamMembers(userId: string, opts: { includeFormer?: bo
       const role = s.role === TeamRole.OWNER ? TeamRole.ADMIN : s.role;
       const permissions = effectivePermissions({ ...s, role });
       const isYou = s.userId === ctx.actorUserId;
+      const gone = isGoneEmail(s.invitedEmail);
       const platformHold =
         s.status === S.SUSPENDED &&
         (s.suspendedByPlatform || Boolean(s.suspendedById && platformHolds.has(s.suspendedById)));
@@ -765,8 +782,8 @@ export async function listTeamMembers(userId: string, opts: { includeFormer?: bo
       return {
         id: s.id,
         userId: s.userId,
-        name: s.user ? displayName(s.user) : s.invitedEmail,
-        email: s.user?.email ?? s.invitedEmail,
+        name: s.user ? displayName(s.user) : gone ? GONE_NAME : s.invitedEmail,
+        email: s.user?.email ?? (gone ? '' : s.invitedEmail),
         avatar: s.user?.avatar ?? null,
         role,
         roleLabel: ROLE_LABEL[role],
@@ -895,7 +912,7 @@ export async function listInvitations(
     const role = r.role === TeamRole.OWNER ? TeamRole.ADMIN : r.role;
     return {
       id: r.id,
-      email: r.invitedEmail,
+      email: isGoneEmail(r.invitedEmail) ? GONE_NAME : r.invitedEmail,
       role,
       roleLabel: ROLE_LABEL[role],
       title: r.title,

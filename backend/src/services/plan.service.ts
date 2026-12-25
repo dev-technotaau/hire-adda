@@ -3,6 +3,7 @@ import { Prisma, PlanStatus, type Plan } from '@prisma/client';
 import { AppError, NotFoundError, ConflictError } from '../exceptions';
 import logger from '../config/logger';
 import { PLANS_TAG, bumpTags } from './cache-tags';
+import { assertTermsFit } from './plan-terms';
 import type {
   CreatePlanInput,
   UpdatePlanInput,
@@ -11,6 +12,7 @@ import type {
   AdminPlanDTO,
   PlanFeatureDTO,
   PlanResourceDTO,
+  PlanTermDTO,
 } from '../types/billing.types';
 
 type PlanWithRelations = Plan & {
@@ -32,11 +34,16 @@ type PlanWithRelations = Plan & {
     carryForwardCap: number | null;
     notes: string | null;
   }>;
+  terms: Array<{ months: number; validityDays: number; pricePaise: number; isActive: boolean }>;
 };
 
 const DEFAULT_INCLUDE = {
   features: { orderBy: { displayOrder: 'asc' as const } },
   resources: true,
+  terms: {
+    orderBy: { months: 'asc' as const },
+    select: { months: true, validityDays: true, pricePaise: true, isActive: true },
+  },
 } satisfies Prisma.PlanInclude;
 
 /**
@@ -72,12 +79,15 @@ function toPublicDTO(plan: PlanWithRelations): PublicPlanDTO {
     requiresQuote: plan.requiresQuote,
     features: plan.features,
     resources: plan.resources,
+    // The options on sale, without the switch that says so
+    terms: plan.terms.filter((t) => t.isActive).map(({ isActive: _isActive, ...term }) => term),
   };
 }
 
 function toAdminDTO(plan: PlanWithRelations): AdminPlanDTO {
   return {
     ...toPublicDTO(plan),
+    terms: plan.terms,
     isPublic: plan.isPublic,
     razorpayPlanId: plan.razorpayPlanId,
     metadata: plan.metadata as unknown,
@@ -175,6 +185,13 @@ export async function getActivePlanByIdRaw(id: string): Promise<PlanWithRelation
 // Write APIs
 // ===========================================================
 
+const termRow = (t: PlanTermDTO) => ({
+  months: t.months,
+  validityDays: t.validityDays,
+  pricePaise: t.pricePaise,
+  isActive: t.isActive ?? true,
+});
+
 /** The public catalogue, the plan pages and the frontend's copies drop the plans */
 const touchCatalog = () => bumpTags([PLANS_TAG]);
 
@@ -187,6 +204,16 @@ export async function createPlan(
     where: { OR: [{ code: input.code }, { slug }] },
   });
   if (existing) throw new ConflictError(`Plan with code "${input.code}" or slug "${slug}" exists`);
+  assertTermsFit(
+    {
+      billingCycle: input.billingCycle,
+      basePricePaise: input.basePricePaise,
+      validityDays: input.validityDays ?? null,
+      requiresQuote: input.requiresQuote ?? false,
+      isCustom: input.isCustom ?? false,
+    },
+    input.terms ?? []
+  );
 
   const plan = await prisma.plan.create({
     data: {
@@ -240,6 +267,7 @@ export async function createPlan(
             })),
           }
         : undefined,
+      terms: input.terms ? { create: input.terms.map(termRow) } : undefined,
     },
     include: DEFAULT_INCLUDE,
   });
@@ -278,7 +306,21 @@ export async function updatePlan(
     input.gstRatePercent !== undefined ||
     input.validityDays !== undefined ||
     input.features !== undefined ||
-    input.resources !== undefined;
+    input.resources !== undefined ||
+    input.terms !== undefined;
+
+  // Checked with the plan as it will be: a lower price can make an option
+  // that saved money cost more than the plan bought month by month
+  assertTermsFit(
+    {
+      billingCycle: input.billingCycle ?? existing.billingCycle,
+      basePricePaise: input.basePricePaise ?? existing.basePricePaise,
+      validityDays: input.validityDays !== undefined ? input.validityDays : existing.validityDays,
+      requiresQuote: input.requiresQuote ?? existing.requiresQuote,
+      isCustom: input.isCustom ?? existing.isCustom,
+    },
+    input.terms ?? existing.terms
+  );
 
   const updated = await prisma.$transaction(async (tx) => {
     const data: Prisma.PlanUpdateInput = {};
@@ -337,6 +379,18 @@ export async function updatePlan(
       });
     }
 
+    if (input.terms) {
+      const months = input.terms.map((t) => t.months);
+      await tx.planTerm.deleteMany({ where: { planId: id, months: { notIn: months } } });
+      for (const term of input.terms) {
+        await tx.planTerm.upsert({
+          where: { planId_months: { planId: id, months: term.months } },
+          create: { planId: id, ...termRow(term) },
+          update: termRow(term),
+        });
+      }
+    }
+
     const updatedPlan = await tx.plan.update({
       where: { id },
       data,
@@ -360,12 +414,14 @@ export async function updatePlan(
               validityDays: existing.validityDays,
               features: existing.features,
               resources: existing.resources,
+              terms: existing.terms,
             },
             to: {
               basePricePaise: updatedPlan.basePricePaise,
               validityDays: updatedPlan.validityDays,
               features: updatedPlan.features,
               resources: updatedPlan.resources,
+              terms: updatedPlan.terms,
             },
           },
         },

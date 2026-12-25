@@ -1,5 +1,7 @@
 # Response to the plan review: external jobs engine
 
+> **Update, 23 Dec 2026.** The host is no longer Oracle Cloud. The owner chose a paid host, as this review had recommended; [PLAN.md](PLAN.md) section 5 has the decision: Amazon Lightsail in Mumbai, with an Akamai Cloud account as the standby. Below is the reply as sent on 24 Nov 2026, so its host sections (3.3, 5.2, 5.4 and the host lines in sections 4 to 6) no longer hold. One statement in 5.8 was wrong: for HTTPS, the proxy's log shows the site and time of a connection, not the exact URL.
+
 24 Nov 2026. This answers "Hire Adda external jobs engine: plan review and revised recommendation", point by point, in its own numbering.
 
 It is based on:

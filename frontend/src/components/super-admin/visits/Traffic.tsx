@@ -1,10 +1,12 @@
 'use client';
 
+import { useContext } from 'react';
 import type { TrafficReport } from '@/types/visits';
-import { CONSENT_LABEL, DEVICE_LABEL, channelColour, pageTypeLabel } from './labels';
+import { CHOICE_LABEL, DEVICE_LABEL, channelColour, pageTypeLabel } from './labels';
 import {
   BarList,
   ColumnChart,
+  Comparable,
   Donut,
   Kpi,
   Panel,
@@ -14,6 +16,7 @@ import {
   WeekHourHeatmap,
   ChangeChip,
   countryName,
+  fmtCount,
   fmtDay,
   fmtMs,
   fmtNum,
@@ -38,6 +41,7 @@ export default function Traffic({
   onChannel?: (channel: string) => void;
   onCountry?: (country: string) => void;
 }) {
+  const comparable = useContext(Comparable);
   const { now, change, live } = data;
   const days = data.days.map((d) => ({
     label: fmtDay(d.day),
@@ -57,7 +61,7 @@ export default function Traffic({
             <p className="text-xs text-[var(--text-muted)]">On the site now</p>
             <p className="text-4xl font-bold text-[var(--text)]">{fmtNum(live.activeVisits)}</p>
             <p className="mt-1 text-xs text-[var(--text-secondary)]">
-              {fmtNum(live.views30m)} page views in 30 minutes
+              {fmtCount(live.views30m, 'page view')} in 30 minutes
             </p>
           </div>
           <div>
@@ -95,7 +99,7 @@ export default function Traffic({
           label="Engaged visits"
           value={fmtPct(now.engagedRate)}
           change={change.engagedRate}
-          sub={`${fmtNum(now.engagedSessions)} visits`}
+          sub={fmtCount(now.engagedSessions, 'visit')}
           hint="Two pages or more, 10 seconds in use, or a conversion (as GA4 counts it)."
         />
         <Kpi
@@ -121,7 +125,8 @@ export default function Traffic({
           label="Visits that converted"
           value={fmtPct(now.conversionRate, 1)}
           change={change.conversionRate}
-          sub={`${fmtNum(now.convertingSessions)} visits · ${fmtNum(now.signedInSessions)} signed in`}
+          sub={`${fmtCount(now.convertingSessions, 'visit')} · ${fmtNum(now.signedInSessions)} signed in`}
+          hint="Any conversion but signing in, which is only coming back."
         />
       </div>
 
@@ -159,7 +164,7 @@ export default function Traffic({
               <tr>
                 <th className={th}>Channel</th>
                 <th className={thNum}>Visits</th>
-                <th className={th}>Change</th>
+                {comparable && <th className={th}>Change</th>}
                 <th className={thNum}>Engaged</th>
                 <th className={thNum}>Converted</th>
                 <th className={thNum}>Rate</th>
@@ -183,9 +188,11 @@ export default function Traffic({
                     </button>
                   </td>
                   <td className={tdNum}>{fmtNum(c.sessions)}</td>
-                  <td className={td}>
-                    <ChangeChip change={c.change} isNew={c.before === 0 && c.sessions > 0} />
-                  </td>
+                  {comparable && (
+                    <td className={td}>
+                      <ChangeChip change={c.change} isNew={c.before === 0 && c.sessions > 0} />
+                    </td>
+                  )}
                   <td className={tdNum}>{fmtPct(c.engagedRate)}</td>
                   <td className={tdNum}>{fmtNum(c.converting)}</td>
                   <td className={tdNum}>{fmtPct(c.conversionRate, 1)}</td>
@@ -250,14 +257,15 @@ export default function Traffic({
           />
         </Panel>
         <Panel
-          title="Consent"
-          note="Visits by the consent given: only with analytics consent do a person's page loads join into one visit."
+          title="Cookie choices"
+          note="The choice each visit ended with. Only when analytics is allowed do a person's page loads join into one visit."
         >
-          <Donut
-            data={data.consent.map((c) => ({
+          <BarList
+            rows={data.consent.map((c) => ({
               key: c.key,
-              label: CONSENT_LABEL[c.key] ?? c.key,
+              label: CHOICE_LABEL[c.key] ?? c.key,
               value: c.sessions,
+              sub: fmtPct(c.sessions / (now.sessions || 1)),
             }))}
           />
         </Panel>

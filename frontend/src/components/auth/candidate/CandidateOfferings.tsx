@@ -13,6 +13,7 @@ import {
   GraduationCap,
 } from 'lucide-react';
 import OfferingCard, { type OfferingCardData } from '@/components/auth/OfferingCard';
+import { PremiumPriceLine } from '@/components/billing/plan-terms/PremiumOffer';
 import { ROUTES } from '@/constants/routes';
 
 /**
@@ -42,6 +43,7 @@ const CATEGORIES: OfferingCardData[] = [
     accent: 'violet',
     badge: 'Premium',
     highlight: true,
+    price: <PremiumPriceLine className="mb-4" />,
   },
   {
     title: 'Search & Apply',

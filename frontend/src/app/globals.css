@@ -980,6 +980,34 @@ body:has(.community-bar) {
   --public-header-h: 5rem; /* matches the header's inner `h-20` */
 }
 
+/* The launch bar above that header (components/launch, lib/launch.ts). A digit
+   of its clock shows what the script in <head> worked out until the page's own
+   code fills it, and a bar the visitor closed is never drawn. */
+.launch-digit:empty::before {
+  content: var(--digit, '');
+}
+html[data-launch-bar='off'] .launch-bar {
+  display: none;
+}
+/* The bar has the status bar's room on a phone with a notch, so the header
+   right under it gives up its own (Header.tsx) and sticks below that strip,
+   which its background still covers. Its mobile menu leaves the bar's height
+   free, or its last rows would end below the screen. */
+html:not([data-launch-bar='off']) .launch-bar + header {
+  --launch-bar-h: 4rem;
+  top: env(safe-area-inset-top);
+  padding-top: 0;
+}
+html:not([data-launch-bar='off']) .launch-bar + header::before {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  bottom: 100%;
+  height: env(safe-area-inset-top);
+  background: inherit;
+  pointer-events: none;
+}
+
 [data-public-chrome] .under-public-header::before {
   content: '';
   display: block;

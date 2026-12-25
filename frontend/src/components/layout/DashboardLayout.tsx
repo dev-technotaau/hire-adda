@@ -19,6 +19,7 @@ import { loginPathFor } from '@/lib/login-path';
 import ApplyReturnPrompt from '@/components/candidate/ApplyReturnPrompt';
 import { PRIVATE } from '@/lib/analytics/privacy';
 import AccountAlertBanner from '@/components/super-admin/whatsapp/AccountAlertBanner';
+import AccountDeletionBanner from '@/components/layout/AccountDeletionBanner';
 import ContactVerificationBanner from '@/components/layout/ContactVerificationBanner';
 
 interface DashboardLayoutProps {
@@ -171,6 +172,8 @@ export default function DashboardLayout({
               inbox: no one page is guaranteed to be opened, and these decide whether
               the number keeps working. Nothing for everyone else. */}
             <AccountAlertBanner />
+            {/* An account that is to be deleted: when, and "Keep my account" */}
+            <AccountDeletionBanner />
             {/* Candidates and employers: a mobile number to add or verify, or
               WhatsApp to switch on, linking to Settings (hides itself otherwise) */}
             <ContactVerificationBanner />

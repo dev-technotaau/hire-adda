@@ -740,7 +740,7 @@ export const talentMatchingService = {
       // DISCOVERABLE_CANDIDATE, kept in step; not imported, as this file
       // imports config only and job.service imports it)
       const where: any = {
-        user: { isActive: true, isSuspended: false },
+        user: { isActive: true, isSuspended: false, deletionRequestedAt: null },
         profileVisibility: 'EMPLOYERS',
         resumeSearchable: true,
       };

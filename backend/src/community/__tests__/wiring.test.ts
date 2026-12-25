@@ -258,9 +258,8 @@ describe('a separate system (PLAN.md 7.1)', () => {
     const users = outside
       .filter((f) => /prisma\.community[A-Z]/.test(read(f)))
       .map((f) => f.split(path.sep).join('/'));
-    // Only staff's counts and notices: the dashboard, the sidebar and the panel
+    // Only staff's counts and notices: the menu's (the dashboard reads them too) and the panel
     expect(users.sort()).toEqual([
-      'services/admin-insights.service.ts',
       'services/nav-counters.service.ts',
       'services/staff-work-items.ts',
     ]);

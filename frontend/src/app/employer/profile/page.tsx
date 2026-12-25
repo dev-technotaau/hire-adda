@@ -462,7 +462,8 @@ export default function CompanyProfilePage() {
           lastName: lastName.trim(),
         });
         if (res.data?.user) {
-          useAuthStore.getState().setUser(res.data.user);
+          const { user: signedIn, setUser } = useAuthStore.getState();
+          setUser({ ...signedIn, ...res.data.user });
         }
       } catch (err) {
         const error = err as unknown as ApiError;

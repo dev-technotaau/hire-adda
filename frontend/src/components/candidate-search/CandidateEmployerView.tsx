@@ -69,7 +69,13 @@ import {
   codeLabel,
   functionalAreaLabel,
 } from '@/constants/enums';
+import Link from 'next/link';
+import ApplicationResumeButton from '@/components/candidate-search/ApplicationResumeButton';
+import Button from '@/components/ui/Button';
+import { ROUTES } from '@/constants/routes';
+import { RESUME_FOOTER_NOTE } from '@/lib/open-candidate-resume';
 import { formatRelativeDate } from '@/lib/utils';
+import type { ResumeChoice } from '@/services/candidate.service';
 import { formatSalaryAsLPA } from '@/utils/format';
 import type { CandidateProfile } from '@/types/candidate';
 import { educationTitle } from '@/utils/education';
@@ -102,8 +108,11 @@ export interface CandidateEmployerViewProps {
   profile: CandidateProfile;
   activeTab: CandidateTabKey;
   availableTabs: Set<CandidateTabKey>;
-  /** The resume download: the employer's page fetches a signed link */
-  onResumeDownload: (applicationId?: string) => void;
+  /**
+   * The resume download: the one sent with an application, their profile's as
+   * it is now, or (nothing asked) the server's choice of the two
+   */
+  onResumeDownload: (which?: ResumeChoice) => void;
   /** The candidate's applications to this employer's jobs */
   applications?: JobApplication[];
 }
@@ -1589,8 +1598,56 @@ export default function CandidateEmployerView({
             <Card>
               <h2 className="mb-3 text-base font-semibold text-[var(--text)]">Documents</h2>
               <div className="space-y-2">
-                {profile.resume && (
-                  <Tooltip content="Download resume. It carries your company’s name and a reference at the foot of each page.">
+                {/* The resumes they sent this company, each as it was sent */}
+                {profile.sentResumes?.map((sent) => (
+                  <Tooltip
+                    key={sent.applicationId}
+                    content={`Download the resume they sent with this application. ${RESUME_FOOTER_NOTE}`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleResumeDownload({ applicationId: sent.applicationId })}
+                      className="hover:border-primary flex w-full cursor-pointer items-center gap-2 rounded-lg border border-[var(--border)] p-3 text-sm text-[var(--text-secondary)] transition-colors"
+                    >
+                      <FileText className="text-primary h-4 w-4 shrink-0" />
+                      <span className="min-w-0 flex-1 text-left">
+                        <span className="block text-[var(--text)]">Resume they sent you</span>
+                        <span className="block truncate text-xs text-[var(--text-muted)]">
+                          {formatFullDate(sent.sentAt)} · {sent.jobTitle}
+                        </span>
+                      </span>
+                      <Download className="h-4 w-4 shrink-0" />
+                    </button>
+                  </Tooltip>
+                ))}
+                {profile.sentResumes?.length && profile.currentResume === 'OPEN' ? (
+                  <Tooltip
+                    content={`Download the resume on their profile now. ${RESUME_FOOTER_NOTE}`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleResumeDownload({ version: 'current' })}
+                      className="hover:border-primary flex w-full cursor-pointer items-center gap-2 rounded-lg border border-[var(--border)] p-3 text-sm text-[var(--text-secondary)] transition-colors"
+                    >
+                      <FileText className="text-primary h-4 w-4 shrink-0" />
+                      <span className="min-w-0 flex-1 text-left">
+                        <span className="block text-[var(--text)]">Their current resume</span>
+                        <span className="block text-xs text-[var(--text-muted)]">
+                          Changed since they applied
+                        </span>
+                      </span>
+                      <Download className="h-4 w-4 shrink-0" />
+                    </button>
+                  </Tooltip>
+                ) : null}
+                {profile.sentResumes?.length && profile.currentResume === 'NOT_SHARED' ? (
+                  <p className="text-xs text-[var(--text-muted)]">
+                    They have a different resume on their profile now. Applying shared the one
+                    above.
+                  </p>
+                ) : null}
+                {profile.resume && !profile.sentResumes?.length && (
+                  <Tooltip content={`Download resume. ${RESUME_FOOTER_NOTE}`}>
                     <button
                       type="button"
                       onClick={() => handleResumeDownload()}
@@ -1647,7 +1704,7 @@ export default function CandidateEmployerView({
                       <span>Applied {formatRelativeDate(app.appliedAt)}</span>
                     </div>
                   </div>
-                  <div className="flex shrink-0 items-center gap-2">
+                  <div className="flex shrink-0 flex-wrap items-center gap-2">
                     {app.matchScore !== null && (
                       <span className="text-primary text-xs font-medium">
                         {Math.round(app.matchScore)}% match
@@ -1656,6 +1713,16 @@ export default function CandidateEmployerView({
                     <Badge variant={badgeColor} size="sm">
                       {APPLICATION_STATUS_LABELS[app.status] || app.status}
                     </Badge>
+                    <ApplicationResumeButton application={app} />
+                    <Link href={ROUTES.EMPLOYER.APPLICATION_DETAIL(app.id)}>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        tooltip="Their answers, cover letter and the resume they sent"
+                      >
+                        View application
+                      </Button>
+                    </Link>
                   </div>
                 </div>
               );

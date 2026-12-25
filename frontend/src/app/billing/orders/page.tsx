@@ -15,6 +15,7 @@ import { orderService } from '@/services/order.service';
 import { useUrlNumber, useUrlPageSize, useUrlParam } from '@/hooks/use-url-state';
 import { usePricingHref } from '@/lib/pricing-href';
 import { formatPaise } from '@/types/billing';
+import { orderPlanName } from '@/lib/plan-terms';
 import {
   ORDER_STATUS_LABELS,
   type OrderListItem,
@@ -194,7 +195,7 @@ function OrderRow({ order }: { order: OrderListItem }) {
     month: 'short',
     day: 'numeric',
   });
-  const planName = order.plan?.name ?? 'Plan';
+  const planName = orderPlanName(order) ?? 'Plan';
   return (
     <Link href={`/billing/orders/${order.id}`} className="block">
       <Card padding="md" className="hover:border-[var(--border-hover)]">

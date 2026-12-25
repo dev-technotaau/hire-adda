@@ -1,9 +1,10 @@
 /**
- * How long the visitor analytics keeps its rows (16 Nov 2026), swept daily
- * with the tracking events (tracking/ingest.ts purgeOldTrackingEvents, from
- * the search-history sweep): page views for the retention the tracking
- * settings give, heatmap clicks for at most 90 days (they only ever feed a
- * recent heatmap), resolved alerts for 180 days.
+ * How long the visitor analytics keeps its rows (16 Nov 2026), swept with the
+ * tracking events (tracking/ingest.ts purgeOldTrackingEvents, from the
+ * search-history sweep): page views for the retention the tracking settings
+ * give (a job page's go a day before, counted as they do:
+ * analytics/job-visits.ts), heatmap clicks for at most 90 days (they only ever
+ * feed a recent heatmap), resolved alerts for 180 days.
  */
 import { prisma } from '../../config/prisma';
 

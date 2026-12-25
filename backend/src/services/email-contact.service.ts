@@ -476,6 +476,7 @@ function buildPlatformUserWhere(opts: PlatformUserOpts): Prisma.UserWhereInput {
   if (opts.activeOnly !== false) {
     where.isActive = true;
     where.isSuspended = false;
+    where.deletionRequestedAt = null;
   }
   if (opts.q) {
     const q = opts.q.trim();

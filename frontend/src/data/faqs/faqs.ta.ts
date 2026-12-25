@@ -19,7 +19,7 @@ const TA_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'delete-account': {
     question: 'எனது கணக்கை எப்படி நீக்குவது?',
     answer:
-      'கணக்கு நீக்க Settings → "Danger Zone" → "Delete Account" சென்று உறுதிப்படுத்தவும். கவனிக்கவும்: கணக்கு நீக்கல் நிரந்தரமானது — உங்கள் அனைத்து தரவும் (applications, சேமித்த jobs, செய்திகள்) 30 நாட்களுக்குள் முழுமையாக நீக்கப்படும்.',
+      'Settings → Account-இல் "Danger Zone" → "Delete Account" சென்று உங்கள் கடவுச்சொல் அல்லது குறியீட்டால் உறுதிப்படுத்தவும். நீங்கள் வெளியேற்றப்படுவீர்கள், முதலாளிகளால் உங்களைத் தேடிக் கண்டுபிடிக்க முடியாது, மேலும் இனி கட்டணம் எதுவும் வசூலிக்கப்படாது. உங்கள் கணக்கு 30 நாட்களுக்குள் நிரந்தரமாக நீக்கப்படும்: சரியான தேதி பக்கத்திலும் மின்னஞ்சலிலும் தெரிவிக்கப்படும். அதுவரை உள்நுழைந்து "Keep my account" என்பதைத் தேர்வு செய்யலாம். சட்டம் கேட்பதை மட்டுமே வைத்திருப்போம், எடுத்துக்காட்டாக இன்வாய்ஸ் மற்றும் கட்டணப் பதிவுகள்.',
   },
   'contact-support': {
     question: 'வாடிக்கையாளர் ஆதரவை எப்படி தொடர்புகொள்ள வேண்டும்?',
@@ -109,7 +109,7 @@ const TA_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'export-data': {
     question: 'எனது தரவை எப்படி export செய்வது?',
     answer:
-      'Settings → Privacy → "Export my data" உங்கள் profile, applications, messages மற்றும் audit log-ஐ JSON + PDF-ஆக ஒரு ZIP-இல் generate செய்கிறது. Generation சில நிமிடங்கள் ஆகும்; 24 மணி நேரம் valid download link email செய்கிறோம். Abuse தடுக்க exports 7 நாட்களுக்கு ஒன்று என்று வரம்புக்குட்பட்டவை. இது DPDP Act-இன் data portability உரிமையை திருப்திப்படுத்துகிறது.',
+      'Settings → Privacy → "Download My Data" சென்று "Request My Data" என்பதைக் கிளிக் செய்யவும். உங்கள் profile, applications, செய்திகள், ஆர்டர்கள் மற்றும் செயல்பாடுகளுடன் ஒரு ZIP கோப்பை உருவாக்குகிறோம்: படிக்க PDF, அதே தகவல் தரவாக (JSON), மற்றும் உங்கள் சொந்தக் கோப்புகள். இதற்குச் சில நிமிடங்கள் ஆகும்; தயாரானதும் மின்னஞ்சல் அனுப்புவோம். உள்நுழைந்து அதே பக்கத்திலிருந்து 7 நாட்கள் வரை பதிவிறக்கலாம்; அதன் பிறகு புதிய நகலைக் கேட்கலாம். உங்களைப் பற்றி நாங்கள் வைத்திருக்கும் தனிப்பட்ட தரவைப் பார்க்க DPDP Act உங்களுக்கு உரிமை அளிக்கிறது.',
   },
   'account-suspended': {
     question: 'எனது account suspend செய்யப்பட்டது — appeal எப்படி செய்வது?',
@@ -139,7 +139,12 @@ const TA_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'candidate-premium-benefits': {
     question: 'Candidate Premium (₹199) என்ன அளிக்கிறது?',
     answer:
-      'Candidate Premium ₹199 (ஒருமுறை) கட்டணத்தில் 30 நாட்களுக்கு கிடைக்கும். உங்களைப் புரிந்துகொள்ளும் matching இதில் உள்ளது: ஒவ்வொரு job-லும் Match Coach (உங்கள் profile-உடன் ஒவ்வொரு requirement-ம் சரிபார்ப்பு, உங்கள் match எதனால் குறைகிறது, எந்த steps அதை உயர்த்தும், ஒவ்வொன்றிலும் score எவ்வளவு ஆகும், apply செய்யலாமா, மற்றும் தயாரான application note), நல்ல match-க்கு ஒரு step தூரத்தில் உள்ள jobs, உங்கள் target role-க்கான skill gaps, ஒவ்வொரு list-லும் உங்கள் priorities, match மற்றும் நீங்கள் qualify ஆகும் jobs அடிப்படையில் search, ஒரு job-ன் applicants-இடையே உங்கள் நிலை. முதலில் தெரிந்துகொள்ளுங்கள்: 70% அல்லது அதற்கு மேல் பொருந்தும் jobs உடனே app, push, email மற்றும் WhatsApp-ல் (நாளுக்கு 3 வரை, quiet hours மதிக்கப்படும்). முதலில் தெரியுங்கள்: recruiter searches-ல் Top Visibility, employers-ன் lists-ல் சமமான fit உள்ளவர்களுக்கு முன்னால், 7 நாள் Profile Boost மற்றும் Verified Badge (ID verify ஆனதும்). Premium Resume Builder (அனைத்து 15 templates மற்றும் முழு design control), மாதம் 5 AI resume parses, மேலும் hiring செய்பவர்களுடன் நேரடி தொடர்பு: shortlist ஆனதும் recruiter-ன் contact, இந்த வசதி உள்ள jobs-ல் Call அல்லது WhatsApp HR, மற்றும் Priority WhatsApp ஆதரவு.',
+      'Candidate Premium ₹199 (ஒருமுறை) கட்டணத்தில் 30 நாட்களுக்கு, அல்லது ₹499 கட்டணத்தில் 3 மாதங்களுக்கு கிடைக்கும். உங்களைப் புரிந்துகொள்ளும் matching இதில் உள்ளது: ஒவ்வொரு job-லும் Match Coach (உங்கள் profile-உடன் ஒவ்வொரு requirement-ம் சரிபார்ப்பு, உங்கள் match எதனால் குறைகிறது, எந்த steps அதை உயர்த்தும், ஒவ்வொன்றிலும் score எவ்வளவு ஆகும், apply செய்யலாமா, மற்றும் தயாரான application note), நல்ல match-க்கு ஒரு step தூரத்தில் உள்ள jobs, உங்கள் target role-க்கான skill gaps, ஒவ்வொரு list-லும் உங்கள் priorities, match மற்றும் நீங்கள் qualify ஆகும் jobs அடிப்படையில் search, ஒரு job-ன் applicants-இடையே உங்கள் நிலை. முதலில் தெரிந்துகொள்ளுங்கள்: 70% அல்லது அதற்கு மேல் பொருந்தும் jobs உடனே app, push, email மற்றும் WhatsApp-ல் (நாளுக்கு 3 வரை, quiet hours மதிக்கப்படும்). முதலில் தெரியுங்கள்: recruiter searches-ல் Top Visibility, employers-ன் lists-ல் சமமான fit உள்ளவர்களுக்கு முன்னால், 7 நாள் Profile Boost (3 மாத விருப்பத்தில் 21 நாள்) மற்றும் Verified Badge (ID verify ஆனதும்). Premium Resume Builder (அனைத்து 15 templates மற்றும் முழு design control), மாதம் 5 AI resume parses, மேலும் hiring செய்பவர்களுடன் நேரடி தொடர்பு: shortlist ஆனதும் recruiter-ன் contact, இந்த வசதி உள்ள jobs-ல் Call அல்லது WhatsApp HR, மற்றும் Priority WhatsApp ஆதரவு.',
+  },
+  'candidate-premium-three-months': {
+    question: 'Candidate Premium-ஐ ஒரு மாதத்திற்கு மேல் வாங்க முடியுமா?',
+    answer:
+      'ஆம். Candidate Premium ₹199-க்கு 30 நாட்களுக்கு, அல்லது ₹499-க்கு 3 மாதங்களுக்கு (90 நாட்கள்) கிடைக்கும்; இது ஒவ்வொரு மாதமும் தனித்தனியாக வாங்குவதை விட ₹98 குறைவு. Plan மற்றும் அதன் எல்லா benefits-ம் அதேதான், credits மூன்று மடங்கு: Profile Boost 7 நாட்களுக்குப் பதிலாக 21 நாட்கள், மற்றும் 15 AI resume parses (மாதம் 5). ஒரே ஒரு முறை payment செய்தால் போதும், plan தானாக renew ஆகாது. Premium நடப்பில் இருக்கும்போது மீண்டும் வாங்கினால், புதிய நாட்கள் உங்களிடம் மீதமுள்ள நாட்களுக்குப் பிறகு சேர்க்கப்படும், எனவே எந்த நாளும் வீணாகாது.',
   },
   'candidate-applications-track': {
     question: 'எனது applications-ஐ எப்படி track செய்வது?',
@@ -254,7 +259,7 @@ const TA_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'employer-analytics': {
     question: 'என்ன analytics கிடைக்கின்றன?',
     answer:
-      'Employer Analytics உங்கள் hiring funnel (Views → Applies → Shortlists → Interviews → Hires)-ஐ ஒவ்வொரு job-மீதும் மற்றும் ஒட்டுமொத்தமாக காண்பிக்கிறது, time-to-hire மற்றும் time-to-fill metrics, source breakdown (organic search, recommendations, applications, CV unlocks), மற்றும் multi-seat plan-ல் இருந்தால் team-member productivity. CSV export கிடைக்கிறது. Premium மற்றும் CV Enterprise plans கூடுதல் cohort + benchmark views கொடுக்கின்றன.',
+      'Analytics page-இல் ஏழு tabs உள்ளன: Overview (இப்போது உங்கள் team என்ன செய்ய வேண்டும்), உங்கள் எல்லா jobs-உம் அருகருகே (visits, applications, shortlisted, hired), applicants-க்கு எவ்வளவு விரைவாக பதில் கிடைக்கிறது மற்றும் அவர்கள் எவ்வளவு தூரம் செல்கிறார்கள், CV database-இல் உங்கள் team-இன் வேலை, உங்கள் company page, team மற்றும் plan, மற்றும் services. எந்த தேதிகளையும் தேர்வு செய்து, முந்தைய காலத்துடன் அல்லது ஒரு வருடம் முன்புடன் ஒப்பிடுங்கள். ஒரு tab-ஐ CSV-ஆக, அல்லது எல்லா tabs-ஐயும் Excel-ஆக download செய்யலாம். இது ஒவ்வொரு plan-இலும் உள்ளது; team members தங்கள் role-க்கு ஏற்ற tabs-ஐ பார்க்கிறார்கள்.',
   },
   'employer-edit-job': {
     question: 'Posting பின் job-ஐ எப்படி edit செய்வது?',

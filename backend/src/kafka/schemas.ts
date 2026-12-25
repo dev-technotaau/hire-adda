@@ -158,9 +158,10 @@ const avatarChangedSchema = baseEventSchema
 // Loose validation — all billing events carry { userId, refType, refId,
 // amountPaise? } in addition to the base envelope. Fraud-scan, BigQuery
 // sync and analytics consumers all read these as passthrough JSON.
+// `userId` is null for an order whose buyer has deleted their account.
 const billingEventSchema = baseEventSchema
   .extend({
-    userId: z.string().optional(),
+    userId: z.string().nullish(),
     refType: z.string().optional(),
     refId: z.string().optional(),
     amountPaise: z.number().optional(),

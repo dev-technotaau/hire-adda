@@ -476,6 +476,9 @@ export interface QueueSnapshot {
   reachable: boolean;
 }
 
+/** One of the queues, by its name (the System page reads its failures) */
+export const queueNamed = (name: string) => ALL_QUEUES.find((queue) => queue.name === name);
+
 /**
  * Job counts for the queues, read from Redis on demand (the same numbers the
  * metrics collection publishes, for a panel that cannot assume a Prometheus).

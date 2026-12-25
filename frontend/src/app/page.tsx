@@ -119,7 +119,7 @@ const faqs = [
   {
     question: 'Is Hire Adda free for job seekers?',
     answer:
-      "Yes. Creating a profile, searching and applying for jobs, match scores with their reasons, job alerts and the resume builder's free templates cost nothing. Candidate Premium is an optional paid plan that adds a match coach, instant alerts for strong matches, more visibility to recruiters and more resume templates.",
+      "Yes. Creating a profile, searching and applying for jobs, match scores with their reasons, job alerts and the resume builder's free templates cost nothing. Candidate Premium is an optional paid plan, for one month or three, that adds a match coach, instant alerts for strong matches, more visibility to recruiters and more resume templates.",
   },
   {
     question: 'How does job matching work?',

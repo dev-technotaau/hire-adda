@@ -4,6 +4,7 @@ import { createBullBoard } from '@bull-board/api';
 import { BullMQAdapter } from '@bull-board/api/bullMQAdapter';
 import { ExpressAdapter } from '@bull-board/express';
 import * as adminController from '../controllers/admin.controller';
+import * as analyticsPage from '../controllers/analytics-page.controller';
 import * as resumeAdmin from '../controllers/resume-admin.controller';
 import * as emailPreviewController from '../controllers/email-preview.controller';
 import * as permissionController from '../controllers/admin-permission.controller';
@@ -11,6 +12,7 @@ import * as lockController from '../controllers/resource-lock.controller';
 import { audit } from '../middleware/audit';
 import { protect } from '../middleware/auth';
 import { restrictTo } from '../middleware/rbac';
+import { exportLimiter } from '../middleware/rate-limit';
 import { requireMfaEnabled } from '../middleware/require-mfa';
 import {
   requireAnyPermission,
@@ -26,7 +28,6 @@ import {
   lockQuerySchema,
 } from '../schemas/admin-permission.schema';
 import {
-  analyticsQuerySchema,
   approveJobReviewSchema,
   auditLogQuerySchema,
   flagJobSchema,
@@ -35,7 +36,7 @@ import {
   suspendUserSchema,
   updateUserRoleSchema,
 } from '../schemas/admin.schema';
-import { getLiveCounters } from '../services/live-counters.service';
+import * as staffDashboard from '../controllers/staff-dashboard.controller';
 import { kafkaEventsService } from '../services/kafka-events.service';
 import { validate } from '../validators/validate';
 import { z } from 'zod';
@@ -87,6 +88,21 @@ createBullBoard({
   serverAdapter,
 });
 
+/**
+ * The time a replay covers. With the zone in it: the page sent India's clock
+ * without one, and the server read it as UTC, 5½ hours later.
+ */
+const replaySchema = z
+  .object({
+    startTime: z.string().datetime({ offset: true }).pipe(z.coerce.date()),
+    endTime: z.string().datetime({ offset: true }).pipe(z.coerce.date()),
+    eventTypes: z.array(z.string().min(1).max(80)).max(100).optional(),
+  })
+  .refine((q) => q.startTime < q.endTime, {
+    message: 'The end must be after the start',
+    path: ['endTime'],
+  });
+
 const router = Router();
 
 // Protect all admin routes
@@ -118,8 +134,23 @@ router.post('/locks/batch', validate(lockBatchSchema), lockController.getLockSta
 // so `platform.queues` is marked superAdminOnly in the registry.
 router.use('/queues', superAdminOnly, serverAdapter.getRouter());
 
-router.get('/stats', requirePermission('analytics.overview'), adminController.getDashboardStats);
-router.get('/activity', requirePermission('analytics.overview'), adminController.getRecentActivity);
+// The dashboard both roles land on. Open to every admin: each part of the
+// answer checks the permission of the page it opens (src/staff-dashboard).
+router.get(
+  '/dashboard',
+  validate({ query: staffDashboard.staffDashboardQuery }),
+  staffDashboard.dashboard
+);
+router.get('/dashboard/latest', staffDashboard.latest);
+// The systems, the job queues and the events consumer (the System page)
+router.get('/system', superAdminOnly, staffDashboard.system);
+router.get('/system/queues/:name/failed', superAdminOnly, staffDashboard.queueFailures);
+router.post(
+  '/system/queues/:name/failed/:jobId/retry',
+  superAdminOnly,
+  audit('QUEUE_JOB_RETRY', 'QueueJob', { idParam: 'jobId' }),
+  staffDashboard.retryQueueJob
+);
 
 // ── User management ────────────────────────────────────────────────────
 // The LIST legitimately serves both subjects, so it admits either view
@@ -228,21 +259,15 @@ router.patch(
   adminController.flagJob
 );
 
+// The Analytics page (src/analytics/staff): each tab, and each part of one, by
+// the permission of the page it is about
+router.get('/analytics', requirePermission('analytics.overview'), analyticsPage.staffAnalytics);
 router.get(
-  '/stats/comprehensive',
-  requirePermission('analytics.overview'),
-  adminController.getComprehensiveStats
-);
-router.get(
-  '/stats/daily-active-users',
-  requirePermission('analytics.users'),
-  adminController.getDailyActiveUsers
-);
-router.get(
-  '/analytics',
-  requirePermission('analytics.overview'),
-  validate(analyticsQuerySchema),
-  adminController.getDetailedAnalytics
+  '/analytics/export',
+  requirePermission('analytics.overview', 'reports.exports.analytics'),
+  exportLimiter,
+  audit('ANALYTICS_EXPORTED', 'Analytics'),
+  analyticsPage.staffAnalyticsFile
 );
 // Either the platform-wide key OR a per-subject activity key gets you in;
 // the controller then decides which one this particular query needs (a
@@ -277,14 +302,14 @@ router.post(
   emailPreviewController.sendTestEmail
 );
 
-// ── Kafka ──────────────────────────────────────────────────────────────
-// These four routes were previously commented "SUPER_ADMIN only" but
+// ── Kafka (the System page) ─────────────────────────────────────────────
+// These routes were previously commented "SUPER_ADMIN only" but
 // carried NO guard beyond the router-level `restrictTo(ADMIN, SUPER_ADMIN)`
 // — any admin could read the event stream and replay arbitrary time ranges
 // back into it. `platform.kafka` is marked superAdminOnly in the registry
 // and `superAdminOnly` is now actually applied here.
 router.get('/kafka-events', superAdminOnly, async (_req, res) => {
-  const limit = Number(_req.query.limit) || 20;
+  const limit = Math.min(Math.max(Math.trunc(Number(_req.query.limit)) || 20, 1), 100);
   const events = await kafkaEventsService.getRecentEvents(limit);
   res.status(200).json({ status: 'success', data: events });
 });
@@ -292,8 +317,8 @@ router.get('/kafka-events', superAdminOnly, async (_req, res) => {
 router.get('/kafka-dlq', superAdminOnly, async (req, res, next) => {
   try {
     const { kafkaReplayService } = await import('../services/kafka-replay.service');
-    const page = Number(req.query.page) || 1;
-    const limit = Number(req.query.limit) || 20;
+    const page = Math.max(Math.trunc(Number(req.query.page)) || 1, 1);
+    const limit = Math.min(Math.max(Math.trunc(Number(req.query.limit)) || 20, 1), 100);
     const replayed =
       req.query.replayed === 'true' ? true : req.query.replayed === 'false' ? false : undefined;
     const data = await kafkaReplayService.getDlqMessages(page, limit, replayed);
@@ -318,6 +343,50 @@ router.post(
   }
 );
 
+// Take one that needs no replay off the list
+router.delete(
+  '/kafka-dlq/:id',
+  superAdminOnly,
+  validate({ params: z.object({ id: z.string().uuid() }) }),
+  audit('KAFKA_DLQ_DISMISS', 'KafkaDlqMessage'),
+  async (req, res, next) => {
+    try {
+      const { kafkaReplayService } = await import('../services/kafka-replay.service');
+      await kafkaReplayService.dismissDlqMessage(req.params.id as string);
+      res.status(200).json({ status: 'success', data: null });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+// The kinds of event kept for a replay, and since when
+router.get('/kafka-replay', superAdminOnly, async (_req, res, next) => {
+  try {
+    const { kafkaReplayService } = await import('../services/kafka-replay.service');
+    res.status(200).json({ status: 'success', data: await kafkaReplayService.keptEvents() });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// How many events a replay would publish, before anyone starts one
+router.get('/kafka-replay/preview', superAdminOnly, async (req, res, next) => {
+  try {
+    const { kafkaReplayService } = await import('../services/kafka-replay.service');
+    const types = typeof req.query.eventTypes === 'string' ? req.query.eventTypes : '';
+    const q = replaySchema.parse({
+      startTime: req.query.startTime,
+      endTime: req.query.endTime,
+      ...(types ? { eventTypes: types.split(',') } : {}),
+    });
+    const data = await kafkaReplayService.replayPreview(q.startTime, q.endTime, q.eventTypes);
+    res.status(200).json({ status: 'success', data });
+  } catch (error) {
+    next(error);
+  }
+});
+
 router.post(
   '/kafka-replay',
   superAdminOnly,
@@ -325,34 +394,14 @@ router.post(
   async (req, res, next) => {
     try {
       const { kafkaReplayService } = await import('../services/kafka-replay.service');
-      const { startTime, endTime, eventTypes } = req.body;
-      if (!startTime || !endTime) {
-        res
-          .status(400)
-          .json({ status: 'error', error: { message: 'startTime and endTime required' } });
-        return;
-      }
-      const result = await kafkaReplayService.replayEvents(
-        new Date(startTime),
-        new Date(endTime),
-        eventTypes
-      );
-      res.status(200).json({ status: 'success', data: result });
+      const q = replaySchema.parse(req.body);
+      const data = await kafkaReplayService.replayEvents(q.startTime, q.endTime, q.eventTypes);
+      res.status(200).json({ status: 'success', data });
     } catch (error) {
       next(error);
     }
   }
 );
-
-// Live counters, counted from the database (see live-counters.service)
-router.get('/live-counters', requirePermission('analytics.live'), async (_req, res, next) => {
-  try {
-    const counters = await getLiveCounters();
-    res.status(200).json({ status: 'success', data: counters });
-  } catch (error) {
-    next(error);
-  }
-});
 
 // Content Moderation
 router.get(

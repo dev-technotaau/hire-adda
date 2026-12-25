@@ -147,6 +147,12 @@ const FILTER_LABEL: Record<string, string> = {
   industry: 'Industry',
   skills: 'Skills',
   near: 'Near me',
+  curated: 'A ready-made list (landing page)',
+  postedAfter: 'Date posted',
+  experienceLevel: 'Experience level',
+  functionalArea: 'Functional area',
+  benefits: 'Benefits',
+  verifiedOnly: 'Verified companies only',
 };
 
 async function totals(

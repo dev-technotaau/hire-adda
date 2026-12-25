@@ -194,9 +194,9 @@ const JOB_INDEX_INCLUDE = {
 /**
  * The user fields a candidate's document carries. The User search-sync
  * trigger watches all of them but lastActiveAt, which changes every few
- * minutes while someone is online; it also watches isActive and isSuspended,
- * which decide whether the candidate is in the index at all
- * (INDEXED_CANDIDATE).
+ * minutes while someone is online; it also watches isActive, isSuspended and
+ * deletionRequestedAt, which decide whether the candidate is in the index at
+ * all (INDEXED_CANDIDATE).
  */
 /**
  * The career stage as the candidate index keeps it (27 Nov 2026;

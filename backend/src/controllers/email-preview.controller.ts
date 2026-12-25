@@ -680,8 +680,8 @@ export const TEMPLATE_REGISTRY: Record<
   'export.userData': {
     module: '../templates/email/data-export',
     export: 'userDataExportReady',
-    sampleArgs: () => ['February 16, 2026 at 3:00 PM IST'],
-    description: 'User data (GDPR) export ready notification',
+    sampleArgs: () => ['Rahul', '30 Dec 2026, 3:00 pm IST', 'https://hireadda.in/settings/data'],
+    description: 'Download my data: the copy is ready',
   },
   'export.candidates': {
     module: '../templates/email/data-export',
@@ -1286,10 +1286,12 @@ export const TEMPLATE_REGISTRY: Record<
       3,
       {
         name: 'Rahul',
-        planName: 'CV Pro',
+        planName: 'Candidate Premium',
         expiresAt: new Date('2026-11-14T10:30:00Z'),
-        renewUrl: 'https://hireadda.in/billing/plans/employer_cv_database/CVDB_PRO',
+        renewUrl: 'https://hireadda.in/billing/plans/candidate_premium/CAND_PREMIUM',
         oneTime: true,
+        daysAddUp: true,
+        longerOption: 'Take 3 months for ₹499 and save ₹98 (16%).',
       },
     ],
     description:
@@ -2147,8 +2149,26 @@ export const TEMPLATE_REGISTRY: Record<
   'auth.accountDeletionRequested': {
     module: '../templates/email/auth',
     export: 'accountDeletionRequested',
+    sampleArgs: () => ['Rahul Sharma', '21 Jan 2027'],
+    description: 'Account deletion asked for: the date, and how to keep the account',
+  },
+  'auth.accountKept': {
+    module: '../templates/email/auth',
+    export: 'accountKept',
     sampleArgs: () => ['Rahul Sharma'],
-    description: 'Account deletion requested confirmation',
+    description: 'Account deletion taken back: the account stays',
+  },
+  'auth.accountDeleted': {
+    module: '../templates/email/auth',
+    export: 'accountDeleted',
+    sampleArgs: () => ['Rahul'],
+    description: 'The account has been deleted, as its owner asked',
+  },
+  'security.accountDeletionReauthCode': {
+    module: '../templates/email/security',
+    export: 'accountDeletionReauthCode',
+    sampleArgs: () => ['604381'],
+    description: 'Code to confirm deleting the account',
   },
   'security.newDeviceLogin': {
     module: '../templates/email/new-device-login',

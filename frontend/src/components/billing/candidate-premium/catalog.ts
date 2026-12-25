@@ -276,10 +276,10 @@ export const PREMIUM_CAPABILITIES: PremiumCapability[] = [
     title: 'Top visibility & Profile Boost',
     tag: 'Get seen',
     description:
-      'Rise to the top of recruiter searches for your skills, and boost your profile for 7 days whenever you’re ready.',
+      'Rise to the top of recruiter searches for your skills, and boost your profile for 7 days a month whenever you’re ready.',
     points: [
       'Top of recruiter searches for your skills',
-      '7 days of Profile Boost, started when you choose',
+      '7 days of Profile Boost (21 with 3 months), started when you choose',
       'More recruiters see your profile while it runs',
     ],
     chips: ['Top of search', '7-day boost'],
@@ -436,7 +436,8 @@ export const PREMIUM_COMPARISON: Array<{ group: string; rows: ComparisonRow[] }>
     rows: [
       { label: 'Recruiter search ranking', free: 'Standard', premium: 'Top visibility' },
       { label: 'Ahead of equal fits on employers’ lists', free: false, premium: true },
-      { label: 'Profile Boost', free: false, premium: '7 days' },
+      // For one month; 3 months come with 21 (lib/plan-terms.ts)
+      { label: 'Profile Boost', free: false, premium: '7 days a month' },
       { label: 'Verified badge', free: false, premium: 'With a free ID check' },
     ],
   },
@@ -535,5 +536,5 @@ export const PREMIUM_FEATURE_GROUPS: Array<{
   },
 ];
 
-/** The Candidate Premium plan's code (seed-plans.ts). */
-export const CANDIDATE_PREMIUM_CODE = 'CAND_PREMIUM';
+/** The Candidate Premium plan's code. */
+export { CANDIDATE_PREMIUM_CODE } from '@/constants/billing';

@@ -1,17 +1,26 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useContext, useMemo, useState } from 'react';
 import type { EntryPointsReport } from '@/types/visits';
-import { channelColour, pageTypeLabel, viaLabel, windowLabel } from './labels';
+import {
+  channelColour,
+  codeWords,
+  pageTypeLabel,
+  placeLabel,
+  viaLabel,
+  windowLabel,
+} from './labels';
 import {
   BarList,
   ChangeChip,
+  Comparable,
   Empty,
   HeatGrid,
   Kpi,
   Panel,
   TableFrame,
   VIZ,
+  fmtCount,
   fmtNum,
   fmtPct,
   td,
@@ -27,6 +36,7 @@ import Tooltip from '@/components/ui/Tooltip';
  * windows, from which page and which button or link, and what followed.
  */
 export default function EntryPoints({ data }: { data: EntryPointsReport }) {
+  const comparable = useContext(Comparable);
   const [target, setTarget] = useState(data.targets[0]?.pageType ?? 'auth_register');
   const chosen = data.targets.find((t) => t.pageType === target) ?? data.targets[0];
 
@@ -65,7 +75,11 @@ export default function EntryPoints({ data }: { data: EntryPointsReport }) {
               label={t.label}
               value={fmtNum(t.views)}
               change={t.change}
-              sub={`${fmtPct(t.conversionRate, 1)} converted`}
+              sub={
+                t.sessions
+                  ? `${fmtPct(t.conversionRate, 1)} ${t.pageType === 'auth_login' ? 'signed in or converted' : 'converted'}`
+                  : 'No visits'
+              }
             />
           </button>
         ))}
@@ -74,7 +88,7 @@ export default function EntryPoints({ data }: { data: EntryPointsReport }) {
       {chosen && (
         <Panel
           title={`How people reach the ${chosen.label.toLowerCase()}`}
-          note={`${fmtNum(chosen.fromSite)} came from another page of the site, ${fmtNum(chosen.fromOutside)} began their visit here. ${fmtNum(chosen.converting)} of ${fmtNum(chosen.sessions)} visits converted after it.`}
+          note={`${fmtNum(chosen.fromSite)} came from another page of the site, ${fmtNum(chosen.fromOutside)} began their visit here. ${fmtNum(chosen.converting)} of ${fmtCount(chosen.sessions, 'visit')} ${chosen.pageType === 'auth_login' ? 'signed in or converted' : 'converted'} after it.`}
         >
           <div className="grid gap-5 lg:grid-cols-2 xl:grid-cols-4">
             <div>
@@ -188,16 +202,24 @@ export default function EntryPoints({ data }: { data: EntryPointsReport }) {
                   <p className="font-medium text-[var(--text)]">{windowLabel(m.modal)}</p>
                   <span className="flex items-center gap-2 text-sm tabular-nums">
                     {fmtNum(m.opens)}{' '}
-                    <ChangeChip change={m.change} isNew={m.prevOpens === 0 && m.opens > 0} />
+                    {comparable && (
+                      <ChangeChip change={m.change} isNew={m.prevOpens === 0 && m.opens > 0} />
+                    )}
                   </span>
                 </div>
                 <p className="text-xs text-[var(--text-muted)]">
-                  {fmtNum(m.sessions)} visits · {fmtPct(m.conversionRate, 1)} converted after
+                  {fmtCount(m.sessions, 'visit')} · {fmtPct(m.conversionRate, 1)} converted after
                 </p>
                 <p className="mt-3 mb-1 text-xs font-medium text-[var(--text-secondary)]">
                   Opened by
                 </p>
-                <BarList rows={m.via.map((v) => ({ key: v.key, label: v.key, value: v.opens }))} />
+                <BarList
+                  rows={m.via.map((v) => ({
+                    key: v.key,
+                    label: v.key === '(not known)' ? 'Not known' : v.key,
+                    value: v.opens,
+                  }))}
+                />
                 <p className="mt-3 mb-1 text-xs font-medium text-[var(--text-secondary)]">On</p>
                 <BarList
                   rows={m.pages.map((p) => ({
@@ -236,13 +258,15 @@ export default function EntryPoints({ data }: { data: EntryPointsReport }) {
               {data.ctas.map((c, i) => (
                 <tr key={i} className="border-t border-[var(--border)]">
                   <td className={`${td} max-w-[18rem]`}>
-                    <Tooltip content={c.label ?? c.cta ?? ''}>
+                    <Tooltip content={viaLabel({ ...c, place: null })}>
                       <span className="block truncate font-medium">
-                        {c.label ?? c.cta ?? 'A link or button'}
+                        {viaLabel({ ...c, place: null })}
                       </span>
                     </Tooltip>
                     <span className="text-[11px] text-[var(--text-muted)]">
-                      {[c.cta && `marked ${c.cta}`, c.place].filter(Boolean).join(' · ')}
+                      {[c.place && codeWords(placeLabel(c.place)), c.cta && codeWords(c.cta)]
+                        .filter(Boolean)
+                        .join(' · ')}
                     </span>
                   </td>
                   <td className={`${td} text-xs`}>{pageTypeLabel(c.fromType)}</td>
@@ -268,14 +292,14 @@ export default function EntryPoints({ data }: { data: EntryPointsReport }) {
 
       <Panel
         title="Marked calls to action, clicked"
-        note="Buttons and links marked data-track-cta, every click wherever it led, against the period before."
+        note="Every click on the buttons and links marked in the code to be counted, wherever it led."
       >
         <BarList
           rows={data.ctaClicks.map((c) => ({
             key: `${c.cta}|${c.place ?? ''}`,
-            label: c.cta,
+            label: codeWords(c.cta),
             value: c.clicks,
-            sub: c.place ?? undefined,
+            sub: c.place ? placeLabel(c.place) : undefined,
             change: c.change,
             isNew: c.prevClicks === 0 && c.clicks > 0,
           }))}

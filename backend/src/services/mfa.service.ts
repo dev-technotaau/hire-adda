@@ -820,6 +820,7 @@ export const verifyMfaRecovery = async (
     mfaEnabled: boolean;
     createdAt: Date;
     lastLoginAt: Date | null;
+    deletionRequestedAt: Date | null;
   };
   accessToken: string;
   refreshToken: string;
@@ -940,6 +941,7 @@ export const verifyMfaRecovery = async (
       mfaEnabled: false,
       createdAt: updatedUser.createdAt,
       lastLoginAt: updatedUser.lastLoginAt,
+      deletionRequestedAt: updatedUser.deletionRequestedAt,
     },
     accessToken,
     refreshToken,

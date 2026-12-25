@@ -36,6 +36,7 @@ import Textarea from '@/components/ui/Textarea';
 import { showToast } from '@/components/ui/Toast';
 import Tooltip from '@/components/ui/Tooltip';
 import ApplicantBreakdownCard from '@/components/matching/employer/ApplicantBreakdownCard';
+import ApplicationResumeButton from '@/components/candidate-search/ApplicationResumeButton';
 import { useApplication, useUpdateApplicationStatus } from '@/hooks/use-jobs';
 import { ROUTES } from '@/constants/routes';
 import { QUERY_KEYS } from '@/constants/config';
@@ -314,6 +315,31 @@ export default function EmployerApplicationDetailPage() {
               </Card>
             )}
 
+            {/* The resume they sent, as it was that day (22 Dec 2026): the page
+                showed answers and a cover letter, never the resume */}
+            {candidate && (app.resumeSnapshot || candidate.resume) && (
+              <Card>
+                <div className="flex flex-wrap items-center justify-between gap-3 p-6">
+                  <div className="min-w-0">
+                    <h3 className="flex items-center gap-2 text-sm font-semibold text-[var(--text)]">
+                      <FileText className="h-4 w-4" />
+                      Resume
+                    </h3>
+                    <p className="mt-1 text-sm text-[var(--text-muted)]">
+                      {candidate.contactUnlocked === false && !unlocked
+                        ? 'Locked with their contact details. Unlock them above to open it.'
+                        : app.resumeSnapshot
+                          ? `Sent with this application on ${formatDate(app.appliedAt)}`
+                          : 'None came with this application. This is the newest one they sent your company, or the one on their profile.'}
+                    </p>
+                  </div>
+                  {(candidate.contactUnlocked !== false || unlocked) && (
+                    <ApplicationResumeButton application={app} unlocked={Boolean(unlocked)} />
+                  )}
+                </div>
+              </Card>
+            )}
+
             {/* The match, and why (20 Nov 2026): every plan sees the top
                 reasons; Standard and Premium every requirement, a verdict and
                 the change that would lift them. Before, a bare "72% Match
@@ -401,7 +427,12 @@ export default function EmployerApplicationDetailPage() {
                           <p className="text-sm font-medium text-[var(--text)]">
                             {idx + 1}. {sa.question.question}
                           </p>
-                          <div className="flex gap-1.5">
+                          <div className="flex flex-wrap justify-end gap-1.5">
+                            {sa.question.removedAt && (
+                              <Badge variant="neutral" size="sm">
+                                No longer asked
+                              </Badge>
+                            )}
                             {sa.question.isRequired && (
                               <Badge variant="info" size="sm">
                                 Required

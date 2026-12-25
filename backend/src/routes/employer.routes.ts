@@ -5,6 +5,7 @@ import { restrictTo } from '../middleware/rbac';
 import * as employerController from '../controllers/employer.controller';
 import * as jobTemplateController from '../controllers/job-template.controller';
 import * as jobController from '../controllers/job.controller';
+import * as analyticsPage from '../controllers/analytics-page.controller';
 import * as anonymousController from '../controllers/anonymous-profile.controller';
 import * as exportFiles from '../controllers/data-export-files.controller';
 import { z } from 'zod';
@@ -68,12 +69,19 @@ router.use(protect);
 router.use(restrictTo(Role.EMPLOYER));
 
 router.get('/dashboard', requireTeamSeat, employerController.getDashboard);
-router.get('/engagement-metrics', requireTeamSeat, employerController.getEngagementMetrics);
-router.get('/analytics', requireTeamPermission('analytics.view'), employerController.getAnalytics);
+router.get('/engagement-metrics', requireTeamSeat, analyticsPage.employerHiringMetrics);
+// Analytics (src/analytics): a tab at a time, the page as a file, the dashboard's charts
+router.get('/analytics', requireTeamPermission('analytics.view'), analyticsPage.employerAnalytics);
+router.get(
+  '/analytics/dashboard',
+  requireTeamPermission('analytics.view'),
+  analyticsPage.employerDashboardAnalytics
+);
 router.get(
   '/analytics/export',
   requireTeamPermission('analytics.view'),
-  employerController.exportAnalytics
+  exportLimiter,
+  analyticsPage.employerAnalyticsFile
 );
 
 router.get('/me/completeness', requireTeamSeat, employerController.getProfileCompleteness);

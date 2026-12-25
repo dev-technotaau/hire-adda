@@ -349,11 +349,6 @@ export const authService = {
     return res.data;
   },
 
-  async exportMyData(): Promise<ApiResponse<null>> {
-    const res = await api.get(API.AUTH.DATA_EXPORT);
-    return res.data;
-  },
-
   async updateProfile(data: { firstName: string; lastName: string }): Promise<
     ApiResponse<{
       user: User;

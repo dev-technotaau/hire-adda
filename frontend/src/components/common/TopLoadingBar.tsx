@@ -168,7 +168,8 @@ export default function TopLoadingBar() {
   return (
     <div className="fixed inset-x-0 top-0 z-[300] h-0.5">
       <div
-        className="bg-primary h-full transition-all duration-200 ease-out"
+        // The white line under it shows only on the blue launch bar (components/launch)
+        className="bg-primary h-full shadow-[0_1px_0_#fff] transition-all duration-200 ease-out"
         style={{ width: `${progress}%` }}
       />
     </div>

@@ -7,6 +7,7 @@ import { MATCHING_QUEUE_NAME, matchingQueue } from './matching.queue';
 import { matchingService, mayHaveMoreMatches } from '../services/matching.service';
 import { notificationService } from '../services/notification.service';
 import { digestPolicy, DUE_AFTER_MS } from '../services/digest-policy.service';
+import { companyNameForCandidate } from '../services/public-sanitiser';
 import { prisma } from '../config/prisma';
 import { withExtractedContext, SpanKind } from '../utils/trace-propagation';
 
@@ -542,6 +543,11 @@ export function createMatchingWorker(): Worker<MatchingJobData> {
                           await redis.del(moreMatchesKey(userId)).catch(() => {});
                           return { notifiedCount: 0, held: 'opted_out' };
                         }
+                        // The account is being deleted: what's waiting stays, and
+                        // goes with the next match if they keep the account
+                        if (decision.reason === 'account_closing') {
+                          return { notifiedCount: 0, held: 'account_closing' };
+                        }
                         // Held, not dropped: the rows stay pending and the digest
                         // runs again when it may go. This job still holds its own
                         // deduplication id, so the retry takes the other one.
@@ -581,6 +587,7 @@ export function createMatchingWorker(): Worker<MatchingJobData> {
                             id: true,
                             title: true,
                             status: true,
+                            isConfidential: true,
                             company: { select: { companyName: true } },
                           },
                         },
@@ -608,7 +615,7 @@ export function createMatchingWorker(): Worker<MatchingJobData> {
                       sendable.map((p) => ({
                         jobId: p.jobId,
                         title: p.job!.title,
-                        companyName: p.job!.company?.companyName || '',
+                        companyName: companyNameForCandidate(p.job!),
                         score: p.matchScore ?? 0,
                       })),
                       5,

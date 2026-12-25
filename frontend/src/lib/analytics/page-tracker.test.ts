@@ -3,7 +3,8 @@
  * was on and where it sat, the words kept (never a number or an email), and
  * a script error's message without addresses, numbers or emails.
  */
-import { cleanErrorMessage, describeElement, labelOf, placeOf } from './page-tracker';
+import { labelOf } from './element-label';
+import { cleanErrorMessage, describeElement, placeOf } from './page-tracker';
 import { normaliseTag } from '@/components/super-admin/visits/tags';
 
 function el(html: string): Element {
@@ -17,6 +18,20 @@ describe('labelOf', () => {
       labelOf(el('<a data-target data-track-label="Hero sign-up" href="/auth/register">Go</a>')),
     ).toBe('Hero sign-up');
     expect(labelOf(el('<button data-target>  Post a   job </button>'))).toBe('Post a job');
+  });
+
+  it('keeps the words of different parts apart, and a sentence whole', () => {
+    expect(
+      labelOf(
+        el(
+          '<a data-target href="/community"><span>Community Feed<b>New</b></span><span>New jobs and news</span></a>',
+        ),
+      ),
+    ).toBe('Community Feed New New jobs and news');
+    const button = el('<button data-target></button>');
+    // As React writes "{count} jobs": two pieces of one text
+    button.append(document.createTextNode('12'), document.createTextNode(' jobs'));
+    expect(labelOf(button)).toBe('12 jobs');
   });
 
   it('keeps no number to call and no email', () => {

@@ -4,12 +4,14 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ExternalLink, Loader2 } from 'lucide-react';
 import Select from '@/components/ui/Select';
 import type { HeatDevice, HeatKind, HeatmapReport } from '@/types/visits';
+import { thingLabel } from './labels';
 import {
   Empty,
   Kpi,
   Panel,
   ReachBars,
   TableFrame,
+  fmtCount,
   fmtNum,
   fmtPct,
   td,
@@ -85,7 +87,7 @@ export default function Heatmaps({
       seen.add(p.path);
       options.push({
         value: p.path,
-        label: p.clicks >= 0 ? `${p.path} (${fmtNum(p.clicks)} clicks)` : p.path,
+        label: p.clicks >= 0 ? `${p.path} (${fmtCount(p.clicks, 'click')})` : p.path,
       });
     }
     return options;
@@ -222,7 +224,7 @@ export default function Heatmaps({
 
           <Panel
             title="What was clicked"
-            note="The elements clicked most (their kind and marker, and the words of a link or button on public pages). Show one on the page to see how far down it sits."
+            note="What was clicked most: the words of a link or button on public pages, else what kind of thing it was. Show one on the page to see how far down it sits."
           >
             {data.elements.length ? (
               <TableFrame minWidth={760}>
@@ -244,16 +246,16 @@ export default function Heatmaps({
                     return (
                       <tr key={i} className="border-t border-[var(--border)]">
                         <td className={`${td} max-w-[26rem]`}>
-                          <Tooltip content={e.label ?? undefined}>
+                          <Tooltip content={e.element ?? undefined}>
                             <span className="block truncate font-medium">
-                              {e.label ?? e.cta ?? '—'}
+                              {e.label ?? thingLabel(e.element)}
                             </span>
                           </Tooltip>
-                          <Tooltip content={e.element ?? undefined}>
-                            <code className="block truncate text-[11px] text-[var(--text-muted)]">
-                              {e.element}
-                            </code>
-                          </Tooltip>
+                          {e.label && (
+                            <span className="block truncate text-[11px] text-[var(--text-muted)]">
+                              {thingLabel(e.element)}
+                            </span>
+                          )}
                         </td>
                         <td className={tdNum}>{fmtNum(e.clicks)}</td>
                         <td className={tdNum}>{e.rage ? fmtNum(e.rage) : '—'}</td>

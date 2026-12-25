@@ -17,6 +17,11 @@
  * visitors are, the problems they hit, what needs attention, single visits
  * (never who) and campaign links.
  *
+ * Most visits are automated, so every report counts only those someone made
+ * unless "All visits" is chosen (24 Dec 2026; backend tracking/real-visits.ts);
+ * a line under the tabs says how many that leaves out, and when the period
+ * before isn't on record to compare with.
+ *
  * Permission `analytics.conversions` (single visits: `analytics.journeys`;
  * alerts and campaign links: `analytics.manage`; the settings:
  * `platform.tracking.*`). Backend: backend/src/tracking.
@@ -46,12 +51,13 @@ import Problems from '@/components/super-admin/visits/Problems';
 import Attention from '@/components/super-admin/visits/Attention';
 import Sessions from '@/components/super-admin/visits/Sessions';
 import CampaignLinks from '@/components/super-admin/visits/CampaignLinks';
+import PeriodNote from '@/components/super-admin/visits/PeriodNote';
 import {
   CHANNELS,
   COUNTRY_OPTIONS,
   PAGE_TYPE_OPTIONS,
 } from '@/components/super-admin/visits/labels';
-import { countryName } from '@/components/super-admin/visits/viz';
+import { Comparable, countryName } from '@/components/super-admin/visits/viz';
 import { PERM } from '@/constants/permissions';
 import { useUrlParam } from '@/hooks/use-url-state';
 import { usePermissions } from '@/hooks/use-permissions';
@@ -97,6 +103,11 @@ const VISIT_TABS = new Set<TabKey>([
 ]);
 /** Tabs with a kind-of-page filter and a search */
 const PAGE_FILTER_TABS = new Set<TabKey>(['pages', 'landing', 'visits']);
+/** The filters a tab has no use for aren't shown on it: alerts are of now, accounts have no device or visit */
+const NO_PERIOD_TABS = new Set<TabKey>(['attention']);
+const NO_VISITS_TABS = new Set<TabKey>(['attention', 'activation']);
+/** The heatmap has its own choice of device */
+const NO_DEVICE_TABS = new Set<TabKey>(['attention', 'activation', 'heatmaps']);
 
 /**
  * Eighteen reports in one row ran far past the screen, so they sit in two groups, each with its
@@ -125,6 +136,11 @@ const DEVICES = [
   { value: 'mobile', label: 'Mobile' },
   { value: 'tablet', label: 'Tablet' },
   { value: 'desktop', label: 'Desktop' },
+];
+
+const VISITS = [
+  { value: 'real', label: 'Real visits' },
+  { value: 'all', label: 'All visits' },
 ];
 
 const CHANNEL_OPTIONS = [
@@ -192,6 +208,7 @@ export default function ConversionsPage() {
     'all',
     DEVICES.map((d) => d.value),
   );
+  const [visits, setVisits] = useUrlParam<'real' | 'all'>('visits', 'real', ['real', 'all']);
   const [channel, setChannel] = useUrlParam<string>(
     'channel',
     'all',
@@ -225,7 +242,7 @@ export default function ConversionsPage() {
   const [customTo, setCustomTo] = useState('');
   const [search, setSearch] = useState('');
   const [q, setQ] = useState('');
-  const [sessionsPage, setSessionsPage] = useState(1);
+  const [sessionsAt, setSessionsAt] = useState({ of: '', page: 1 });
   const [converted, setConverted] = useState<'' | 'yes' | 'no'>('');
   const [alertStatus, setAlertStatus] = useState<AlertStatus | 'active'>('active');
   const [archived, setArchived] = useState(false);
@@ -239,7 +256,10 @@ export default function ConversionsPage() {
       : presetRange;
   const query: ConversionsQuery = {
     ...range,
-    ...(device !== 'all' ? { device: device as ConversionsQuery['device'] } : {}),
+    ...(device !== 'all' && !NO_DEVICE_TABS.has(tab)
+      ? { device: device as ConversionsQuery['device'] }
+      : {}),
+    ...(visits === 'all' ? { visits } : {}),
   };
   const visitsQuery: VisitsQuery = {
     ...query,
@@ -251,6 +271,9 @@ export default function ConversionsPage() {
     ...(pageType !== 'all' ? { pageType } : {}),
     ...(q ? { q } : {}),
   };
+  // Another filter begins the list of visits again: its page 5 may have none
+  const sessionsOf = JSON.stringify([pageQuery, converted]);
+  const sessionsPage = sessionsAt.of === sessionsOf ? sessionsAt.page : 1;
 
   const choosePeriod = (value: string) => {
     setPeriod(value);
@@ -262,6 +285,16 @@ export default function ConversionsPage() {
   };
 
   const common = { placeholderData: keepPreviousData, staleTime: 60_000 } as const;
+  const visitTab = VISIT_TABS.has(tab);
+  const periodQuery = visitTab ? visitsQuery : query;
+  const periodInfo = useQuery({
+    queryKey: ['visits', 'period', periodQuery],
+    queryFn: () => visitsService.period(periodQuery),
+    enabled: !NO_VISITS_TABS.has(tab),
+    ...common,
+  });
+  // No change is shown until it is known that there is one to show
+  const comparable = Boolean(periodInfo.data?.comparable) && !periodInfo.isPlaceholderData;
   const overview = useQuery({
     queryKey: ['conversions', 'overview', query],
     queryFn: () => conversionsService.overview(query),
@@ -343,7 +376,7 @@ export default function ConversionsPage() {
     ...common,
   });
   const heatQuery: VisitsQuery = {
-    ...query,
+    ...visitsQuery,
     path: heatPath,
     by: 'path',
     heatDevice,
@@ -419,7 +452,6 @@ export default function ConversionsPage() {
     const target = remembered && tabs.some((t) => t.key === remembered) ? remembered : first;
     if (target) setTab(target);
   };
-  const visitTab = VISIT_TABS.has(tab);
   const pageFilters = PAGE_FILTER_TABS.has(tab);
 
   return (
@@ -464,21 +496,34 @@ export default function ConversionsPage() {
                 />
               </>
             )}
-            <Select
-              options={DEVICES}
-              value={device}
-              onChange={setDevice}
-              clearable={false}
-              className="w-full sm:w-40"
-            />
-            <Select
-              options={PERIODS}
-              value={period}
-              onChange={choosePeriod}
-              clearable={false}
-              className="w-full sm:w-44"
-            />
-            {period === 'custom' && (
+            {!NO_VISITS_TABS.has(tab) && (
+              <Select
+                options={VISITS}
+                value={visits}
+                onChange={(v) => setVisits(v === 'all' ? 'all' : 'real')}
+                clearable={false}
+                className="w-full sm:w-36"
+              />
+            )}
+            {!NO_DEVICE_TABS.has(tab) && (
+              <Select
+                options={DEVICES}
+                value={device}
+                onChange={setDevice}
+                clearable={false}
+                className="w-full sm:w-40"
+              />
+            )}
+            {!NO_PERIOD_TABS.has(tab) && (
+              <Select
+                options={PERIODS}
+                value={period}
+                onChange={choosePeriod}
+                clearable={false}
+                className="w-full sm:w-44"
+              />
+            )}
+            {period === 'custom' && !NO_PERIOD_TABS.has(tab) && (
               <DateRangeFilter
                 from={customFrom}
                 to={customTo}
@@ -524,7 +569,6 @@ export default function ConversionsPage() {
               onSubmit={(e) => {
                 e.preventDefault();
                 setQ(search.trim());
-                setSessionsPage(1);
               }}
             >
               <div className="relative w-full sm:w-72">
@@ -586,199 +630,207 @@ export default function ConversionsPage() {
           </div>
         )}
 
-        {tab === 'overview' &&
-          (overview.isLoading ? (
-            <Loading />
-          ) : overview.isError || !overview.data ? (
-            <Failed />
-          ) : (
-            <Overview data={overview.data} />
-          ))}
-
-        {tab === 'attention' &&
-          (attention.isLoading ? (
-            <Loading />
-          ) : attention.isError || !attention.data ? (
-            <Failed />
-          ) : (
-            <Attention
-              data={attention.data}
-              status={alertStatus}
-              onStatus={setAlertStatus}
-              canManage={canManage}
-            />
-          ))}
-
-        {tab === 'traffic' &&
-          (traffic.isLoading ? (
-            <Loading />
-          ) : traffic.isError || !traffic.data ? (
-            <Failed />
-          ) : (
-            <Traffic data={traffic.data} onChannel={setChannel} onCountry={setCountry} />
-          ))}
-
-        {tab === 'pages' &&
-          (pages.isLoading ? (
-            <Loading />
-          ) : pages.isError || !pages.data ? (
-            <Failed />
-          ) : (
-            <Pages data={pages.data} query={pageQuery} onHeatmap={openHeatmap} />
-          ))}
-
-        {tab === 'landing' &&
-          (landing.isLoading ? (
-            <Loading />
-          ) : landing.isError || !landing.data ? (
-            <Failed />
-          ) : (
-            <Landing data={landing.data} query={pageQuery} />
-          ))}
-
-        {tab === 'journeys' &&
-          (journeys.isLoading ? (
-            <Loading />
-          ) : journeys.isError || !journeys.data ? (
-            <Failed />
-          ) : (
-            <Journeys data={journeys.data} onLevel={setLevel} />
-          ))}
-
-        {tab === 'entry' &&
-          (entry.isLoading ? (
-            <Loading />
-          ) : entry.isError || !entry.data ? (
-            <Failed />
-          ) : (
-            <EntryPoints data={entry.data} />
-          ))}
-
-        {tab === 'heatmaps' &&
-          (heatmap.isError ? (
-            <Failed />
-          ) : (
-            <Heatmaps
-              data={heatmap.data}
-              loading={heatmap.isFetching}
-              path={heatPath}
-              device={heatDevice}
-              kind={heatKind}
-              onPath={setHeatPath}
-              onDevice={setHeatDevice}
-              onKind={setHeatKind}
-            />
-          ))}
-
-        {tab === 'geo' &&
-          (geo.isLoading ? (
-            <Loading />
-          ) : geo.isError || !geo.data ? (
-            <Failed />
-          ) : (
-            <Geography data={geo.data} onCountry={setCountry} />
-          ))}
-
-        {tab === 'problems' &&
-          (problems.isLoading ? (
-            <Loading />
-          ) : problems.isError || !problems.data ? (
-            <Failed />
-          ) : (
-            <Problems data={problems.data} onHeatmap={openHeatmap} />
-          ))}
-
-        {tab === 'visits' &&
-          canJourneys &&
-          (sessions.isError ? (
-            <Failed />
-          ) : (
-            <Sessions
-              data={sessions.data}
-              loading={sessions.isFetching}
-              converted={converted}
-              onConverted={(v) => {
-                setConverted(v);
-                setSessionsPage(1);
-              }}
-              page={sessionsPage}
-              onPage={setSessionsPage}
-            />
-          ))}
-
-        {tab === 'funnels' &&
-          (funnels.isLoading ? (
-            <Loading />
-          ) : funnels.isError || !funnels.data ? (
-            <Failed />
-          ) : (
-            <div className="space-y-6">
-              <FunnelList funnels={funnels.data} selected={funnelId} onSelect={setFunnelId} />
-              {funnel.isError ? (
-                <Failed />
-              ) : (
-                <FunnelDetail report={funnel.data} loading={funnel.isFetching} />
-              )}
-            </div>
-          ))}
-
-        {tab === 'activation' &&
-          (activation.isLoading ? (
-            <Loading />
-          ) : activation.isError || !activation.data ? (
-            <Failed />
-          ) : (
-            <Activation data={activation.data} />
-          ))}
-
-        {tab === 'forms' &&
-          (forms.isLoading ? (
-            <Loading />
-          ) : forms.isError || !forms.data ? (
-            <Failed />
-          ) : (
-            <Forms data={forms.data} />
-          ))}
-
-        {tab === 'sources' &&
-          (attribution.isLoading ? (
-            <Loading />
-          ) : attribution.isError || !attribution.data ? (
-            <Failed />
-          ) : (
-            <Attribution data={attribution.data} />
-          ))}
-
-        {tab === 'links' &&
-          (links.isLoading ? (
-            <Loading />
-          ) : links.isError || !links.data ? (
-            <Failed />
-          ) : (
-            <CampaignLinks
-              data={links.data}
-              archived={archived}
-              onArchived={setArchived}
-              canManage={canManage}
-            />
-          ))}
-
-        {tab === 'events' &&
-          (events.isLoading ? (
-            <Loading />
-          ) : events.isError || !events.data ? (
-            <Failed />
-          ) : (
-            <Events data={events.data} name={eventName} onName={setEventName} />
-          ))}
-
-        {tab === 'tags' && (
-          <TagsSettings
-            health={health.data}
-            canView={can(PERM.PLATFORM_TRACKING_VIEW)}
-            canEdit={can(PERM.PLATFORM_TRACKING_EDIT)}
+        {!NO_VISITS_TABS.has(tab) && periodInfo.data && (
+          <PeriodNote
+            period={periodInfo.data}
+            from={periodQuery.from}
+            visits={visits}
+            onVisits={setVisits}
           />
         )}
+
+        <Comparable value={comparable}>
+          {tab === 'overview' &&
+            (overview.isLoading ? (
+              <Loading />
+            ) : overview.isError || !overview.data ? (
+              <Failed />
+            ) : (
+              <Overview data={overview.data} />
+            ))}
+
+          {tab === 'attention' &&
+            (attention.isLoading ? (
+              <Loading />
+            ) : attention.isError || !attention.data ? (
+              <Failed />
+            ) : (
+              <Attention
+                data={attention.data}
+                status={alertStatus}
+                onStatus={setAlertStatus}
+                canManage={canManage}
+              />
+            ))}
+
+          {tab === 'traffic' &&
+            (traffic.isLoading ? (
+              <Loading />
+            ) : traffic.isError || !traffic.data ? (
+              <Failed />
+            ) : (
+              <Traffic data={traffic.data} onChannel={setChannel} onCountry={setCountry} />
+            ))}
+
+          {tab === 'pages' &&
+            (pages.isLoading ? (
+              <Loading />
+            ) : pages.isError || !pages.data ? (
+              <Failed />
+            ) : (
+              <Pages data={pages.data} query={pageQuery} onHeatmap={openHeatmap} />
+            ))}
+
+          {tab === 'landing' &&
+            (landing.isLoading ? (
+              <Loading />
+            ) : landing.isError || !landing.data ? (
+              <Failed />
+            ) : (
+              <Landing data={landing.data} query={pageQuery} />
+            ))}
+
+          {tab === 'journeys' &&
+            (journeys.isLoading ? (
+              <Loading />
+            ) : journeys.isError || !journeys.data ? (
+              <Failed />
+            ) : (
+              <Journeys data={journeys.data} onLevel={setLevel} />
+            ))}
+
+          {tab === 'entry' &&
+            (entry.isLoading ? (
+              <Loading />
+            ) : entry.isError || !entry.data ? (
+              <Failed />
+            ) : (
+              <EntryPoints data={entry.data} />
+            ))}
+
+          {tab === 'heatmaps' &&
+            (heatmap.isError ? (
+              <Failed />
+            ) : (
+              <Heatmaps
+                data={heatmap.data}
+                loading={heatmap.isFetching}
+                path={heatPath}
+                device={heatDevice}
+                kind={heatKind}
+                onPath={setHeatPath}
+                onDevice={setHeatDevice}
+                onKind={setHeatKind}
+              />
+            ))}
+
+          {tab === 'geo' &&
+            (geo.isLoading ? (
+              <Loading />
+            ) : geo.isError || !geo.data ? (
+              <Failed />
+            ) : (
+              <Geography data={geo.data} onCountry={setCountry} />
+            ))}
+
+          {tab === 'problems' &&
+            (problems.isLoading ? (
+              <Loading />
+            ) : problems.isError || !problems.data ? (
+              <Failed />
+            ) : (
+              <Problems data={problems.data} onHeatmap={openHeatmap} />
+            ))}
+
+          {tab === 'visits' &&
+            canJourneys &&
+            (sessions.isError ? (
+              <Failed />
+            ) : (
+              <Sessions
+                data={sessions.data}
+                loading={sessions.isFetching}
+                converted={converted}
+                onConverted={setConverted}
+                page={sessionsPage}
+                onPage={(page) => setSessionsAt({ of: sessionsOf, page })}
+              />
+            ))}
+
+          {tab === 'funnels' &&
+            (funnels.isLoading ? (
+              <Loading />
+            ) : funnels.isError || !funnels.data ? (
+              <Failed />
+            ) : (
+              <div className="space-y-6">
+                <FunnelList funnels={funnels.data} selected={funnelId} onSelect={setFunnelId} />
+                {funnel.isError ? (
+                  <Failed />
+                ) : (
+                  <FunnelDetail report={funnel.data} loading={funnel.isFetching} />
+                )}
+              </div>
+            ))}
+
+          {tab === 'activation' &&
+            (activation.isLoading ? (
+              <Loading />
+            ) : activation.isError || !activation.data ? (
+              <Failed />
+            ) : (
+              <Activation data={activation.data} />
+            ))}
+
+          {tab === 'forms' &&
+            (forms.isLoading ? (
+              <Loading />
+            ) : forms.isError || !forms.data ? (
+              <Failed />
+            ) : (
+              <Forms data={forms.data} />
+            ))}
+
+          {tab === 'sources' &&
+            (attribution.isLoading ? (
+              <Loading />
+            ) : attribution.isError || !attribution.data ? (
+              <Failed />
+            ) : (
+              <Attribution data={attribution.data} />
+            ))}
+
+          {tab === 'links' &&
+            (links.isLoading ? (
+              <Loading />
+            ) : links.isError || !links.data ? (
+              <Failed />
+            ) : (
+              <CampaignLinks
+                data={links.data}
+                archived={archived}
+                onArchived={setArchived}
+                canManage={canManage}
+              />
+            ))}
+
+          {tab === 'events' &&
+            (events.isLoading ? (
+              <Loading />
+            ) : events.isError || !events.data ? (
+              <Failed />
+            ) : (
+              <Events data={events.data} name={eventName} onName={setEventName} />
+            ))}
+
+          {tab === 'tags' && (
+            <TagsSettings
+              health={health.data}
+              canView={can(PERM.PLATFORM_TRACKING_VIEW)}
+              canEdit={can(PERM.PLATFORM_TRACKING_EDIT)}
+            />
+          )}
+        </Comparable>
       </div>
     </DashboardLayout>
   );

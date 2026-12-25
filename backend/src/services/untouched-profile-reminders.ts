@@ -63,6 +63,7 @@ async function dueProfiles(limit: number): Promise<UntouchedProfile[]> {
       JOIN "User" u ON u.id = cp."userId"
       WHERE u.role = 'CANDIDATE'
         AND u."isActive" AND NOT u."isSuspended" AND u."isEmailVerified"
+        AND u."deletionRequestedAt" IS NULL
         AND u.email IS NOT NULL AND u.email <> ''
         AND cp."updatedAt" <= now() - interval '365 days'
         AND (u."lastActiveAt" IS NULL OR u."lastActiveAt" < now() - interval '30 days')

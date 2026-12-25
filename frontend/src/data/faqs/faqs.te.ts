@@ -19,7 +19,7 @@ const TE_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'delete-account': {
     question: 'నా ఖాతాను ఎలా తొలగించాలి?',
     answer:
-      'ఖాతా తొలగించడానికి Settings → "Danger Zone" → "Delete Account" కు వెళ్లి నిర్ధారించండి. గమనించండి: ఖాతా తొలగింపు శాశ్వతం — మీ మొత్తం డేటా (applications, సేవ్ చేసిన jobs, మెసేజ్‌లు) 30 రోజుల్లో పూర్తిగా తొలగించబడుతుంది.',
+      'Settings → Account లో "Danger Zone" → "Delete Account" కు వెళ్లి మీ పాస్‌వర్డ్ లేదా కోడ్‌తో నిర్ధారించండి. మీరు సైన్ అవుట్ అవుతారు, యజమానులు మిమ్మల్ని వెతికి కనుగొనలేరు, ఇకపై ఎలాంటి ఛార్జీలు ఉండవు. మీ ఖాతా 30 రోజుల్లో శాశ్వతంగా తొలగించబడుతుంది: ఖచ్చితమైన తేదీ పేజీలోనూ ఇమెయిల్‌లోనూ మీకు తెలియజేస్తాము. అప్పటివరకు సైన్ ఇన్ చేసి "Keep my account" ఎంచుకోవచ్చు. చట్టం కోరేవి మాత్రమే ఉంచుతాము, ఉదాహరణకు ఇన్‌వాయిస్‌లు మరియు చెల్లింపు రికార్డులు.',
   },
   'contact-support': {
     question: 'కస్టమర్ సపోర్ట్‌ను ఎలా సంప్రదించాలి?',
@@ -109,7 +109,7 @@ const TE_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'export-data': {
     question: 'నా డేటాను ఎలా export చేయాలి?',
     answer:
-      'Settings → Privacy → "Export my data" మీ profile, applications, messages మరియు audit log ను JSON + PDF గా కలిగిన ZIP generate చేస్తుంది. Generation కొన్ని నిమిషాలు పడుతుంది; మేము 24 గంటల valid download link email చేస్తాము. Abuse నివారించడానికి exports ప్రతి 7 రోజులకు ఒకటిగా rate-limited. ఇది DPDP Act\'s data portability right ను సంతృప్తి పరుస్తుంది.',
+      'Settings → Privacy → "Download My Data" కు వెళ్లి "Request My Data" క్లిక్ చేయండి. మీ profile, applications, మెసేజ్‌లు, ఆర్డర్లు మరియు కార్యకలాపాలతో ఒక ZIP ఫైల్ తయారు చేస్తాము: చదవడానికి PDF, అదే సమాచారం డేటాగా (JSON), మరియు మీ సొంత ఫైళ్లు. దీనికి కొన్ని నిమిషాలు పడుతుంది; సిద్ధమైనప్పుడు ఇమెయిల్ చేస్తాము. సైన్ ఇన్ చేసి అదే పేజీ నుండి 7 రోజుల వరకు డౌన్‌లోడ్ చేసుకోవచ్చు; ఆ తర్వాత కొత్త కాపీ అడగవచ్చు. మీ గురించి మేము ఉంచే వ్యక్తిగత డేటాను చూసే హక్కు DPDP Act ప్రకారం మీకు ఉంది.',
   },
   'account-suspended': {
     question: 'నా ఖాతా suspend చేయబడింది — ఎలా appeal చేయాలి?',
@@ -139,7 +139,12 @@ const TE_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'candidate-premium-benefits': {
     question: 'Candidate Premium (₹199)లో ఏమి ఉంది?',
     answer:
-      'Candidate Premium ₹199 (ఒకేసారి) చెల్లింపుతో 30 రోజులకు లభిస్తుంది. మిమ్మల్ని అర్థం చేసుకునే matching ఇందులో ఉంది: ప్రతి job పై Match Coach (మీ profile తో ప్రతి requirement తనిఖీ, మీ match దేని వల్ల తగ్గుతుంది, ఏ steps దాన్ని పెంచుతాయి, ప్రతి step తో score ఎంత అవుతుంది, apply చేయాలా వద్దా, మరియు సిద్ధమైన application note), మంచి match కు ఒక step దూరంలో ఉన్న jobs, మీ target role కు skill gaps, ప్రతి list లో మీ priorities, match మరియు మీరు qualify అయ్యే jobs ఆధారంగా search, ఒక job applicants లో మీ స్థానం. ముందుగా తెలుసుకోండి: 70% లేదా అంతకంటే ఎక్కువ సరిపోయే jobs వెంటనే app, push, email మరియు WhatsApp లో (రోజుకు 3 వరకు, quiet hours పాటిస్తూ). ముందుగా కనిపించండి: recruiter searches లో Top Visibility, employers lists లో సమాన fit ఉన్నవారి కంటే ముందు, 7 రోజుల Profile Boost మరియు Verified Badge (ID verify అయ్యాక). Premium Resume Builder (అన్ని 15 templates మరియు పూర్తి design control), నెలకు 5 AI resume parses, అలాగే hiring చేసేవారితో నేరుగా మాట్లాడండి: shortlist అయ్యాక recruiter contact, ఈ సదుపాయం ఉన్న jobs పై Call లేదా WhatsApp HR, మరియు Priority WhatsApp మద్దతు.',
+      'Candidate Premium ₹199 (ఒకేసారి) చెల్లింపుతో 30 రోజులకు, లేదా ₹499 చెల్లింపుతో 3 నెలలకు లభిస్తుంది. మిమ్మల్ని అర్థం చేసుకునే matching ఇందులో ఉంది: ప్రతి job పై Match Coach (మీ profile తో ప్రతి requirement తనిఖీ, మీ match దేని వల్ల తగ్గుతుంది, ఏ steps దాన్ని పెంచుతాయి, ప్రతి step తో score ఎంత అవుతుంది, apply చేయాలా వద్దా, మరియు సిద్ధమైన application note), మంచి match కు ఒక step దూరంలో ఉన్న jobs, మీ target role కు skill gaps, ప్రతి list లో మీ priorities, match మరియు మీరు qualify అయ్యే jobs ఆధారంగా search, ఒక job applicants లో మీ స్థానం. ముందుగా తెలుసుకోండి: 70% లేదా అంతకంటే ఎక్కువ సరిపోయే jobs వెంటనే app, push, email మరియు WhatsApp లో (రోజుకు 3 వరకు, quiet hours పాటిస్తూ). ముందుగా కనిపించండి: recruiter searches లో Top Visibility, employers lists లో సమాన fit ఉన్నవారి కంటే ముందు, 7 రోజుల Profile Boost (3 నెలల ఎంపికలో 21 రోజులు) మరియు Verified Badge (ID verify అయ్యాక). Premium Resume Builder (అన్ని 15 templates మరియు పూర్తి design control), నెలకు 5 AI resume parses, అలాగే hiring చేసేవారితో నేరుగా మాట్లాడండి: shortlist అయ్యాక recruiter contact, ఈ సదుపాయం ఉన్న jobs పై Call లేదా WhatsApp HR, మరియు Priority WhatsApp మద్దతు.',
+  },
+  'candidate-premium-three-months': {
+    question: 'Candidate Premium ను ఒక నెల కంటే ఎక్కువ కాలానికి కొనవచ్చా?',
+    answer:
+      'అవును. Candidate Premium ₹199 తో 30 రోజులకు, లేదా ₹499 తో 3 నెలలకు (90 రోజులు) లభిస్తుంది; ఇది ప్రతి నెలా విడిగా కొనడం కంటే ₹98 తక్కువ. Plan, దాని benefits అన్నీ అవే, credits మూడు రెట్లు: Profile Boost 7 రోజులకు బదులు 21 రోజులు, మరియు 15 AI resume parses (నెలకు 5). ఒక్కసారి payment చేస్తే చాలు, plan దానంతట అది renew కాదు. Premium నడుస్తున్నప్పుడు మళ్ళీ కొంటే, కొత్త రోజులు మీకు మిగిలిన రోజుల తర్వాత చేరతాయి, కాబట్టి ఏ రోజూ వృథా కాదు.',
   },
   'candidate-applications-track': {
     question: 'నా applications ను ఎలా track చేయాలి?',
@@ -254,7 +259,7 @@ const TE_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'employer-analytics': {
     question: 'ఏ analytics అందుబాటులో ఉన్నాయి?',
     answer:
-      'Employer Analytics మీ hiring funnel (Views → Applies → Shortlists → Interviews → Hires) ను per job మరియు aggregated, time-to-hire మరియు time-to-fill metrics, source breakdown (organic search, recommendations, applications, CV unlocks), మరియు multi-seat plan లో ఉంటే team-member productivity చూపుతుంది. CSV export అందుబాటులో. Premium మరియు CV Enterprise plans additional cohort + benchmark views పొందుతాయి.',
+      'Analytics page లో ఏడు tabs ఉన్నాయి: Overview (ఇప్పుడు మీ team ఏమి చేయాలి), మీ అన్ని jobs పక్కపక్కన (visits, applications, shortlisted, hired), applicants కు ఎంత త్వరగా సమాధానం వస్తుంది మరియు వారు ఎంత ముందుకు వెళ్తారు, CV database లో మీ team పని, మీ company page, team మరియు plan, మరియు services. ఏ తేదీలనైనా ఎంచుకుని, ముందు కాలంతో లేదా ఒక సంవత్సరం క్రితంతో పోల్చండి. ఒక tab ను CSV గా, లేదా అన్ని tabs ను Excel గా download చేయండి. ఇది ప్రతి plan లో ఉంది; team members తమ role ప్రకారం tabs చూస్తారు.',
   },
   'employer-edit-job': {
     question: 'Posting తర్వాత job ను ఎలా edit చేయాలి?',

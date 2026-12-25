@@ -24,6 +24,7 @@ import { openRazorpayCheckout } from '@/lib/razorpay-checkout';
 import { usePricingHref } from '@/lib/pricing-href';
 import { useListHref } from '@/hooks/use-url-state';
 import { formatPaise } from '@/types/billing';
+import { orderPlanName } from '@/lib/plan-terms';
 import type { OrderDetail, OrderStatus } from '@/types/order';
 import type { ApiError } from '@/types/api';
 import { analytics } from '@/lib/analytics/track';
@@ -192,7 +193,7 @@ export default function ResumeCheckoutPage() {
     );
   }
 
-  const planName = order.plan?.name ?? 'Plan';
+  const planName = orderPlanName(order) ?? 'Plan';
 
   return (
     <DashboardLayout requiredRole={['EMPLOYER', 'CANDIDATE']}>

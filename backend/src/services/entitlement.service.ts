@@ -33,6 +33,8 @@ import {
 import { env } from '../config/env';
 import { AppError, NotFoundError, BadRequestError } from '../exceptions';
 import { billingEntitlementConsumptionsTotal } from '../routes/metrics.routes';
+import { planToFollow, runsOn, takeBackDays } from './plan-days';
+import { termOfOrder } from './plan-terms';
 import logger from '../config/logger';
 
 // =====================================================================
@@ -75,6 +77,10 @@ export interface ResolvedEntitlement {
   /** Base price of the granting plan — 0 = free tier. Lets the pricing
    *  UI route paid-plan holders through the upgrade flow. */
   planPricePaise: number;
+  /** What its order cost; null when no order bought it (a free or granted plan). */
+  paidPaise: number | null;
+  /** The longer option it was bought for (3: three months); null for the plan's own length. */
+  termMonths: number | null;
   source: EntitlementSource;
   validFrom: string;
   validUntil: string;
@@ -103,11 +109,13 @@ export interface EntitlementSnapshot {
 const RESOLVE_INCLUDE = {
   plan: { include: { features: { orderBy: { displayOrder: 'asc' } }, resources: true } },
   resources: true,
+  sourceOrder: { select: { totalPaise: true, termMonths: true } },
 } satisfies Prisma.EntitlementInclude;
 
 type EntitlementWithRelations = Entitlement & {
   plan: Plan & { features: PlanFeature[]; resources: PlanResource[] };
   resources: EntitlementResource[];
+  sourceOrder: { totalPaise: number; termMonths: number | null } | null;
 };
 
 function mapResolved(ent: EntitlementWithRelations): ResolvedEntitlement {
@@ -141,6 +149,8 @@ function mapResolved(ent: EntitlementWithRelations): ResolvedEntitlement {
     planName: ent.plan.name,
     planCategory: ent.plan.category,
     planPricePaise: ent.plan.basePricePaise,
+    paidPaise: ent.sourceOrder?.totalPaise ?? null,
+    termMonths: ent.sourceOrder?.termMonths ?? null,
     source: ent.source,
     validFrom: ent.validFrom.toISOString(),
     validUntil: ent.validUntil.toISOString(),
@@ -265,7 +275,8 @@ export async function getActiveEntitlementsForUser(
     entitlements: resolved,
     features,
     resources,
-    nextExpiryAt: resolved[0]?.validUntil ?? null,
+    // Soonest first; days bought after a plan's own aren't an end (plan-days.ts)
+    nextExpiryAt: resolved.find((e) => !runsOn(e, resolved))?.validUntil ?? null,
     hasAnyActive: resolved.length > 0,
   };
 
@@ -359,14 +370,20 @@ export async function grantEntitlementForOrder(orderId: string): Promise<Entitle
   if (order.status !== OrderStatus.PAID) {
     throw new BadRequestError(`Order is ${order.status} — must be PAID to grant entitlement`);
   }
+  // Emptied when the buyer's account is deleted: there is nobody to grant it to
+  const { userId } = order;
+  if (!userId) throw new BadRequestError('The account this order was for has been deleted');
 
   // Idempotency
   const existing = await prisma.entitlement.findFirst({
-    where: { userId: order.userId, sourceOrderId: order.id },
+    where: { userId, sourceOrderId: order.id },
   });
   if (existing) return existing;
 
+  // A longer option (plan-terms.ts) lasts as long as it was sold for
+  const term = termOfOrder(order);
   const validityDays =
+    term?.validityDays ??
     order.plan.validityDays ??
     (order.plan.billingCycle === 'CUSTOM'
       ? // Custom plans: read validity from the planSnapshot — set when the
@@ -375,7 +392,15 @@ export async function grantEntitlementForOrder(orderId: string): Promise<Entitle
       : 30);
 
   const validFrom = order.paidAt ?? new Date();
-  const validUntil = new Date(validFrom.getTime() + validityDays * 86_400_000);
+  // Candidate Premium bought again while it runs: its days start after the
+  // running ones (plan-days.ts)
+  const running = await planToFollow(
+    { userId, planId: order.planId, category: order.plan.category, orderId: order.id },
+    validFrom
+  );
+  const validUntil = new Date(
+    (running?.validUntil ?? validFrom).getTime() + validityDays * 86_400_000
+  );
 
   // ── Same-category supersede + carry-forward ─────────────────────────
   // A paid plan purchase REPLACES still-active entitlements of other
@@ -416,7 +441,7 @@ export async function grantEntitlementForOrder(orderId: string): Promise<Entitle
   const usedMap = new Map<ResourceUnit, number>();
   const sameCategoryActive = await prisma.entitlement.findMany({
     where: {
-      userId: order.userId,
+      userId,
       status: EntitlementStatus.ACTIVE,
       planId: { not: order.planId },
       plan: { category: order.plan.category },
@@ -492,7 +517,7 @@ export async function grantEntitlementForOrder(orderId: string): Promise<Entitle
       /* best-effort cleanup */
     }
     logger.info('entitlement.superseded_by_purchase', {
-      userId: order.userId,
+      userId,
       superseded: prevEnt.plan.code,
       by: order.plan.code,
       viaUpgradeFlow: Boolean(order.upgradeFromOrderId),
@@ -505,7 +530,7 @@ export async function grantEntitlementForOrder(orderId: string): Promise<Entitle
   const created = await prisma.$transaction(async (tx) => {
     const ent = await tx.entitlement.create({
       data: {
-        userId: order.userId,
+        userId,
         planId: order.planId,
         source: EntitlementSource.PLAN,
         sourceOrderId: order.id,
@@ -514,17 +539,21 @@ export async function grantEntitlementForOrder(orderId: string): Promise<Entitle
         validFrom,
         validUntil,
         autoRenew: false, // user opts in later from billing UI
+        // Its days follow another's: a refund of that one takes them back
+        ...(running ? { metadata: { follows: running.id, days: validityDays } } : {}),
       },
     });
 
     if (order.plan.resources.length > 0) {
       await tx.entitlementResource.createMany({
         data: order.plan.resources.map((r) => {
-          // Multi-quantity orders multiply countable credits. Durations
-          // (JOB_DAYS_LIVE is per-job listing life) and licences (SEAT)
-          // describe HOW the plan works, not how much — never multiplied.
+          // Multi-quantity orders multiply countable credits, and so does an
+          // option of several months (3 months: 21 boost days for 7).
+          // Durations (JOB_DAYS_LIVE is per-job listing life) and licences
+          // (SEAT) describe HOW the plan works, not how much — never multiplied.
           const base =
-            r.quantity * (NON_MULTIPLIABLE_UNITS.has(r.unit) ? 1 : (order.quantity ?? 1));
+            r.quantity *
+            (NON_MULTIPLIABLE_UNITS.has(r.unit) ? 1 : (order.quantity ?? 1) * (term?.months ?? 1));
           // Upgrade-flow grants deduct units already consumed on the
           // superseded plans (the pro-rata money credit assumed unused
           // time). Never below zero; durations/licences untouched.
@@ -550,7 +579,7 @@ export async function grantEntitlementForOrder(orderId: string): Promise<Entitle
         await tx.resourceLedger.create({
           data: {
             entitlementResourceId: r.id,
-            userId: order.userId,
+            userId,
             delta: r.allocated + r.carriedForward,
             reason:
               r.carriedForward > 0
@@ -569,15 +598,15 @@ export async function grantEntitlementForOrder(orderId: string): Promise<Entitle
 
   logger.info('Entitlement granted', {
     entitlementId: created.id,
-    userId: order.userId,
+    userId,
     planCode: order.plan.code,
     validUntil,
     carryForwardEntries: carryForwardMap.size,
   });
 
   // Real-time sync (fire-and-forget)
-  void emitEntitlementChange(order.userId, 'granted');
-  announceTeamSeats(order.userId, {
+  void emitEntitlementChange(userId, 'granted');
+  announceTeamSeats(userId, {
     // Only plans still running stopped covering anyone just now
     endedIds: toSupersede.filter((e) => e.validUntil > new Date()).map((e) => e.id),
     grantedIds: [created.id],
@@ -585,7 +614,7 @@ export async function grantEntitlementForOrder(orderId: string): Promise<Entitle
   // Candidate Premium's Verified badge waits on a verified ID: a buyer whose
   // ID isn't verified is told so (candidate-trust.ts; never fails the grant)
   void import('./candidate-trust')
-    .then(({ promptIdCheckForBadge }) => promptIdCheckForBadge(order.userId, order.planId))
+    .then(({ promptIdCheckForBadge }) => promptIdCheckForBadge(userId, order.planId))
     .catch(() => {});
   // A custom enterprise offer paid: its quote is converted and the offer keeps
   // its order, for staff and the customer (quote.service; never fails the grant)
@@ -1313,6 +1342,7 @@ export async function revokeEntitlement(args: {
   } catch {
     /* best-effort cleanup */
   }
+  if (ent.status === EntitlementStatus.ACTIVE) await takeBackDays(ent);
   void emitEntitlementChange(ent.userId, 'revoked');
   // A plan that had already run out covered nobody: nothing changes for the team
   if (ent.status === EntitlementStatus.ACTIVE && ent.validUntil > new Date()) {

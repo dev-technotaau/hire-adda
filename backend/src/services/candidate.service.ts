@@ -23,6 +23,7 @@ import {
   withoutHiddenCandidates,
 } from './candidate-visibility';
 import { meterCandidateResults } from './search-metering';
+import { companyNameForCandidate } from './public-sanitiser';
 import {
   CANDIDATE_BADGE_FEATURE,
   candidateTrustFor,
@@ -660,7 +661,11 @@ export class CandidateService {
       // Anonymous candidates the employer may not see: the stand-in
       // (anonymous-profile.service.ts; STAGE-FEATURES §9.4)
       const { withIdentityMask } = await import('./anonymous-profile.service');
-      return withIdentityMask(searcherUserId, out.map(toCandidateCard));
+      const { withResumeSentAt } = await import('./sent-resume');
+      return withIdentityMask(
+        searcherUserId,
+        await withResumeSentAt(searcherUserId, out.map(toCandidateCard))
+      );
     };
 
     // "ID-verified only": the candidates whose identity check stands, read
@@ -894,7 +899,7 @@ export class CandidateService {
       const where: any = isPrivilegedSearcher
         ? {}
         : {
-            user: { is: { isActive: true, isSuspended: false } },
+            user: { is: { isActive: true, isSuspended: false, deletionRequestedAt: null } },
             profileVisibility: CandidateProfileVisibility.EMPLOYERS,
             resumeSearchable: true,
           };
@@ -953,11 +958,9 @@ export class CandidateService {
                 ...placeStatesOf(entry).map((state) => ({
                   state: { equals: state, mode: 'insensitive' as const },
                 })),
-                ...names
-                  .slice(0, 30)
-                  .map((name) => ({
-                    currentLocation: { contains: name, mode: 'insensitive' as const },
-                  })),
+                ...names.slice(0, 30).map((name) => ({
+                  currentLocation: { contains: name, mode: 'insensitive' as const },
+                })),
                 { preferredLocations: { hasSome: [entry, ...names.slice(0, 300)] } },
               ];
             }),
@@ -1246,6 +1249,7 @@ export class CandidateService {
           job: {
             select: {
               title: true,
+              isConfidential: true,
               company: { select: { companyName: true } },
             },
           },
@@ -1277,7 +1281,7 @@ export class CandidateService {
       recentApplications: recentApps.map((a) => ({
         id: a.id,
         jobTitle: a.job.title,
-        companyName: a.job.company?.companyName || 'Unknown',
+        companyName: companyNameForCandidate(a.job, 'Unknown'),
         status: a.status,
         appliedAt: a.appliedAt,
       })),
@@ -1306,7 +1310,14 @@ export class CandidateService {
     // not a deactivated or suspended account, nor one hiding from its
     // company, unless they applied to one of its jobs. Staff open anyone.
     const employerView = requester?.role === 'EMPLOYER';
-    if (employerView) await assertCandidateOpenTo(requester.id, profile.userId);
+    if (employerView) {
+      await assertCandidateOpenTo(requester.id, profile.userId);
+      // The candidate sees who looked, and their applications to this company
+      // are now viewed. By the account's id: the pages send the profile's,
+      // which no view could be kept under (24 Dec 2026).
+      const { noteProfileOpened } = await import('./application-seen');
+      void noteProfileOpened(requester.id, profile.userId);
+    }
 
     // Contact paywall — email/phone are what a CV_UNLOCK buys. Visible
     // only to admins, unlimited-unlock plans, prior unlockers, or
@@ -1328,17 +1339,23 @@ export class CandidateService {
     }
 
     const shaped = await shapeProfileForViewer(profile, { employerView, contactUnlocked });
+    if (!employerView || !requester) return shaped;
+
+    // The resumes to offer: the ones they sent this company with their
+    // applications, and their profile's where it may open that too
+    // (sent-resume.ts). A sent one can be opened after they took their
+    // resume off the profile.
+    const { resumeChoices } = await import('./sent-resume');
+    const { choices, sentAny } = await resumeChoices(requester.id, profile);
+    const view = { ...shaped, ...choices, resume: shaped.resume ?? (sentAny ? true : null) };
     // An anonymous candidate, to an employer that may not see them: the
     // stand-in, never the name, photo, current company, contact or CV
     // (anonymous-profile.service.ts). Staff see everything.
-    if (employerView && requester) {
-      const { withIdentityMask } = await import('./anonymous-profile.service');
-      const [masked] = await withIdentityMask(requester.id, [
-        shaped as unknown as Record<string, unknown>,
-      ]);
-      return masked as unknown as typeof shaped;
-    }
-    return shaped;
+    const { withIdentityMask } = await import('./anonymous-profile.service');
+    const [masked] = await withIdentityMask(requester.id, [
+      view as unknown as Record<string, unknown>,
+    ]);
+    return masked as unknown as typeof view;
   }
 
   /**

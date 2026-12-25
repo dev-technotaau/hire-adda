@@ -34,6 +34,15 @@ export interface VisitsQuery extends ConversionsQuery {
   archived?: 'yes' | 'no';
 }
 
+/** Which visits a period has, and whether the one before it is on record */
+export interface PeriodReport {
+  visits: number;
+  /** Of `visits`, the automated ones */
+  leftOut: number;
+  since: string | null;
+  comparable: boolean;
+}
+
 // ── Traffic ──
 
 export interface TrafficKpis {
@@ -387,6 +396,8 @@ export interface GeoReport {
   sessions: number;
   withCountry: number;
   withCity: number;
+  countryCount: number;
+  cityCount: number;
   countries: GeoRow[];
   regions: GeoRow[];
   cities: GeoRow[];
@@ -509,6 +520,7 @@ export interface SessionListItem {
   signedIn: boolean;
   role: string | null;
   consent: string;
+  /** In words */
   conversions: string[];
   rageClicks: number;
   deadClicks: number;
@@ -539,7 +551,7 @@ export interface SessionStep {
   errors?: number;
   status?: number;
   via?: ViaRow | null;
-  nextPath?: string | null;
+  /** How the site was left, on the visit's last page */
   exitKind?: string | null;
   vitals?: { lcpMs: number | null; inpMs: number | null; cls: number | null };
   name?: string;
@@ -559,6 +571,8 @@ export interface SessionTimeline {
     term: string | null;
     content: string | null;
     clickIdType: string | null;
+    /** That click was on an ad (Facebook tags ordinary links too) */
+    clickIsAd: boolean;
     landingPath: string | null;
     visitorVisits: number | null;
   };

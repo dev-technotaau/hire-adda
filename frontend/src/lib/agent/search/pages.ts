@@ -111,8 +111,8 @@ export const AGENT_PAGES: readonly AgentPage[] = [
     path: '/pricing/candidate',
     title: 'Candidate Premium',
     description:
-      'What Premium adds for job seekers, and its price. Searching and applying for jobs is free.',
-    keywords: ['premium', 'candidate', 'jobseeker', 'seeker', 'price', 'cost', 'free'],
+      'What Premium adds for job seekers, and its price for one month or several. Searching and applying for jobs is free.',
+    keywords: ['premium', 'candidate', 'jobseeker', 'seeker', 'price', 'cost', 'free', 'months'],
   },
   {
     path: '/billing/quote',

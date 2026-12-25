@@ -448,7 +448,11 @@ async function materialize(campaign: EmailCampaign, isMarketing: boolean): Promi
   for (let i = 0; i < contactIds.length; i += CHUNK) {
     const slice = contactIds.slice(i, i + CHUNK);
     const contacts = (await prisma.emailContact.findMany({
-      where: { id: { in: slice } },
+      where: {
+        id: { in: slice },
+        // Not to someone who asked for their account to be deleted
+        NOT: { user: { is: { deletionRequestedAt: { not: null } } } },
+      },
       select: AUDIENCE_CONTACT_SELECT,
     })) as EligibleContact[];
 

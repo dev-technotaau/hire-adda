@@ -1,12 +1,7 @@
-import Link from 'next/link';
 import { Check, Crown, Minus } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import {
-  CANDIDATE_PREMIUM_CODE,
-  PREMIUM_COMPARISON,
-  PREMIUM_COMPARISON_ID,
-  type ComparisonRow,
-} from './catalog';
+import { PremiumBuyButtons } from '@/components/billing/plan-terms/PremiumOffer';
+import { PREMIUM_COMPARISON, PREMIUM_COMPARISON_ID, type ComparisonRow } from './catalog';
 
 /**
  * Free beside Candidate Premium (20 Nov 2026): every candidate feature, what
@@ -172,17 +167,7 @@ export default function PremiumComparison({
           </table>
         </div>
 
-        {withCta && (
-          <div className="mt-8 text-center">
-            <Link
-              href={`/billing/checkout/${encodeURIComponent(CANDIDATE_PREMIUM_CODE)}`}
-              className="inline-flex items-center gap-2 rounded-xl bg-violet-600 px-6 py-3 text-sm font-semibold text-white shadow-md transition-colors hover:bg-violet-700"
-            >
-              <Crown className="h-4 w-4" aria-hidden="true" /> Get Premium for ₹199
-            </Link>
-            <p className="mt-2 text-xs text-[var(--text-muted)]">30 days · GST inclusive</p>
-          </div>
-        )}
+        {withCta && <PremiumBuyButtons className="mt-8" />}
       </div>
     </section>
   );

@@ -130,14 +130,14 @@ export const profileViewsDigest = (
             : ''
         }
         ${paragraph('Profiles that are complete and up to date get viewed significantly more often. A quick refresh keeps you near the top of recruiter searches.')}
-        ${button('View who viewed you', `${BRAND.url}/candidate/profile-views`)}
+        ${button('View who viewed you', `${BRAND.url}/candidate/analytics?tab=visibility`)}
         ${divider()}
         ${prefsLink('candidate')}
         ${signature()}
       `,
       head
     ),
-    text: `Hi ${candidateName}, ${head}.${companies.length ? ` Including: ${companies.slice(0, 5).join(', ')}.` : ''}\nSee more: ${BRAND.url}/candidate/profile-views`,
+    text: `Hi ${candidateName}, ${head}.${companies.length ? ` Including: ${companies.slice(0, 5).join(', ')}.` : ''}\nSee more: ${BRAND.url}/candidate/analytics?tab=visibility`,
   };
 };
 
@@ -188,7 +188,8 @@ export const candidateRecommendations = (
       g.topNames.length > 0
         ? `${g.count} new ${plural(g.count, 'match', 'matches')} · ${g.topNames.slice(0, 3).join(', ')}`
         : `${g.count} new ${plural(g.count, 'match', 'matches')}`,
-    link: `${BRAND.url}/employer/jobs/${g.jobId}/matches`,
+    // The job's page lists its matches (there is no /matches page)
+    link: `${BRAND.url}/employer/jobs/${g.jobId}`,
     chip: `${g.count}`,
   }));
   const head = `${total} new ${plural(total, 'candidate matches', 'candidates match')} your open ${plural(groups.length, 'role', 'roles')}`;

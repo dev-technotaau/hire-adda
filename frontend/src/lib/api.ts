@@ -4,6 +4,7 @@ import { useMaintenanceStore } from '@/store/maintenance.store';
 import { broadcastLogout } from '@/lib/auth-channel';
 import { forceLogout, setAuthNotice } from '@/lib/force-logout';
 import { loginPathFor } from '@/lib/login-path';
+import { useAuthStore } from '@/store/auth.store';
 
 /** Raw error body shape returned by the backend — supports both legacy and new formats */
 interface RawErrorBody {
@@ -234,8 +235,15 @@ function redirectToLogin() {
     setAuthNotice('expired');
     // The sign-in for the page they were on: a candidate's or an employer's own, the
     // staff portal, else the chooser (5 Dec 2026; it was the chooser for all but staff)
+    // Back to the whole address: its tab and filters with it
     const loginUrl = loginPathFor(path);
-    window.location.href = `${loginUrl}?redirect=${encodeURIComponent(path)}`;
+    const back = `${path}${window.location.search}`;
+    window.location.href = `${loginUrl}?redirect=${encodeURIComponent(back)}`;
+  } else if (!isProtected) {
+    // A public page stays as it is, for a visitor: the other tabs hear of the
+    // sign-out (broadcastLogout), this one doesn't, and its buttons went on
+    // as if signed in (23 Dec 2026)
+    useAuthStore.getState().logout();
   }
 }
 

@@ -351,6 +351,9 @@ export async function createRequestFromOrder(orderId: string): Promise<void> {
     },
   });
   if (!order || order.plan.category !== PlanCategory.EMPLOYER_ASSISTED_HIRING) return;
+  // Emptied when the buyer's account is deleted: no one to work for
+  const buyer = order.user;
+  if (!buyer) return;
   if (await prisma.assistedHiringRequest.findUnique({ where: { orderId } })) return;
 
   // The offer it was bought on, and the quote's form behind it
@@ -369,7 +372,7 @@ export async function createRequestFromOrder(orderId: string): Promise<void> {
   const requirements = offer ? readRequirements(offer.quoteRequest.requirements) : null;
 
   const company = await prisma.companyProfile.findUnique({
-    where: { userId: order.userId },
+    where: { userId: buyer.id },
     select: { id: true },
   });
   const settings = await getAssistedHiringSettings();
@@ -381,7 +384,7 @@ export async function createRequestFromOrder(orderId: string): Promise<void> {
       const row = await tx.assistedHiringRequest.create({
         data: {
           reference,
-          employerId: order.userId,
+          employerId: buyer.id,
           companyId: company?.id ?? null,
           orderId,
           quoteRequestId: offer?.quoteRequestId ?? null,
@@ -390,10 +393,9 @@ export async function createRequestFromOrder(orderId: string): Promise<void> {
           roleTitle: roles.length ? requestRoleTitle(roles) : PLACEHOLDER_ROLE,
           requirementText: PLACEHOLDER_REQUIREMENT,
           // Whoever paid (a member can buy on the company's account)
-          contactEmail: order.buyerEmail || order.user.email,
+          contactEmail: order.buyerEmail || buyer.email,
           // …or the quote's phone when neither has one (30 Nov 2026)
-          contactPhone:
-            order.buyerPhone || order.user.mobileNumber || offer?.quoteRequest.phone || null,
+          contactPhone: order.buyerPhone || buyer.mobileNumber || offer?.quoteRequest.phone || null,
           startedAt: new Date(),
           expiresAt: new Date(Date.now() + validityDays * 86_400_000),
           status: S.PENDING,

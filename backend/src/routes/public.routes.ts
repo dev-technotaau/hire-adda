@@ -25,6 +25,7 @@ import * as agentSearchCtrl from '../controllers/agent-search.controller';
 import { protect } from '../middleware/auth';
 import { jobSurfaceWhere } from '../ingest/surface-scope';
 import { landingStatCounts } from '../services/landing-catalogue.service';
+import { maskConfidentialCompany } from '../services/public-sanitiser';
 
 const router = Router();
 
@@ -176,6 +177,7 @@ router.get(
                 title: true,
                 location: true,
                 type: true,
+                isConfidential: true,
                 company: { select: { companyName: true, logo: true } },
               },
             })
@@ -186,7 +188,7 @@ router.get(
         .map((t) => {
           const job = jobMap.get(t.jobId);
           if (!job) return null;
-          return { ...job, viewCount: t.score };
+          return { ...maskConfidentialCompany(job), viewCount: t.score };
         })
         .filter(Boolean);
 
