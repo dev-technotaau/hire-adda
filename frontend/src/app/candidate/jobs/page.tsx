@@ -5,7 +5,6 @@ import { Fragment, useState, useCallback, useEffect, useMemo, useRef } from 'rea
 import { useSearchParams, useRouter } from 'next/navigation';
 import {
   Filter,
-  Briefcase,
   Star,
   Bell,
   LayoutList,
@@ -24,6 +23,7 @@ import Button from '@/components/ui/Button';
 import Pagination from '@/components/ui/Pagination';
 import Skeleton from '@/components/ui/Skeleton';
 import EmptyState from '@/components/ui/EmptyState';
+import LostRobot from '@/components/mascot/LostRobot';
 import Tooltip from '@/components/ui/Tooltip';
 import SearchBar from '@/components/ui/SearchBar';
 import SearchCorrectionNotice from '@/components/ui/SearchCorrectionNotice';
@@ -2008,7 +2008,7 @@ export default function JobSearchPage() {
                     })
                   ) : (
                     <EmptyState
-                      icon={Briefcase}
+                      art={<LostRobot size="list" className="mb-2" />}
                       title="No jobs found"
                       description="Try adjusting your search or filters to find more jobs."
                       action={

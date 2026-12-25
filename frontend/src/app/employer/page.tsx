@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, type ComponentProps } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -46,6 +46,7 @@ import EmployerHelplineBanner from '@/components/support/EmployerHelplineBanner'
 import WhatsappSupportCard from '@/components/support/WhatsappSupportCard';
 import AssistedHiringDashboardCard from '@/components/assisted-hiring/AssistedHiringDashboardCard';
 import WelcomeScreen from '@/components/common/WelcomeScreen';
+import LaunchCard from '@/components/launch/LaunchCard';
 import BarChart from '@/components/charts/BarChart';
 import AreaChart from '@/components/charts/AreaChart';
 import PieChart from '@/components/charts/PieChart';
@@ -242,6 +243,38 @@ export default function EmployerDashboard() {
   const notifications = notificationsData?.data?.items || [];
 
   const stats = dashboard?.data;
+
+  // What the launch card asks: a first open job, then a company profile that
+  // says who is hiring, then to bring people to the jobs (LaunchCard)
+  const launchAsks = ((): ComponentProps<typeof LaunchCard> => {
+    if (!stats || !team.can('jobs.manage')) return {};
+    if (!stats.activeJobsCount) {
+      const post = { label: 'Post a job', href: ROUTES.EMPLOYER.POST_JOB };
+      return {
+        countdown: {
+          ...post,
+          text: 'Post your first job now, so candidates find it from day one.',
+        },
+        live: { ...post, text: 'New year, new team: post your first job of 2027.' },
+      };
+    }
+    if (completeness?.data && completeness.data.score < 100) {
+      return {
+        countdown: {
+          text: 'Your jobs are ready. Finish your company profile, so candidates see who is hiring.',
+          label: 'Finish the profile',
+          href: ROUTES.EMPLOYER.PROFILE,
+        },
+      };
+    }
+    return {
+      countdown: {
+        text: 'You’re ready. Share your open jobs, so people come for them.',
+        label: 'Share your jobs',
+        href: ROUTES.EMPLOYER.MY_JOBS,
+      },
+    };
+  })();
   // Job Performance names the company's jobs: for people who may see them
   // (the server sends none to anyone else)
   const canSeeJobs = team.can('jobs.view');
@@ -456,6 +489,9 @@ export default function EmployerDashboard() {
             </Tooltip>
           )}
         </div>
+
+        {/* Until the launch (and in January, for who has no open job): one thing to do */}
+        <LaunchCard {...launchAsks} />
 
         {/* Active plan summary + quotas — or "Choose a plan" CTA */}
         <PlanStatusBanner highlightUnits={['JOB_POST', 'CV_UNLOCK', 'APPLICATIONS']} />

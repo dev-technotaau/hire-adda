@@ -1,6 +1,8 @@
-/** The launch bar without its drawings: they are an extra, never a condition */
+/** The launch bar and the wishes above the footer without their drawings: an extra, never a condition */
 import { act, render, screen } from '@testing-library/react';
-import LaunchBar, { LaunchProvider } from '../LaunchBar';
+import LaunchBar from '../LaunchBar';
+import { LaunchProvider } from '../season';
+import { WinterMorning } from '../Winter';
 
 jest.mock('next/navigation', () => ({ useRouter: () => ({ prefetch: jest.fn() }) }));
 const mockFetched = jest.fn();
@@ -15,6 +17,7 @@ const draw = async () => {
   render(
     <LaunchProvider phase="countdown">
       <LaunchBar />
+      <WinterMorning />
     </LaunchProvider>,
   );
   await act(() => jest.advanceTimersByTimeAsync(50));
@@ -23,6 +26,9 @@ const whole = () => {
   expect(screen.getByText('Early access is open')).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Sign up free' })).toBeInTheDocument();
   expect(document.querySelectorAll('.launch-digit')[1]).toHaveTextContent('5');
+  // In words that everyone sees, the year too
+  expect(screen.getByText('Happy New Year')).toHaveTextContent('Happy New Year 2027');
+  expect(screen.getByText('2027')).not.toHaveClass('sr-only');
 };
 afterEach(() => jest.useRealTimers());
 

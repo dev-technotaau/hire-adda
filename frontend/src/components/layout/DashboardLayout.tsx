@@ -19,6 +19,7 @@ import { loginPathFor } from '@/lib/login-path';
 import ApplyReturnPrompt from '@/components/candidate/ApplyReturnPrompt';
 import { PRIVATE } from '@/lib/analytics/privacy';
 import AccountAlertBanner from '@/components/super-admin/whatsapp/AccountAlertBanner';
+import NewYearMoment from '@/components/launch/NewYearMoment';
 import AccountDeletionBanner from '@/components/layout/AccountDeletionBanner';
 import ContactVerificationBanner from '@/components/layout/ContactVerificationBanner';
 
@@ -182,6 +183,8 @@ export default function DashboardLayout({
         </div>
         {/* Back from an employer's site: "Did you apply?" (candidates only) */}
         <ApplyReturnPrompt />
+        {/* Fireworks as 1 January 2027 begins, and a greeting on the first visit after it */}
+        {(user.role === 'CANDIDATE' || user.role === 'EMPLOYER') && <NewYearMoment />}
       </div>
     </NavParentProvider>
   );

@@ -61,6 +61,7 @@ import Pagination from '@/components/ui/Pagination';
 import Skeleton from '@/components/ui/Skeleton';
 import DatePicker from '@/components/ui/DatePicker';
 import EmptyState from '@/components/ui/EmptyState';
+import LostRobot from '@/components/mascot/LostRobot';
 import Tooltip from '@/components/ui/Tooltip';
 import SearchBar from '@/components/ui/SearchBar';
 import SearchCorrectionNotice from '@/components/ui/SearchCorrectionNotice';
@@ -2680,7 +2681,7 @@ export default function CandidateSearchPage() {
                     })
                   ) : (
                     <EmptyState
-                      icon={Search}
+                      art={<LostRobot size="list" className="mb-2" />}
                       title="No candidates found"
                       description="Try adjusting your search criteria or filters."
                       action={

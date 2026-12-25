@@ -1,7 +1,8 @@
 'use client';
 
 import { useSyncExternalStore, type ReactNode } from 'react';
-import { CloudOff, Coffee, Inbox, RotateCcw, SearchX, WifiOff, X } from 'lucide-react';
+import { CloudOff, Coffee, Inbox, RotateCcw, WifiOff, X } from 'lucide-react';
+import LostRobot from '@/components/mascot/LostRobot';
 import Button from '@/components/ui/Button';
 import EmptyState from '@/components/ui/EmptyState';
 import type { CommunityView } from '@/lib/community/types';
@@ -108,7 +109,7 @@ export function NothingMatches({
   return (
     <div className={BOX}>
       <EmptyState
-        icon={SearchX}
+        art={<LostRobot size="list" className="mb-2" />}
         title="No posts match"
         description="Take something off to see more, or try other words."
         action={

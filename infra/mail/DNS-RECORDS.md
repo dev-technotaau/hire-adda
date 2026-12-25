@@ -177,8 +177,13 @@ If the key ever has to change:
 | TXT  | default.\_bimi | `v=BIMI1; l=https://hireadda.in/icons/logo-bimi.svg;`        |
 | CAA  | @              | `0 issue "letsencrypt.org"`, `0 issuewild "letsencrypt.org"` |
 
-- **BIMI:** the logo is SVG Tiny-PS with a `<title>`. Gmail also requires a VMC or CMC
-  certificate (the `a=` tag) before it shows the logo.
+- **BIMI:** the logo is the robot in its everyday clothes (since 26 Dec 2026; the letters "H A"
+  before). The file is SVG Tiny-PS with a `<title>`: square, its size in pixels, a solid
+  background, at most 32 KB, plain shapes only (no groups). A test keeps it to these rules
+  (`frontend/src/components/mascot/__tests__/mail-logo.test.ts`). After a change, mail apps can
+  show the previous logo for a day or two; this record stays as it is.
+  Gmail also requires a VMC or CMC certificate (the `a=` tag) before it shows the logo. A
+  certificate holds one exact file: with one in place, a new logo needs a new certificate.
 - **CAA:** Cloudflare adds its own certificate authorities for proxied hosts automatically.
 
 ---

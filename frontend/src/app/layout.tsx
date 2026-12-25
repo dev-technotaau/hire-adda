@@ -28,7 +28,7 @@ import OfflineBanner from '@/components/common/OfflineBanner';
 import TopLoadingBar from '@/components/common/TopLoadingBar';
 import WebVitals from '@/components/common/WebVitals';
 import { CommunitySwitch } from '@/components/community/CommunitySwitch';
-import { LaunchProvider } from '@/components/launch/LaunchBar';
+import { LaunchProvider } from '@/components/launch/season';
 import JsonLd from '@/components/seo/JsonLd';
 import Providers from '@/contexts/providers';
 import { SiteLinksProvider } from '@/components/layout/SiteLinksContext';
@@ -37,7 +37,7 @@ import { communityOn } from '@/lib/community/switch';
 import { LAUNCH_HEAD_SCRIPT, phaseNow } from '@/lib/launch';
 import AgentMetaTags from '@/components/seo/AgentMetaTags';
 import { organizationSchema, softwareApplicationSchema, websiteSchema } from '@/lib/json-ld';
-import { OG_IMAGE_VARIANTS, TWITTER_IMAGE_URL } from '@/constants/og-images';
+import { sharePictures } from '@/constants/og-images';
 import { SEO_CONFIG, realOrUndef } from '@/constants/seo';
 import type { Metadata, Viewport } from 'next';
 import { Inter } from 'next/font/google';
@@ -124,7 +124,10 @@ export const metadata: Metadata = {
     // Multi-variant — Facebook picks the first, WhatsApp/iMessage prefer
     // the square, Pinterest may prefer the tall. See src/constants/og-images.ts
     // for the full crawler-behaviour matrix.
-    images: OG_IMAGE_VARIANTS,
+    // Asked for as each page is drawn: the launch's come and go by themselves.
+    get images() {
+      return sharePictures('/', 'Hire Adda — Find Your Dream Job');
+    },
     countryName: 'India',
     emails: ['support@hireadda.in'],
     determiner: '',
@@ -133,7 +136,9 @@ export const metadata: Metadata = {
     card: 'summary_large_image',
     title: SEO_CONFIG.defaultTitle,
     description: SEO_CONFIG.description,
-    images: [TWITTER_IMAGE_URL],
+    get images() {
+      return [sharePictures('/', '')[0].url];
+    },
     site: SEO_CONFIG.twitterHandle,
     creator: SEO_CONFIG.twitterHandle,
   },

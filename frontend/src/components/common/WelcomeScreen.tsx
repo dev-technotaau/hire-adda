@@ -22,8 +22,8 @@
  *     user on this device)
  *
  * Auto-dismiss:
- *   Plays a confetti burst on mount, shows the greeting, and self-
- *   closes after AUTO_DISMISS_MS. The user can short-circuit via the
+ *   Plays a confetti burst on mount, the logo's robot walks in and calls
+ *   the welcome out, and the screen self-closes after AUTO_DISMISS_MS. The user can short-circuit via the
  *   CTA, Escape, or the backdrop. A linear progress bar at the bottom
  *   visualises the countdown so the dismissal isn't a surprise.
  *
@@ -36,10 +36,13 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import dynamic from 'next/dynamic';
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { createPortal } from 'react-dom';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, PartyPopper } from 'lucide-react';
 import confetti from 'canvas-confetti';
+import { usePhase, useWinter } from '@/components/launch/season';
+import type { LaunchPhase } from '@/lib/launch';
 import { useAuthStore } from '@/store/auth.store';
 import { wasOnboardingSkipped } from '@/hooks/use-onboarding';
 import { lockPageScroll } from '@/lib/scroll-lock';
@@ -49,9 +52,17 @@ const STORAGE_KEY_PREFIX = 'ha_welcomed';
 /**
  * Auto-dismiss after 6 seconds — long enough to read the greeting and
  * appreciate the confetti, short enough that the user doesn't feel
- * stuck before reaching their dashboard.
+ * stuck before reaching their dashboard. Two more while there is a line for
+ * the launch or the New Year to read as well.
  */
 const AUTO_DISMISS_MS = 6000;
+const LAUNCH_LINE_MS = 2000;
+
+/** Who came before the launch is thanked for it; in January, a New Year's wish (lib/launch.ts) */
+const LAUNCH_LINES: Partial<Record<LaunchPhase, string>> = {
+  countdown: 'You joined before our launch on 1 January 2027. Thank you!',
+  live: 'Happy New Year 2027! We’re glad you’re starting it with us.',
+};
 
 const ONBOARDING_STORAGE_KEY: Partial<Record<Role, string>> = {
   CANDIDATE: 'ha_candidate_onboarding',
@@ -234,6 +245,39 @@ function WelcomeCrest({ role }: { role: Role }) {
 }
 
 /* ------------------------------------------------------------------ */
+/* The logo's robot                                                    */
+/* ------------------------------------------------------------------ */
+
+// Its room is kept, so the crest beside it doesn't move when it arrives
+const Mascot = dynamic(() => import('@/components/mascot/Mascot'), { ssr: false });
+
+const WALKS_IN_S = 1.2;
+const CALLS_MS = 1950;
+
+/** It hurries in, calls the welcome out through its megaphone, and winks (25 Dec 2026) */
+function WelcomeRobot() {
+  const stands = useReducedMotion();
+  const winter = useWinter();
+  const [act, setAct] = useState<'hurry' | 'announce' | 'rest'>('hurry');
+  useEffect(() => {
+    if (act !== 'announce') return;
+    const called = window.setTimeout(() => setAct('rest'), CALLS_MS);
+    return () => window.clearTimeout(called);
+  }, [act]);
+  return (
+    <motion.div
+      initial={stands ? false : { x: '-70vw' }}
+      animate={{ x: 0 }}
+      transition={{ duration: WALKS_IN_S, ease: 'linear' }}
+      onAnimationComplete={() => setAct('announce')}
+      className="h-28 w-[7.9rem] sm:h-36 sm:w-[10.1rem] [@media(max-height:520px)]:h-20 [@media(max-height:520px)]:w-[5.6rem]"
+    >
+      <Mascot act={act} winter={winter} className="h-full w-full" />
+    </motion.div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
 /* Confetti                                                            */
 /* ------------------------------------------------------------------ */
 
@@ -342,6 +386,8 @@ export default function WelcomeScreen() {
   const user = useAuthStore((s) => s.user);
   const [dismissed, setDismissed] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const launchLine = LAUNCH_LINES[usePhase()];
+  const dismissMs = AUTO_DISMISS_MS + (launchLine ? LAUNCH_LINE_MS : 0);
 
   const shouldShow = useMemo(() => {
     if (dismissed) return false;
@@ -398,7 +444,7 @@ export default function WelcomeScreen() {
 
     const timer = window.setTimeout(() => {
       handleDismiss();
-    }, AUTO_DISMISS_MS);
+    }, dismissMs);
 
     return () => {
       stopConfetti();
@@ -507,14 +553,16 @@ export default function WelcomeScreen() {
             className="relative z-10 flex min-h-full flex-col items-center justify-center px-6 py-8 text-center"
             onClick={(e) => e.stopPropagation()}
           >
-            <motion.div
-              initial={{ scale: 0, rotate: -45 }}
-              animate={{ scale: 1, rotate: 0 }}
-              transition={{ delay: 0.1, type: 'spring', stiffness: 200, damping: 18 }}
-              className="mb-8 [@media(max-height:520px)]:mb-4"
-            >
-              <WelcomeCrest role={user.role} />
-            </motion.div>
+            <div className="mb-8 flex items-end justify-center gap-3 sm:gap-6 [@media(max-height:520px)]:mb-4">
+              <WelcomeRobot />
+              <motion.div
+                initial={{ scale: 0, rotate: -45 }}
+                animate={{ scale: 1, rotate: 0 }}
+                transition={{ delay: 0.1, type: 'spring', stiffness: 200, damping: 18 }}
+              >
+                <WelcomeCrest role={user.role} />
+              </motion.div>
+            </div>
 
             <motion.h1
               id="welcome-greeting"
@@ -544,6 +592,18 @@ export default function WelcomeScreen() {
               {tagline}
             </motion.p>
 
+            {launchLine && (
+              <motion.p
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 1.0, duration: 0.6 }}
+                className="mt-4 inline-flex max-w-xl items-center gap-2 rounded-2xl bg-white/10 px-4 py-2 text-sm font-medium text-white ring-1 ring-white/20 sm:text-base [@media(max-height:520px)]:mt-2"
+              >
+                <PartyPopper className="h-4 w-4 shrink-0 text-[#ffd700]" aria-hidden="true" />
+                {launchLine}
+              </motion.p>
+            )}
+
             <motion.button
               type="button"
               initial={{ opacity: 0, y: 10 }}
@@ -568,13 +628,12 @@ export default function WelcomeScreen() {
 
           {/*
             Auto-dismiss progress bar at the bottom. Linear scale-X
-            animation matches the AUTO_DISMISS_MS timer above; if either
-            changes, both should be updated together.
+            animation, as long as the timer above (`dismissMs`).
           */}
           <motion.div
             initial={{ scaleX: 1 }}
             animate={{ scaleX: 0 }}
-            transition={{ duration: AUTO_DISMISS_MS / 1000, ease: 'linear' }}
+            transition={{ duration: dismissMs / 1000, ease: 'linear' }}
             style={{ transformOrigin: 'left' }}
             className="absolute bottom-0 left-0 z-10 h-1 w-full bg-gradient-to-r from-[var(--secondary)] via-[#ffd700] to-white"
             aria-hidden="true"

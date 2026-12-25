@@ -18,7 +18,7 @@ import { useNavEntitlements } from '@/hooks/use-assisted-hiring';
 import Avatar from '@/components/ui/Avatar';
 import Badge from '@/components/ui/Badge';
 import Tooltip from '@/components/ui/Tooltip';
-import Logo from '@/components/common/Logo';
+import { SeasonLogo } from '@/components/launch/Winter';
 import { usePermissions } from '@/hooks/use-permissions';
 import { useTeamContext } from '@/hooks/use-team-context';
 import {
@@ -150,7 +150,11 @@ export default function MobileSidebar() {
         {/* Header. On a phone in landscape (a short screen) the fixed rows
             above and below the list are tighter, so more of the list shows. */}
         <div className="flex h-20 shrink-0 items-center justify-between border-b border-[var(--border)] px-4 [@media(max-height:520px)]:h-16">
-          <Logo size="sm" href={dashboardPath} />
+          <SeasonLogo
+            size="sm"
+            href={dashboardPath}
+            plain={user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN'}
+          />
           <Tooltip content="Close sidebar">
             <button
               onClick={() => setSidebarOpen(false)}

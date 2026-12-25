@@ -3,7 +3,8 @@
 import { useEffect, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, FileQuestion } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
+import LostRobot from '@/components/mascot/LostRobot';
 import { buttonVariants } from '@/components/ui/Button';
 import { useListHref } from '@/hooks/use-url-state';
 import { communityApi, CommunityError } from '@/lib/community/api';
@@ -222,9 +223,7 @@ export function PostGone({ slug }: { slug: string }) {
 
   const message = (
     <div className="rounded-xl border border-[var(--border)] bg-white px-4 py-10 text-center shadow-sm sm:px-8">
-      <div className="bg-primary-light mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-full">
-        <FileQuestion className="text-primary h-8 w-8" aria-hidden="true" />
-      </div>
+      <LostRobot size="list" className="mb-3" />
       <h1 className="text-2xl font-bold text-[var(--text)]">This post is no longer available</h1>
       <p className="mx-auto mt-2 max-w-md text-[var(--text-secondary)]">
         It may have been filled or removed. There may be others like it on the feed.

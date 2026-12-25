@@ -3,7 +3,8 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, ArrowRight, SkipForward, Check, CornerDownLeft, Loader2 } from 'lucide-react';
-import Logo from '@/components/common/Logo';
+import { SeasonLogo } from '@/components/launch/Winter';
+import ProgressRobot from '@/components/onboarding/ProgressRobot';
 import Button from '@/components/ui/Button';
 import Tooltip from '@/components/ui/Tooltip';
 import ScrollArrows from '@/components/ui/ScrollArrows';
@@ -150,7 +151,7 @@ export default function OnboardingShell({
         <header className="sticky top-0 z-40 border-b border-[var(--border)] bg-white/90 backdrop-blur-sm">
           <div className="mx-auto flex h-16 max-w-4xl items-center justify-between gap-2 px-4 sm:h-20 sm:px-6">
             {/* Gives way first: scales down beside "Skip for now" on a small phone */}
-            <Logo size="md" className="min-w-0 object-contain object-left" />
+            <SeasonLogo size="md" className="min-w-0 object-contain object-left" />
             <div className="flex shrink-0 items-center gap-3">
               <span className="hidden text-xs text-[var(--text-muted)] sm:block">
                 Ctrl+S to save &middot; Esc to go back
@@ -187,15 +188,17 @@ export default function OnboardingShell({
       >
         {/* Progress Bar */}
         <div className="mb-6">
-          <div className="mb-2 flex items-center justify-between text-xs text-[var(--text-muted)]">
+          <div className="flex items-center justify-between text-xs text-[var(--text-muted)]">
             <span>
               Step {currentStep + 1} of {steps.length}
             </span>
             <span>{progress}% complete</span>
           </div>
+          <ProgressRobot progress={progress} />
           <div className="h-2 overflow-hidden rounded-full bg-[var(--bg-tertiary)]">
+            {/* It grows as the robot walks (ProgressRobot) */}
             <div
-              className="bg-primary h-full rounded-full transition-all duration-500 ease-out"
+              className="bg-primary h-full rounded-full transition-all duration-[1400ms] ease-in-out"
               style={{ width: `${progress}%` }}
             />
           </div>
@@ -349,6 +352,7 @@ export default function OnboardingShell({
               Your progress is automatically saved. You can{' '}
               <Tooltip
                 content={isSubmitting ? 'Saving your progress...' : 'Go to your dashboard now'}
+                inline
               >
                 <button
                   type="button"

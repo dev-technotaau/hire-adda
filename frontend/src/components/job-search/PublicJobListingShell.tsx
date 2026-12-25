@@ -41,11 +41,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
-import { Search, Loader2, Filter as FilterIcon, SlidersHorizontal, X } from 'lucide-react';
+import { Loader2, Filter as FilterIcon, SlidersHorizontal, X } from 'lucide-react';
 import Pagination from '@/components/ui/Pagination';
 import Card from '@/components/ui/Card';
 import Skeleton from '@/components/ui/Skeleton';
 import EmptyState from '@/components/ui/EmptyState';
+import LostRobot from '@/components/mascot/LostRobot';
 import SearchBar from '@/components/ui/SearchBar';
 import { type AdditionalSuggestSection } from '@/components/ui/AutoSuggest';
 import PlacePicker from '@/components/search/PlacePicker';
@@ -1048,7 +1049,7 @@ export default function PublicJobListingShell({
               </div>
             ) : items.length === 0 ? (
               <EmptyState
-                icon={Search}
+                art={<LostRobot size="list" className="mb-2" />}
                 title="No matching jobs"
                 description="Try removing some filters, broadening the location, or use simpler keywords."
               />

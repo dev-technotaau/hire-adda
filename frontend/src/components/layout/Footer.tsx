@@ -1,7 +1,7 @@
 import type { CSSProperties } from 'react';
 import BrandIcon from '@/components/common/BrandIcon';
 import { brandColour } from '@/components/common/brand-colours';
-import Logo from '@/components/common/Logo';
+import { SeasonLogo } from '@/components/launch/Winter';
 import ManageCookiesButton from '@/components/common/ManageCookiesButton';
 import PaymentMethodsBar from '@/components/common/PaymentMethodsBar';
 import TrustBadges from '@/components/common/TrustBadges';
@@ -208,7 +208,7 @@ export default function Footer({ hideMegaSection = false }: FooterProps) {
         {/* Bottom bar: the logo, Hire Adda's social profiles, the copyright.
             Stacked and centred on phones; one row from md up. */}
         <div className="mt-10 flex flex-col items-center gap-5 border-t border-[var(--border)] pt-8 md:flex-row md:justify-between">
-          <Logo size="md" />
+          <SeasonLogo size="md" />
           <nav aria-label="Hire Adda on social media">
             <ul className="flex items-center gap-3">
               {SOCIAL_LINKS.map((social) => (

@@ -27,6 +27,7 @@ import Pagination from '@/components/ui/Pagination';
 import Card from '@/components/ui/Card';
 import Skeleton from '@/components/ui/Skeleton';
 import EmptyState from '@/components/ui/EmptyState';
+import LostRobot from '@/components/mascot/LostRobot';
 import SearchBar from '@/components/ui/SearchBar';
 import { type AdditionalSuggestSection } from '@/components/ui/AutoSuggest';
 import PlacePicker from '@/components/search/PlacePicker';
@@ -656,7 +657,7 @@ export default function PublicCompanyListingShell({
               </div>
             ) : items.length === 0 ? (
               <EmptyState
-                icon={Search}
+                art={<LostRobot size="list" className="mb-2" />}
                 title="No matching companies"
                 description="Try removing filters or broadening your search."
               />

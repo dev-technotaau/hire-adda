@@ -1,10 +1,9 @@
 'use client';
 
-/* eslint-disable @next/next/no-img-element -- the watermark preview intentionally
-   renders the raw /icons/logo_square.svg via <img> so we can apply the exact same
-   brightness/opacity/rotation filters the backend uses; next/image would strip these. */
+/* eslint-disable @next/next/no-img-element -- the preview's mark is a small drawing,
+   turned and faded with plain styles: next/image has nothing to do for it. */
 
-import { useState, type CSSProperties } from 'react';
+import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { RotateCcw, Repeat, Square, Slash } from 'lucide-react';
 import Modal from '@/components/ui/Modal';
@@ -18,8 +17,10 @@ import { cn } from '@/lib/utils';
 import { resumeWatermarkService as svc } from '@/services/super-admin-resume-watermark.service';
 import type { WatermarkConfig, WatermarkPosition } from '@/types/resume-watermark';
 import Tooltip from '@/components/ui/Tooltip';
+import { A4, MARK_SHAPE, markPlaces, markWidth } from './watermark-places';
 
-const LOGO_SRC = '/icons/logo_square.svg';
+/** The mark the server stamps (backend/src/assets/watermark-logo.png is a picture of this file) */
+const MARK_SRC = '/icons/watermark.svg';
 
 const DEFAULTS: WatermarkConfig = {
   enabled: true,
@@ -81,17 +82,6 @@ const DOT_CLASS: Record<string, string> = {
   'bottom-right': 'bottom-1.5 right-1.5',
 };
 
-/** Tailwind classes that pin an anchored watermark inside the preview page. */
-const ANCHOR_CLASS: Record<string, string> = {
-  center: 'top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2',
-  'top-left': 'top-[6%] left-[6%]',
-  'top-right': 'top-[6%] right-[6%]',
-  'bottom-left': 'bottom-[6%] left-[6%]',
-  'bottom-right': 'bottom-[6%] right-[6%]',
-  'top-center': 'top-[6%] left-1/2 -translate-x-1/2',
-  'bottom-center': 'bottom-[6%] left-1/2 -translate-x-1/2',
-};
-
 const POSITION_LABEL: Record<WatermarkPosition, string> = {
   background: 'Background',
   tiled: 'Tiled',
@@ -115,6 +105,10 @@ const SPECIAL_MODES: {
   { value: 'tiled', label: 'Tiled', hint: 'Repeated', Icon: Repeat },
   { value: 'diagonal', label: 'Diagonal', hint: 'Angled', Icon: Slash },
 ];
+
+/** The angle a position starts with. It shows in the Rotation field, and can be changed there. */
+const usualAngle = (position: WatermarkPosition): number =>
+  position === 'diagonal' ? -45 : position === 'background' || position === 'tiled' ? -30 : 0;
 
 /** Pick the option value numerically closest to `value` (Selects need a value
     that exists in the option list; stored numbers like 0.12 may not). */
@@ -174,6 +168,12 @@ export default function WatermarkConfigModal({
     }
   }
 
+  // An angle they chose themselves stays, except with "Diagonal", which is one
+  const choosePosition = (next: WatermarkPosition) => {
+    if (next === 'diagonal' || rotation === usualAngle(position)) setRotation(usualAngle(next));
+    setPosition(next);
+  };
+
   const resetToDefaults = () => {
     setEnabled(DEFAULTS.enabled);
     setPosition(DEFAULTS.position);
@@ -181,6 +181,8 @@ export default function WatermarkConfigModal({
     setScale(DEFAULTS.scale);
     setRotation(DEFAULTS.rotation);
   };
+
+  const settings = { position, scale, rotation };
 
   // ── save ──
   const saveMutation = useMutation({
@@ -260,7 +262,7 @@ export default function WatermarkConfigModal({
                     <Tooltip key={p} content={POSITION_LABEL[p]}>
                       <button
                         type="button"
-                        onClick={() => setPosition(p)}
+                        onClick={() => choosePosition(p)}
                         aria-label={POSITION_LABEL[p]}
                         aria-pressed={position === p}
                         className={cn(
@@ -290,7 +292,7 @@ export default function WatermarkConfigModal({
                   <button
                     key={value}
                     type="button"
-                    onClick={() => setPosition(value)}
+                    onClick={() => choosePosition(value)}
                     aria-pressed={position === value}
                     className={cn(
                       'flex flex-col items-center gap-1 rounded-lg border px-2 py-2.5 text-center transition-colors',
@@ -342,7 +344,8 @@ export default function WatermarkConfigModal({
               />
             </div>
             <p className="text-xs text-[var(--text-muted)]">
-              Rotation only affects the Background, Tiled and Diagonal modes.
+              Every setting counts in every position. The preview shows what a downloaded resume
+              gets.
             </p>
           </div>
 
@@ -382,7 +385,21 @@ export default function WatermarkConfigModal({
 
                 {/* watermark overlay */}
                 <div className="pointer-events-none absolute inset-0">
-                  {renderWatermark(position, opacity, scale, rotation)}
+                  {markPlaces(A4, MARK_SHAPE, settings).map(({ x, y, angle }, i) => (
+                    <img
+                      key={i}
+                      src={MARK_SRC}
+                      alt=""
+                      className="absolute max-w-none"
+                      style={{
+                        left: `${(100 * x) / A4.width}%`,
+                        bottom: `${(100 * y) / A4.height}%`,
+                        width: `${(100 * markWidth(A4.width, settings)) / A4.width}%`,
+                        opacity,
+                        transform: `translate(-50%, 50%) rotate(${angle}deg)`,
+                      }}
+                    />
+                  ))}
                 </div>
 
                 {/* off veil */}
@@ -398,99 +415,11 @@ export default function WatermarkConfigModal({
               {POSITION_LABEL[position]} · {Math.round(opacity * 100)}% ·{' '}
               {SCALE_OPTIONS.find((o) => Number(o.value) === scale)?.label ??
                 `${Math.round(scale * 100)}%`}
-              {(position === 'background' || position === 'tiled' || position === 'diagonal') &&
-                ` · ${rotation}°`}
+              {` · ${rotation}°`}
             </p>
           </div>
         </div>
       )}
     </Modal>
-  );
-}
-
-/**
- * One watermark "unit" = the logo lockup + the website URL beneath it, matching
- * the baked backend asset. `container-type: inline-size` lets the URL font size
- * track the unit width (cqw), so it scales with the logo at any size/position.
- * brightness(0) renders the white SVG as a solid silhouette; opacity controls
- * faintness. The URL is drawn black at the same opacity for a consistent look.
- */
-function WatermarkUnit({
-  opacity,
-  className,
-  style,
-}: {
-  opacity: number;
-  className?: string;
-  style?: CSSProperties;
-}) {
-  return (
-    <div className={className} style={{ ...style, containerType: 'inline-size' }}>
-      <img
-        src={LOGO_SRC}
-        alt=""
-        style={{ filter: 'brightness(0)', opacity, width: '100%', display: 'block' }}
-      />
-      <div
-        style={{
-          color: '#000',
-          opacity,
-          fontWeight: 700,
-          fontSize: '7.5cqw',
-          lineHeight: 1,
-          textAlign: 'center',
-          marginTop: '3cqw',
-          whiteSpace: 'nowrap',
-        }}
-      >
-        https://www.hireadda.in
-      </div>
-    </div>
-  );
-}
-
-/** Build the watermark overlay JSX for the live preview. */
-function renderWatermark(
-  position: WatermarkPosition,
-  opacity: number,
-  scale: number,
-  rotation: number,
-) {
-  const widthPct = `${Math.round(scale * 100)}%`;
-
-  // Tiled — a repeating grid of small logo+URL units.
-  if (position === 'tiled') {
-    return (
-      <div className="grid h-full w-full grid-cols-3 grid-rows-4 place-items-center">
-        {Array.from({ length: 12 }).map((_, i) => (
-          <WatermarkUnit
-            key={i}
-            opacity={opacity}
-            style={{ width: '60%', transform: `rotate(${rotation}deg)` }}
-          />
-        ))}
-      </div>
-    );
-  }
-
-  // Background / Diagonal — one large centered unit (diagonal forces -45°).
-  if (position === 'background' || position === 'diagonal') {
-    const deg = position === 'diagonal' ? -45 : rotation;
-    return (
-      <WatermarkUnit
-        opacity={opacity}
-        className="absolute top-1/2 left-1/2"
-        style={{ width: widthPct, transform: `translate(-50%, -50%) rotate(${deg}deg)` }}
-      />
-    );
-  }
-
-  // Anchored — corners, edges and center (no rotation).
-  return (
-    <WatermarkUnit
-      opacity={opacity}
-      className={cn('absolute', ANCHOR_CLASS[position])}
-      style={{ width: widthPct }}
-    />
   );
 }

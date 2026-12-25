@@ -5711,8 +5711,11 @@ brand on every page.
 #### 4.8.1 The watermark engine (`resume-watermark.service.ts`)
 
 The asset is `src/assets/watermark-logo.png` — the brand lockup (mascot + "HIRE ADDA" + tagline +
-`https://www.hireadda.in`) as a transparent-background PNG, read once and cached in memory
-(`logoBytesCache`), resolved from `src/assets` in dev and `dist/assets` in production.
+`https://www.hireadda.in`) in the brand's blue, as a transparent-background PNG, read once and
+cached in memory (`logoBytesCache`), resolved from `src/assets` in dev and `dist/assets` in
+production. It is a picture of the website's `public/icons/watermark.svg`, 1605 × 1781 points: every
+CV unpacks it and carries it. Until 26 Dec 2026 it was 4012 × 4452, which took 1.5 seconds and 200 MB
+of memory for each CV and made the file 580 KB larger; now it takes 0.3 seconds and adds 50 KB.
 
 Configuration lives in the generic `SystemConfig` key/value table under the key
 `watermark.defaults`:
@@ -5730,13 +5733,23 @@ export const DEFAULT_WATERMARK_CONFIG: WatermarkConfig = {
 `setWatermarkConfig` clamps on write: `opacity` to `[0.02, 1]`, `scale` to `[0.05, 1]`, `rotation`
 to `[-90, 90]`, and records `updatedBy`.
 
-Ten positions are supported (`WATERMARK_POSITIONS`): `background` (large, centred, rotated),
-`tiled` (a grid stepped at `1.7×` the logo width and height, default rotation `-30°` when rotation
-is 0), `diagonal` (centred at a fixed `-45°`), `center`, `top-left`, `top-right`, `bottom-left`,
-`bottom-right`, `top-center`, `bottom-center`. Corner placements use a 24 pt margin. The drawn
-height is derived from the embedded PNG's real aspect ratio (`h = w * logo.height / logo.width`) so
-the lockup is never stretched, and `drawCentered` compensates the draw origin for rotation so the
-mark pivots about its own centre.
+Ten positions are supported (`WATERMARK_POSITIONS`): `background`, `diagonal` and `center` (in the
+middle), `tiled` (a grid around the middle, stepped at 1.7 marks, each two fifths of the size a
+single one would have), `top-left`, `top-right`, `bottom-left`, `bottom-right`, `top-center` and
+`bottom-center` (24 pt from the edges, measured on the turned mark, so a corner never cuts it off).
+**Size, angle and faintness count in every position** (`watermark-places.ts`; angles are clockwise,
+as on a screen). The settings window sets the usual angle with a position (-30° for background and
+tiled, -45° for diagonal, 0° for the rest), where it can be seen and changed.
+
+`drawWatermark` places the mark on the page as it is read: only the part that shows (the crop box),
+and the right way up when the page is stored on its side, as scans often are. The height follows the
+picture's own shape, so the lockup is never stretched. The same settings are used for downloads here,
+for the candidate data desk's CV bundles and for the CVs Assisted Hiring sends to employers.
+
+Until 26 Dec 2026 the settings seemed to be ignored: every mark leaned the other way from the preview
+(a PDF counts angles anticlockwise), diagonal was always 45°, the corners never turned, a tiled mark
+was mostly one large one, and on pages stored on their side or cropped it was misplaced or missing.
+Tests read the mark back from the stamped PDF, and compare the preview's rules with the server's.
 
 Stamping uses **pdf-lib**: `PDFDocument.load(bytes, { ignoreEncryption: true })`, `embedPng`, then a
 draw pass over every page. An unreadable or password-protected file throws
@@ -35713,7 +35726,7 @@ There is no `@config` and no `tailwind.config.ts` content pipeline in play — t
 
 #### 22.11.1 The `@theme` block
 
-`@theme` declares the tokens Tailwind turns into utilities (`bg-primary`, `text-secondary-700`, `shadow-lg`, `rounded-xl`, `animate-marquee`, `xs:` …):
+`@theme` declares the tokens Tailwind turns into utilities (`bg-primary`, `text-secondary-700`, `shadow-lg`, `rounded-xl`, `animate-aurora`, `xs:` …):
 
 | Group               | Tokens                                                                                                                                                                                                                                                                      |
 | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -35728,16 +35741,15 @@ There is no `@config` and no `tailwind.config.ts` content pipeline in play — t
 
 Eight named animations are registered as theme tokens, each paired with a documented note that call sites must add `motion-reduce:animate-none`:
 
-| Token                                                                | Definition                                                  | Used by                                                                                                                                                                  |
-| -------------------------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `--animate-fade-in`                                                  | `fadeIn 200ms cubic-bezier(.4,0,.2,1)`                      | general                                                                                                                                                                  |
-| `--animate-slide-up`                                                 | `slideUp 300ms`                                             | general                                                                                                                                                                  |
-| `--animate-slide-down`                                               | `slideDown 300ms`                                           | general                                                                                                                                                                  |
-| `--animate-scale-in`                                                 | `scaleIn 200ms`                                             | general                                                                                                                                                                  |
-| `--animate-blink`                                                    | `blink 1.4s ease-in-out infinite`                           | the "Free" menu badge — eases rather than steps and dips only to 30% opacity, so it pulses rather than flashes                                                           |
-| `--animate-particle-rise`                                            | `particleRise 7s linear infinite`                           | the highlighted/current plan card; each particle sets its own delay and duration inline so they never move in lockstep                                                   |
-| `--animate-marquee`                                                  | `marquee 32s linear infinite`                               | `TrustMarquee` — the track duplicates its items so `-50%` lands exactly one copy along; this replaced a JS-driven Framer Motion tween that wrote a transform every frame |
-| `--animate-aurora` / `--animate-aurora-slow` / `--animate-halo-spin` | `aurora 16s`, `aurora 22s … reverse`, `haloSpin 26s linear` | `WelcomeScreen` backdrop                                                                                                                                                 |
+| Token                                                                | Definition                                                  | Used by                                                                                                                |
+| -------------------------------------------------------------------- | ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `--animate-fade-in`                                                  | `fadeIn 200ms cubic-bezier(.4,0,.2,1)`                      | general                                                                                                                |
+| `--animate-slide-up`                                                 | `slideUp 300ms`                                             | general                                                                                                                |
+| `--animate-slide-down`                                               | `slideDown 300ms`                                           | general                                                                                                                |
+| `--animate-scale-in`                                                 | `scaleIn 200ms`                                             | general                                                                                                                |
+| `--animate-blink`                                                    | `blink 1.4s ease-in-out infinite`                           | the "Free" menu badge — eases rather than steps and dips only to 30% opacity, so it pulses rather than flashes         |
+| `--animate-particle-rise`                                            | `particleRise 7s linear infinite`                           | the highlighted/current plan card; each particle sets its own delay and duration inline so they never move in lockstep |
+| `--animate-aurora` / `--animate-aurora-slow` / `--animate-halo-spin` | `aurora 16s`, `aurora 22s … reverse`, `haloSpin 26s linear` | `WelcomeScreen` backdrop                                                                                               |
 
 Every one of these animates only `transform` and/or `opacity`, so the browser promotes them and runs them on the compositor.
 
@@ -35776,7 +35788,7 @@ Lenis smooth scrolling gets three rules (`html.lenis` height, `scroll-behavior: 
 
 #### 22.11.4 Keyframes and utilities
 
-Nine `@keyframes` are defined: `fadeIn`, `slideUp`, `slideDown`, `scaleIn`, `aurora`, `haloSpin`, `marquee`, `particleRise`, `blink`, plus `shimmer` used by the `.animate-shimmer` skeleton utility (a 200%-wide three-stop gradient over `--bg-tertiary`/`--bg-secondary` on a 1.5 s loop). Hand-written utilities: `.scrollbar-hide` (Firefox `scrollbar-width` + IE `-ms-overflow-style` + WebKit pseudo-element) and `.line-clamp-1/2/3`.
+Eight `@keyframes` are defined: `fadeIn`, `slideUp`, `slideDown`, `scaleIn`, `aurora`, `haloSpin`, `particleRise`, `blink`, plus `shimmer` used by the `.animate-shimmer` skeleton utility (a 200%-wide three-stop gradient over `--bg-tertiary`/`--bg-secondary` on a 1.5 s loop). Hand-written utilities: `.scrollbar-hide` (Firefox `scrollbar-width` + IE `-ms-overflow-style` + WebKit pseudo-element) and `.line-clamp-1/2/3`.
 
 #### 22.11.5 The public header overlay
 
@@ -35800,10 +35812,30 @@ The last block in the file implements the transparent-header-over-hero treatment
 
 - **First paint.** A public page can be a copy kept for up to an hour (`lib/page-cache`), so the server sends the clock empty. `LAUNCH_HEAD_SCRIPT`, first in `<head>`, writes each digit into a CSS variable on `<html>`, and `.launch-digit:empty::before` (`globals.css`) shows it until React fills the digit. The phase the server drew comes down through `LaunchProvider`, so taking over the page never mismatches.
 - **Closing.** The × keeps the phase it was closed in (`ha_launch_bar_closed` in local storage). The same script sets `data-launch-bar="off"` on `<html>`, so a closed bar never flashes. Closing the countdown doesn't close "live": it shows once more, on the next visit.
-- **New Year's night.** The bar is dressed as a winter New Year's night in India (`components/launch/NewYear.tsx` and its CSS module): a skyline of landmarks with lights in the windows, fireworks, snow in three depths that settles along the lower edge and on the button, the logo's robot with a muffler and a sparkler, and 2027 in the snow; confetti joins in once it is live. Nothing in it is Christmas. It loads after the bar itself (8 KB compressed), into room already kept for it, and not at all for someone who saves data; a bar without it is whole. All of it moves by `transform` and `opacity` on boxes of its own, so the compositor does the work, and it stands still off screen (`usePauseOffscreen`) and for `prefers-reduced-motion`.
+- **New Year's night.** The bar is dressed as a winter New Year's night in India (`components/launch/NewYear.tsx` and its CSS module): a skyline of landmarks with lights in the windows, fireworks, snow in three depths that settles along the lower edge and on the button, the logo's robot with a muffler and a sparkler, and 2027 in the snow; confetti joins in once it is live. Nothing in it is Christmas. It loads after the bar itself (8 KB compressed), into room already kept for it, and not at all for someone who saves data; a bar without it is whole. All of it moves by `transform` and `opacity` on boxes of its own, and on one beat of 20 small steps a second: once a page has a lazy picture or an `IntersectionObserver`, Chrome runs its main thread for every frame in which anything moves (60 to 165 a second), and on the beat it doesn't. It stands still off screen (`usePauseOffscreen`), for `prefers-reduced-motion` and on a phone with 2 GB of memory or less.
 - **The header.** The bar scrolls away and has no `z-index` (windows cover it). While it is there, the header under it stays clear until the bar has scrolled off, gives up its room for a notch, and its mobile menu leaves the bar's height free (`globals.css`, `Header.tsx`).
 - **Clicks** are counted as `launch_bar_signup`, `launch_bar_dashboard` and `launch_bar_close`, in the place "launch bar".
-- **To remove it:** delete `lib/launch.ts` and `components/launch`, and the lines that name them in `app/layout.tsx`, `PublicLayout.tsx`, `Header.tsx` and `globals.css`.
+- **To remove it and the winter below:** delete `lib/launch.ts`, `components/launch`, `public/icons/logo-winter*.svg` and `public/images/og-l*.jpg`, and the lines that name them (`git grep -l "components/launch\|lib/launch\|launch-bar\|logo-winter\|data-still-season"`). The logo and the robot stay: `SeasonLogo` is then just `Logo`, and without `winter` the robot has its everyday clothes.
+
+**The winter (same dates).** Until the bar goes, whether or not a visitor closed it, the public pages and the sign-in and sign-up pages wear a winter (`components/launch/Winter.tsx`; the dates come from `season.tsx`, the drawings from the same file as the bar's):
+
+- **Snow** (`PageSnow`) falls over the top of each page for 20 seconds, in pale blue so that it shows on white, and melts. Its button, "Turn off the animations", stops everything of the season that moves, for good (`ha_season_still` in local storage, `html[data-still-season]`). It takes no taps, lies under the header, and on the sign-in pages it falls behind the form.
+- **Header:** the logo's robot wears a muffler and snow (`SeasonLogo`, `icons/logo-winter.svg`), and snow lies on its buttons (`WinterCap`). In the headers and on the plain sign-in pages the robot walks and calls out while the snow falls.
+- **Above the footer** (`WinterMorning`): a winter morning in India with kites, the skyline in snow, the robot and "Happy New Year 2027". Its height is there from the start. The plain sign-in pages have the same morning along their lower edge, behind the card (`WinterBackdrop`).
+- **The New Year** (`NewYearMoment`, `celebrate.ts`, `canvas-confetti`): eight seconds of fireworks over the whole page for whoever is on it as 1 January 2027 begins in India, and a short burst of confetti on a later first visit in January. Once for each browser (`ha_new_year_2027`), and only in a tab someone is looking at. Also on candidates' and employers' dashboards.
+- **Homepage** (`NewYearSection`): "New year, new job", with the newest jobs (called this week's only when they are, and never those the section below shows), the resume builder and job alerts. A visitor goes there by way of signing up (`MemberLink`). Nothing in it moves: the homepage has enough that does.
+- **Dashboards** of candidates and employers: the winter logo, whose robot walks only for whoever points at it (`robot="calm"`); `LaunchCard`, the days to the launch and one thing worth doing before it (a profile to finish, a first job to post), closed separately for the countdown and for January; and for candidates `GoalCard`, "What's your goal for 2027?". A goal is a daily job alert named "My goal for 2027: …" (`goals.ts`), made with what the profile already says. The card finds it again by that name, so there is nothing new in the database and the alert goes on after January. For the first week of every January `getGreeting` says "Happy New Year".
+- **Welcome screen and onboarding** thank those who join before the launch, or wish them a happy New Year (`LAUNCH_LINES`).
+- **Shared links** to pages about Hire Adda itself carry the launch's picture, "We're live" from 1 January, and the usual one again from February (`sharePictures` in `constants/og-images.ts`, asked as each page is drawn). A link to a job, a company or a post keeps the usual picture.
+- The staff portal and payment pages stay as they are. For `prefers-reduced-motion` nothing falls or bursts. Someone who saves data gets none of the drawings, and the wish above the footer in words. A phone with 2 GB of memory or less gets no snow over the page and no walking robot in the logo, and the drawings stand still.
+
+**The robot** (`components/mascot`) stays after January, in its everyday clothes: only what it wears depends on the season. It is the logo's own, taken apart: `mascot-art.tsx` holds its parts, each one whole where another hides it, with the winter clothes apart. `mascot-moves.ts` moves them: the feet follow a drawn stride of 20 poses, and the rest hangs on springs. `Mascot.tsx` does what a page tells it (`act`: rest, walk, hurry, announce, search), finishing its step first; in between it blinks and looks at the visitor's mouse. It is redrawn 20 times a second without React, and only while something moves: about 3% of a computer's main thread while it walks, nothing once it stands. For `prefers-reduced-motion` it stands as it is drawn. Where it is:
+
+- **The logo** (`LogoMascot`, §31.4.11), wherever it heads a page, over the still robot, which gives way. It starts and ends as that one is drawn; a test compares the two, shape for shape. On public and sign-in pages it says hello once for each visit (two strides and a call, under five seconds); after that, and at once in the dashboards and the staff portal, it stands, blinks, looks at the mouse, and walks for whoever points at it. Someone who turned the winter's animations off, wants less motion, saves data or has a phone with 2 GB of memory or less keeps the still picture, and doesn't fetch the robot.
+- **Onboarding** (`ProgressRobot` in `OnboardingShell`): it walks along the progress bar to each step, turns round to go back, and calls out at the end.
+- **The welcome screen**, beside the crest: it walks in and calls the welcome out.
+- **Pages that find nothing** (`LostRobot`): it looks for the way in the fog on the not-found pages (in the dashboards `RecordNotFound`) and in empty searches for jobs, companies, candidates, vendors and posts (`EmptyState`'s `art`). It is fetched only once it is shown, because Next sends the not-found page along with every page.
+- **The offline page** has it in its own HTML (`LostRobotScene everyday`), as nothing could be loaded there, and never in winter clothes, because browsers keep the page for a while. `public/sw.js` keeps it together with the style files it names, renews both once a week, and never drops them to make room (until 25 Dec 2026 it was the first to go, after 30 pages).
 
 ---
 
@@ -35823,7 +35855,9 @@ Beyond the base `Manifest` type, the file layers on `share_target` (Web Share Ta
 
 #### 22.12.2 `public/sw.js`
 
-Registered by `ServiceWorkerRegistrar` in the provider tree. `CACHE_VERSION = 'v6'` with a `ha-` prefix produces five versioned caches — `ha-pages-v6`, `ha-static-v6`, `ha-images-v6`, `ha-fonts-v6`, `ha-api-v6` — each with an LRU cap (`CACHE_LIMITS`: pages 30, static 80, images 60, fonts 12, API 50) enforced by `trimCache()` dropping oldest-first.
+Registered by `ServiceWorkerRegistrar` in the provider tree. `CACHE_VERSION = 'v8'` with a `ha-` prefix produces five versioned caches — `ha-pages-v8`, `ha-static-v8`, `ha-images-v8`, `ha-fonts-v8`, `ha-api-v8` — each with an LRU cap (`CACHE_LIMITS`: pages 30, static 80, images 60, fonts 12, API 50) enforced by `trimCache()` dropping oldest-first.
+
+The essentials of the offline page are never trimmed (25 Dec 2026): the pre-cached files and, kept with the pages, the style files `/offline` names (`keepOfflinePage`). They were the oldest entries, so they used to be the first to go, and after 30 pages a visitor without a connection got the browser's own error. The copy is renewed once a week as someone visits a page (`renewOfflinePage`). `src/lib/__tests__/service-worker.test.ts` runs the real file in a stand-in browser.
 
 **Install** pre-caches `PRECACHE_ASSETS` (`/`, `/offline`, `/icons/logo.svg`, `/web-app-manifest-192x192.png`, `/web-app-manifest-512x512.png`) and calls `skipWaiting()`. **Activate** deletes every `ha-`-prefixed cache not in the current set, enables `navigationPreload` (50–200 ms saved on cold loads by overlapping SW startup with the network fetch), and claims clients. A `message` handler supports `SKIP_WAITING` (forcing an update on user click) and `CLEAR_CACHES`.
 
@@ -36276,7 +36310,12 @@ The page's HTML carries each real number, and the count from 0 plays only in the
 
 #### 23.1.8 Trust marquee
 
-**`TrustMarquee`** — deliberately _not_ a client component: the scroll is a pure CSS keyframe (`animate-marquee`, track duplicated and translated −50 % for a seamless loop) with `motion-reduce:animate-none`, so the band ships zero JavaScript. It carries an `<h2>Why professionals choose Hire Adda</h2>` at section scale. Ten pills cycle through four tones (`primary`, `secondary`, `accent`, `success`), sequenced so no two neighbours repeat _including across the loop seam_: Verified employers, AI-powered matching, 1-click quick apply, Free resume builder, Smart job alerts, Real-time chat, Data encrypted, Assisted hiring, CV database access, Secure & trusted. Tone classes are complete literal strings (Tailwind v4 scans source text; a runtime-assembled `bg-${tone}-100` would never be generated). The edge fade is two static gradient overlays rather than a CSS `mask-image`, because a mask forces the strip into a layer re-composited every frame; the band sits on solid `--bg-secondary` so fading to that colour is pixel-equivalent.
+**`TrustMarquee`** (`<h2>Why professionals choose Hire Adda</h2>`) shows what people can do here: since 25 Dec 2026, 141 features in four rows of pills (finding jobs; profile, resume and applications; hiring; services, support and safety) that drift past, each row the other way from the one above it. "See all features" stops them and lays every pill out by group (`FeatureWall`, `aria-expanded`), so nobody has to read what moves; closing it again brings the rows back into view.
+
+- **Only what we have.** Each pill is a feature that works today and is true as it stands, chosen from `marketing_features.md`, whose "Not available, so don't mention" list a test checks the words against. Until then there were ten pills, among them "Real-time chat", which doesn't exist, and "Verified employers" and "Data encrypted", which said more than is true. A new feature joins its row when it goes live.
+- **Weight.** The rows are drawn from a short list of names and words, and the icons (Lucide's, 118 of them) are in one file of their own, `public/icons/features.svg` (6 KB compressed), pointed at with `<use>`. In the page itself, twice over because React keeps a copy of it, they would be over 100 KB. The whole strip is 24 KB of the page where the ten pills were 40.
+- **Movement.** A row drifts to its end and back (`TrustMarquee.module.css`), so it needs no second copy of its pills, as an endless loop would. It stops off screen (`usePauseOffscreen`), under the mouse, and for `prefers-reduced-motion`, where each row can be pushed along by hand. The strip before it never stopped: on a phone it kept the page redrawing at the screen's full rate after it had scrolled away.
+- The edges fade by two still gradients in the band's own colour, not a CSS `mask-image`, which would be drawn again for every step.
 
 #### 23.1.9 Value banner
 
@@ -44877,9 +44916,9 @@ suffixed with the original file's base name (`Jane Doe - jane-cv-2024.pdf`) so p
 downloads do not collide.
 
 **Watermark settings** (`GET`/`PATCH /super-admin/resume-watermark/config`, stored under the
-`watermark.defaults` key in `SystemConfig`) opens as a modal with a live preview that renders
-`/icons/logo_square.svg` through the same brightness, opacity and rotation filters the backend
-applies. The controls are:
+`watermark.defaults` key in `SystemConfig`) opens as a modal with a live preview: the same mark
+(`/icons/watermark.svg`), placed by the same rules as the server's (`watermark-places.ts` in both),
+so it shows what a CV gets. The controls are:
 
 | Control                       | Values                                                                                                                      |
 | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
@@ -47006,7 +47045,7 @@ namespace. The namespace is the prefix of the variable name:
 | `--font-*`         | `font-*`                                                                                                                            | `--font-sans` ⇒ `font-sans`                                                               |
 | `--shadow-*`       | `shadow-*`                                                                                                                          | `--shadow-md` ⇒ `shadow-md`                                                               |
 | `--radius-*`       | `rounded-*`                                                                                                                         | `--radius-xl: 1rem` ⇒ `rounded-xl`                                                        |
-| `--animate-*`      | `animate-*`                                                                                                                         | `--animate-marquee` ⇒ `animate-marquee`                                                   |
+| `--animate-*`      | `animate-*`                                                                                                                         | `--animate-aurora` ⇒ `animate-aurora`                                                     |
 | `--breakpoint-*`   | responsive variants                                                                                                                 | `--breakpoint-xs: 475px` ⇒ `xs:`                                                          |
 
 That is precisely why the tokens are declared the way they are. `--color-primary-600`
@@ -47195,18 +47234,17 @@ utility. Every one of them is documented in-file with a rationale, and the recur
 of those rationales is _compositor safety_: each animation touches only `opacity` and/or
 `transform`, so the browser can run it off the main thread.
 
-| Utility                 | Token value                               | Keyframe                                                                                                                  | Purpose (from the source comments)                                                                                                                                                               |
-| ----------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `animate-fade-in`       | `fadeIn 200ms cubic-bezier(.4,0,.2,1)`    | `opacity 0 → 1`                                                                                                           | tooltips, generic reveals                                                                                                                                                                        |
-| `animate-slide-up`      | `slideUp 300ms cubic-bezier(.4,0,.2,1)`   | `opacity 0→1` + `translateY(10px→0)`                                                                                      | content entering from below                                                                                                                                                                      |
-| `animate-slide-down`    | `slideDown 300ms cubic-bezier(.4,0,.2,1)` | `opacity 0→1` + `translateY(-10px→0)`                                                                                     | dropdown panels                                                                                                                                                                                  |
-| `animate-scale-in`      | `scaleIn 200ms cubic-bezier(.4,0,.2,1)`   | `opacity 0→1` + `scale(.95→1)`                                                                                            | popovers                                                                                                                                                                                         |
-| `animate-blink`         | `blink 1.4s ease-in-out infinite`         | `opacity 1 → 0.3 → 1`                                                                                                     | the "Free" menu badge; eases rather than steps and floors at 30 % so it pulses instead of flashing                                                                                               |
-| `animate-particle-rise` | `particleRise 7s linear infinite`         | `translateY(0→-88px)` + `scale(.55→1)` with an opacity ramp `0 → .85 (18 %) → .45 (70 %) → 0`                             | rising particles on the highlighted / current plan card; each particle sets its own delay and duration inline so they never move in lockstep                                                     |
-| `animate-marquee`       | `marquee 32s linear infinite`             | `translateX(0 → -50%)`                                                                                                    | `TrustMarquee`; the track duplicates its items so `-50%` lands exactly one copy along and the loop is seamless. This replaced a JS-driven Framer Motion tween that wrote a transform every frame |
-| `animate-aurora`        | `aurora 16s ease-in-out infinite`         | `translate3d(0,0,0) scale(1)` / `opacity .75` at 0 % and 100 %, `translate3d(6%,-4%,0) scale(1.18)` / `opacity 1` at 50 % | `WelcomeScreen` backdrop blobs                                                                                                                                                                   |
-| `animate-aurora-slow`   | `aurora 22s ease-in-out infinite reverse` | same keyframe                                                                                                             | the counter-drifting second blob                                                                                                                                                                 |
-| `animate-halo-spin`     | `haloSpin 26s linear infinite`            | `rotate(0deg → 360deg)`                                                                                                   | the crest's ray fan on `WelcomeScreen`                                                                                                                                                           |
+| Utility                 | Token value                               | Keyframe                                                                                                                  | Purpose (from the source comments)                                                                                                           |
+| ----------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `animate-fade-in`       | `fadeIn 200ms cubic-bezier(.4,0,.2,1)`    | `opacity 0 → 1`                                                                                                           | tooltips, generic reveals                                                                                                                    |
+| `animate-slide-up`      | `slideUp 300ms cubic-bezier(.4,0,.2,1)`   | `opacity 0→1` + `translateY(10px→0)`                                                                                      | content entering from below                                                                                                                  |
+| `animate-slide-down`    | `slideDown 300ms cubic-bezier(.4,0,.2,1)` | `opacity 0→1` + `translateY(-10px→0)`                                                                                     | dropdown panels                                                                                                                              |
+| `animate-scale-in`      | `scaleIn 200ms cubic-bezier(.4,0,.2,1)`   | `opacity 0→1` + `scale(.95→1)`                                                                                            | popovers                                                                                                                                     |
+| `animate-blink`         | `blink 1.4s ease-in-out infinite`         | `opacity 1 → 0.3 → 1`                                                                                                     | the "Free" menu badge; eases rather than steps and floors at 30 % so it pulses instead of flashing                                           |
+| `animate-particle-rise` | `particleRise 7s linear infinite`         | `translateY(0→-88px)` + `scale(.55→1)` with an opacity ramp `0 → .85 (18 %) → .45 (70 %) → 0`                             | rising particles on the highlighted / current plan card; each particle sets its own delay and duration inline so they never move in lockstep |
+| `animate-aurora`        | `aurora 16s ease-in-out infinite`         | `translate3d(0,0,0) scale(1)` / `opacity .75` at 0 % and 100 %, `translate3d(6%,-4%,0) scale(1.18)` / `opacity 1` at 50 % | `WelcomeScreen` backdrop blobs                                                                                                               |
+| `animate-aurora-slow`   | `aurora 22s ease-in-out infinite reverse` | same keyframe                                                                                                             | the counter-drifting second blob                                                                                                             |
+| `animate-halo-spin`     | `haloSpin 26s linear infinite`            | `rotate(0deg → 360deg)`                                                                                                   | the crest's ray fan on `WelcomeScreen`                                                                                                       |
 
 An eleventh keyframe, `shimmer` (`background-position: -200% 0 → 200% 0`), has **no**
 `--animate-*` token. It is driven instead by a hand-written utility class (§31.1.7),
@@ -50583,20 +50621,44 @@ primary button.
 
 #### 31.4.11 Logo
 
-**File:** `frontend/src/components/common/Logo.tsx` · **server component**.
+**File:** `frontend/src/components/common/Logo.tsx`.
 
 ```ts
 interface LogoProps {
   href?: string; // default '/'
   className?: string;
   size?: 'sm' | 'md' | 'lg'; // default 'md'
+  robot?: 'show' | 'calm'; // alive, at the top of a page; without it the logo is a still picture
+  winter?: boolean; // the robot's muffler and snow, until 31 Jan 2027 (SeasonLogo)
 }
 ```
 
-Renders `/icons/logo.svg` through `next/image` at its natural `205×48`, with `priority` and
-`fetchPriority="high"` because the logo is in the LCP region of every page. When `href` is
-truthy it is wrapped in a `Tooltip content="Go to homepage"` around a `<Link>`; passing
-`href={undefined}` returns the bare image.
+Renders `/icons/logo.svg` through `next/image`, with `priority` and `fetchPriority="high"`
+because the logo is in the LCP region of every page, inside a `Tooltip content="Go to homepage"`
+around a `<Link>`. It is always a link: never put another one around it.
+
+**Drawn, not painted (25 Dec 2026).** Until then the file held a painted picture of the robot:
+354 KB, 245 KB on the line. Now the robot is drawn as shapes over that picture, part by part, and
+the words are the same shapes as before: 39 KB, 11 KB on the line, sharp at any size. The same
+parts, in `components/mascot/mascot-art.tsx`, make the robot that moves (§22.11), which comes once
+the page is up and lies exactly over the still one. Change one and you change the other: a test
+compares them. Everything around the robot is see-through, also between its head and the
+megaphone's handle, so look at a change on a dark background too.
+
+The same drawing is in `icons/logo_square.svg` (the robot above the words), its copy on invoices
+(`backend/src/templates/invoice/logo_square.svg`: each PDF is 275 KB lighter for it), the browser
+tab's icon (`app/icon0.svg`, 19 KB; it was 323), and the mark stamped on CVs (`icons/watermark.svg`
+and the picture made from it, §4.8.1). Tests keep them the same. The painted robot stays only where a
+file has to be a picture: `icons/logo.png` (emails, structured data, feeds), the app icons and the
+usual share pictures. At those sizes the two look the same.
+
+**The logo in mail apps** (`icons/logo-bimi.svg`, 19 KB, named in our public BIMI record) is this
+robot too since 26 Dec 2026; before, only the letters "H A" were small enough. Mail apps take a
+strict kind of file: square, its size in pixels, white to the corners, at most 32 KB, plain shapes
+without groups. Many cut it to a circle, so the robot stands inside one, on a shorter shadow. A test
+(`mail-logo.test.ts`) keeps it to that and to the logo's own shapes. Yahoo and Fastmail can show it as
+it is; Gmail shows a logo only with a certificate, which we do not have. Two small places keep the
+letters: Safari's pinned tab (one colour only) and the spare tab icon of the server's own pages.
 
 The size table carries an unusually detailed rationale, because each tier lands on a
 different surface:
@@ -53399,7 +53461,6 @@ and `--animate-halo-spin` (the welcome screen's backdrop and crest). Where they 
 | `common/WhatsAppChannelCta.tsx`        | 3 — drawer slide, live pulse (`motion-reduce:hidden`), blinking chevron |
 | `app/globals.css`                      | 3 (the token comments above)                                            |
 | `layout/Header.tsx`                    | 2 — the "Free" badge blink, desktop and mobile                          |
-| `home/TrustMarquee.tsx`                | 2                                                                       |
 | `billing/plan-visuals.tsx`             | 2                                                                       |
 | `common/WhatsAppFloatingButton.tsx`    | 1 — `motion-reduce:transition-none motion-reduce:hover:scale-100`       |
 | `auth/employer/EmployerAuthHeader.tsx` | 1                                                                       |
@@ -53425,10 +53486,13 @@ context, and skips the entire ambient block — the file's own resilience note i
 SVG is authored in its finished state precisely so that "with no JS, or under
 `prefers-reduced-motion`, it still reads as a complete, polished product shot."
 
-Where motion is used at all it is chosen to be cheap: the marquee, aurora, particle and blink
-keyframes are documented as transform- and opacity-only so the browser promotes them to the
-compositor, and `TrustMarquee`'s CSS animation explicitly replaced a JS-driven Framer Motion
-tween that wrote a transform every frame.
+Where motion is used at all it is chosen to be cheap: the aurora, particle and blink keyframes
+are documented as transform- and opacity-only so the browser promotes them to the compositor.
+What moves for more than a moment also stops off screen (`usePauseOffscreen`): even a transform
+makes the browser redraw our pages at the screen's full rate. The rule that stops it, in
+`globals.css`, is `!important`, because the `animation` of a style module is read after it and
+would set it going again (found and fixed 25 Dec 2026: until then the launch bar's drawings
+went on off screen).
 
 ---
 

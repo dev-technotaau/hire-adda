@@ -3,9 +3,10 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
-import { Briefcase, SearchX } from 'lucide-react';
+import { Briefcase } from 'lucide-react';
 import PublicLayout from '@/components/layout/PublicLayout';
 import PublicJobCard from '@/components/job-search/PublicJobCard';
+import LostRobot from '@/components/mascot/LostRobot';
 import Button from '@/components/ui/Button';
 import { publicJobsService } from '@/services/public-jobs.service';
 
@@ -49,13 +50,13 @@ export default function JobNotFound() {
       <section className="under-public-header bg-[var(--bg)]">
         <div className="mx-auto max-w-3xl px-4 py-14 sm:px-6 lg:px-8">
           <div className="text-center">
-            <div className="bg-primary-light mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-full">
-              {job ? (
+            {job ? (
+              <div className="bg-primary-light mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-full">
                 <Briefcase className="text-primary h-8 w-8" />
-              ) : (
-                <SearchX className="text-primary h-8 w-8" />
-              )}
-            </div>
+              </div>
+            ) : (
+              <LostRobot className="mb-4" />
+            )}
             <h1 className="text-2xl font-bold text-[var(--text)]">
               {job ? 'This job has closed' : 'Job not found'}
             </h1>

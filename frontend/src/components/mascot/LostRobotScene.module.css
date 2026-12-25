@@ -1,0 +1,25 @@
+/* The fog drifts past the robot (LostRobotScene.tsx), which is whole without this
+   file: the offline page may not have it. On a beat of 20 small steps a second:
+   what moves smoothly makes the browser redraw the page for every frame of the
+   screen. */
+.near {
+  animation: drift 14s infinite alternate;
+}
+.far {
+  animation: drift 22s infinite alternate-reverse;
+}
+@keyframes drift {
+  from {
+    transform: translate3d(-9%, 0, 0);
+    animation-timing-function: steps(160);
+  }
+  to {
+    transform: translate3d(9%, 0, 0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .near,
+  .far {
+    animation: none;
+  }
+}

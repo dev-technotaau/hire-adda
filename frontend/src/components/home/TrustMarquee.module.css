@@ -1,0 +1,188 @@
+/*
+ * The features on the homepage (TrustMarquee.tsx, FeatureWall.tsx). Closed, each
+ * row drifts to its end and back, the other way from the row above it: a row
+ * that comes back needs no second copy of its pills, as an endless one would.
+ * Open (`data-all`), every pill is there at once, by group.
+ */
+.wall {
+  position: relative;
+}
+.wall:not([data-all]) {
+  /* The rows are cut at the edges of the screen, their shadows aren't */
+  overflow: hidden;
+  margin-block: -1rem;
+  padding-block: 1rem;
+  container-type: inline-size;
+}
+/* The rows fade in and out at the edges. Two still gradients in the band's own
+   colour: a mask would be drawn again for every step of the movement. */
+.wall:not([data-all])::before,
+.wall:not([data-all])::after {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  z-index: 1;
+  width: 8%;
+  pointer-events: none;
+  background: linear-gradient(to right, var(--bg-secondary), transparent);
+}
+.wall:not([data-all])::after {
+  right: 0;
+  left: auto;
+  transform: scaleX(-1);
+}
+
+.row + .row {
+  margin-top: 0.75rem;
+}
+.wall[data-all] .row + .row {
+  margin-top: 2.5rem;
+}
+
+.title {
+  margin-bottom: 1rem;
+  padding-inline: 1rem;
+  color: var(--text);
+  font-size: 1.125rem;
+  font-weight: 600;
+  text-align: center;
+}
+/* For screen readers only */
+.wall:not([data-all]) .title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.pills {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.625rem;
+  max-width: 80rem;
+  margin-inline: auto;
+  padding-inline: 1rem;
+}
+.wall:not([data-all]) .pills {
+  flex-wrap: nowrap;
+  gap: 0.875rem;
+  width: max-content;
+  max-width: none;
+  margin-inline: 0;
+  /* The first and the last pill end up clear of the fading edges */
+  padding-inline: 8cqw;
+  animation: drift calc(var(--pills) * 5s) linear infinite alternate;
+}
+/* Starts at its first pill too, which is on the right */
+.wall:not([data-all]) .row:nth-child(even) .pills {
+  flex-direction: row-reverse;
+  animation-direction: alternate-reverse;
+}
+@keyframes drift {
+  to {
+    transform: translateX(calc(100cqw - 100%));
+  }
+}
+@media (hover: hover) {
+  .wall:not([data-all]):hover .pills {
+    animation-play-state: paused;
+  }
+}
+
+.pills li {
+  --wash: var(--primary-50);
+  --medallion: var(--primary-100);
+  --edge: rgb(30 92 175 / 0.15);
+  --icon: var(--primary);
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.625rem;
+  padding: 0.375rem 1rem 0.375rem 0.375rem;
+  border-radius: 9999px;
+  background: linear-gradient(to bottom, #fff, var(--wash));
+  box-shadow:
+    0 0 0 1px #e2e8f0,
+    0 1px 2px rgb(15 23 42 / 0.05),
+    0 6px 16px -8px rgb(15 23 42 / 0.16);
+  color: var(--text);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.25rem;
+  white-space: nowrap;
+}
+/* The brand's blue and orange, its light blue, and green, in turn */
+.pills li:nth-child(4n + 2) {
+  --wash: var(--secondary-50);
+  --medallion: var(--secondary-100);
+  --edge: rgb(245 136 10 / 0.2);
+  --icon: var(--secondary-dark);
+}
+.pills li:nth-child(4n + 3) {
+  --wash: var(--accent-50);
+  --medallion: var(--accent-100);
+  --edge: rgb(14 165 233 / 0.15);
+  --icon: var(--accent-dark);
+}
+.pills li:nth-child(4n) {
+  --wash: #f0fdf4;
+  --medallion: var(--success-light);
+  --edge: rgb(34 197 94 / 0.25);
+  --icon: var(--success-dark);
+}
+.pills svg {
+  flex: none;
+  box-sizing: border-box;
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0.375rem;
+  border-radius: 0.5rem;
+  background: var(--medallion);
+  box-shadow: inset 0 0 0 1px var(--edge);
+  /* The icons are bare lines (public/icons/features.svg) */
+  fill: none;
+  stroke: var(--icon);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* On a phone they are smaller, and without their icons: two fit beside each other */
+@media (max-width: 639px) {
+  .wall[data-all] .pills {
+    gap: 0.375rem;
+    padding-inline: 0.75rem;
+  }
+  .wall[data-all] .pills li {
+    padding: 0.375rem 0.625rem;
+    font-size: 0.75rem;
+    line-height: 1rem;
+  }
+  .wall[data-all] .pills svg {
+    display: none;
+  }
+}
+
+/* Nothing moves by itself: each row can be pushed along by hand */
+@media (prefers-reduced-motion: reduce) {
+  .wall:not([data-all]) .row {
+    overflow-x: auto;
+    margin-block: -1rem;
+    padding-block: 1rem;
+    scrollbar-width: none;
+  }
+  .wall:not([data-all]) .row + .row {
+    margin-top: -1.25rem;
+  }
+  /* `:nth-child(n)`: as strong as the rule that turns every other row round */
+  .wall:not([data-all]) .row:nth-child(n) .pills {
+    flex-direction: row;
+    animation: none;
+  }
+}

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Bell, Plus, Pencil, Trash2, Eye, Clock, MapPin, Briefcase, Search, X } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
@@ -96,6 +97,9 @@ const workModeOptions = [
 
 const experienceOptions = [
   { value: '', label: 'Any' },
+  { value: 'FRESHER', label: 'Fresher' },
+  // "My first job", a goal for 2027 (components/launch/goals.ts)
+  { value: 'FRESHER,ENTRY', label: 'Fresher or Entry Level' },
   { value: 'ENTRY', label: 'Entry Level' },
   { value: 'MID', label: 'Mid Level' },
   { value: 'SENIOR', label: 'Senior' },
@@ -177,7 +181,10 @@ function getFilterTags(filters: Record<string, unknown>): string[] {
   }
   if (filters.type) tags.push(String(filters.type).replace('_', ' '));
   if (filters.workMode) tags.push(String(filters.workMode));
-  if (filters.experienceLevel) tags.push(String(filters.experienceLevel));
+  if (filters.experienceLevel) {
+    const level = String(filters.experienceLevel);
+    tags.push(experienceOptions.find((o) => o.value === level)?.label ?? level);
+  }
   if (filters.salaryMin || filters.salaryMax) {
     const min = filters.salaryMin ? `${Number(filters.salaryMin) / 100000}L` : '0';
     const max = filters.salaryMax ? `${Number(filters.salaryMax) / 100000}L` : '+';
@@ -191,7 +198,8 @@ export default function JobAlertsPage() {
   const [showModal, setShowModal] = useState(false);
   const [editingAlert, setEditingAlert] = useState<JobAlert | null>(null);
   const [form, setForm] = useState<AlertFormState>(defaultForm);
-  const [matchesAlertId, setMatchesAlertId] = useState<string | null>(null);
+  // `?matches=<id>`: that alert's jobs open with the page (the dashboard's goal card)
+  const [matchesAlertId, setMatchesAlertId] = useState(useSearchParams().get('matches'));
   const [matchesPage, setMatchesPage] = useState(1);
 
   const { data, isLoading } = useQuery({

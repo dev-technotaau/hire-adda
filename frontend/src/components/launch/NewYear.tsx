@@ -1,8 +1,10 @@
 /**
- * The launch bar's New Year's night over India (25 Dec 2026): the drawings and
- * how they are put together. LaunchBar loads this after the bar itself is up,
- * so none of it holds a page back. How it moves: NewYear.module.css.
+ * The season's drawings (25 Dec 2026): a New Year's night over India on the
+ * launch bar, a winter morning with kites above the footer, and snow. Loaded
+ * once a page is up (season.tsx), so none of it holds a page back. How it
+ * moves: NewYear.module.css.
  */
+import type { ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import css from './NewYear.module.css';
 
@@ -16,38 +18,16 @@ const BURSTS = [
     gold: true,
     at: 'top-[22px] lg:left-[calc(50%-500px)] sm:max-lg:left-[43%] max-sm:top-[13px] max-sm:left-[56%]',
     delay: '-0.6s',
-    every: '4.6s',
   },
-  {
-    gold: false,
-    at: 'top-[17px] left-[calc(50%-600px)] max-lg:hidden',
-    delay: '-2.9s',
-    every: '5.4s',
-  },
-  {
-    gold: true,
-    at: 'top-[16px] lg:left-[calc(50%+415px)] max-lg:left-[70%]',
-    delay: '-2.1s',
-    every: '5.2s',
-  },
+  { gold: false, at: 'top-[17px] left-[calc(50%-600px)] max-lg:hidden', delay: '-2.9s' },
+  { gold: true, at: 'top-[16px] lg:left-[calc(50%+415px)] max-lg:left-[70%]', delay: '-2.1s' },
   {
     gold: false,
     at: 'top-[21px] lg:left-[calc(50%+535px)] sm:max-lg:left-[91%] max-sm:left-[86%]',
-    delay: '-0.2s',
-    every: '4.4s',
+    delay: '-4.3s',
   },
-  {
-    gold: true,
-    at: 'top-[20px] left-[calc(50%-800px)] max-2xl:hidden',
-    delay: '-1.7s',
-    every: '5s',
-  },
-  {
-    gold: false,
-    at: 'top-[18px] left-[calc(50%+760px)] max-2xl:hidden',
-    delay: '-3.6s',
-    every: '4.8s',
-  },
+  { gold: true, at: 'top-[20px] left-[calc(50%-800px)] max-2xl:hidden', delay: '-1.7s' },
+  { gold: false, at: 'top-[18px] left-[calc(50%+760px)] max-2xl:hidden', delay: '-3.6s' },
 ];
 
 function Firework({ gold }: { gold: boolean }) {
@@ -116,18 +96,19 @@ function Firework({ gold }: { gold: boolean }) {
 export function Sky({ live }: { live: boolean }) {
   return (
     <div className={cn(css.scene, css.appear)}>
-      {BURSTS.map(({ gold, at, delay, every }) => (
+      {BURSTS.map(({ gold, at, delay }) => (
         <svg
           key={at}
           viewBox="-23 -23 46 46"
           className={cn(css.burst, at)}
-          style={{ animationDelay: delay, animationDuration: live ? '3.2s' : every }}
+          style={{ animationDelay: delay }}
         >
           <Firework gold={gold} />
         </svg>
       ))}
       <div className={css.skyline} />
       <div className={css.lights} />
+      <div className={css.moreLights} />
       <div className={css.snow}>
         <div className={css.sway}>
           <div className={css.far} />
@@ -385,13 +366,98 @@ export function Year() {
   return (
     <div className={cn(css.year, css.appear)}>
       {[Two, Zero, Two, Seven].map((digit, i) => (
-        <span key={i} style={{ animationDelay: `${i * 0.13}s` }}>
+        <span key={i} style={{ animationDelay: `${i * 0.15}s` }}>
           <svg viewBox="-2 -4 25 36">{digit}</svg>
         </span>
       ))}
     </div>
   );
 }
+
+const KITES = [
+  { at: 'left-[12%] top-[26px] w-10', colours: ['#f5880a', '#ffd166'], delay: '-1s' },
+  {
+    at: 'left-[24%] top-[62px] w-[26px] max-sm:hidden',
+    colours: ['#1e5caf', '#7fb2f0'],
+    delay: '-4s',
+  },
+  { at: 'right-[27%] top-[22px] w-[30px]', colours: ['#16a34a', '#a7e3bd'], delay: '-2.5s' },
+  { at: 'right-[7%] top-[58px] w-9', colours: ['#e4572e', '#ffd0c2'], delay: '-5s' },
+];
+
+/** A winter morning: kites, the city in snow, falling flakes. What stands in the snow goes between its hills */
+export function Morning({ children }: { children?: ReactNode }) {
+  return (
+    <div className={cn(css.morning, css.appear)}>
+      <div className={css.sun} />
+      {KITES.map(({ at, colours: [body, top], delay }) => (
+        <div key={at} className={cn(css.kite, at)} style={{ animationDelay: delay }}>
+          <svg viewBox="-2 -2 44 92">
+            <path
+              d="M20 40C24 52 14 58 19 68S15 82 18 90"
+              fill="none"
+              stroke={body}
+              strokeWidth="1.4"
+            />
+            <path
+              d="M20 0L38 19L20 40L2 19z"
+              fill={body}
+              stroke="#0b1f3f"
+              strokeWidth="1.6"
+              strokeLinejoin="round"
+            />
+            <path d="M20 0L38 19H2z" fill={top} />
+            <path d="M20 0V40M2 19Q20 8 38 19" fill="none" stroke="#0b1f3f" />
+            <path
+              d="M20 40l-6 8h12z"
+              fill={top}
+              stroke="#0b1f3f"
+              strokeWidth="1.4"
+              strokeLinejoin="round"
+            />
+            <path d="M19 66l-6 -3v7zM19 66l6 -3v7z" fill={body} />
+          </svg>
+        </div>
+      ))}
+      <div className={css.farCity} />
+      <div className={css.nearCity} />
+      <div className={css.nearWindows} />
+      <div className={css.sway}>
+        <div className={css.far} />
+        <div className={css.mid} />
+      </div>
+      <div className={css.farHill} />
+      {children}
+      <div className={css.nearHill} />
+    </div>
+  );
+}
+
+/** Flakes over the top of a page. onMelted: they have all gone */
+export function PageFlakes({ onMelted }: { onMelted: () => void }) {
+  return (
+    <div
+      className={css.pageSnow}
+      // Its own animation is the melting; what falls inside has others
+      onAnimationEnd={(e) => {
+        if (e.target === e.currentTarget) onMelted();
+      }}
+    >
+      <div>
+        <div className={css.sway}>
+          <div className={css.pageFar} />
+          <div className={css.pageNear} />
+        </div>
+        <div className={css.sway} style={{ animationDirection: 'alternate-reverse' }}>
+          <div className={css.pageMid} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** A light that crosses a button now and then; the button clips it */
+export const Shine = () => <span className={css.shine} />;
 
 /** Snow that has settled on the button */
 export function ButtonSnow() {

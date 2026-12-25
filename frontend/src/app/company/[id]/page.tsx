@@ -55,11 +55,7 @@ function PublicPageShell({ children }: { children: React.ReactNode }) {
     <div className="min-h-dvh bg-[var(--bg)]">
       <header className="border-b border-[var(--border)] bg-white">
         <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-3">
-          <Tooltip content="Go to the home page">
-            <Link href="/">
-              <Logo />
-            </Link>
-          </Tooltip>
+          <Logo robot="show" />
           <Tooltip content="Return to the home page">
             <Link href="/" className="text-sm text-[var(--text-muted)] hover:text-[var(--text)]">
               Back to Home

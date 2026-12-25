@@ -29,7 +29,7 @@ import Badge from '@/components/ui/Badge';
 import RoleBadge from '@/components/team/RoleBadge';
 import { useTeamContext } from '@/hooks/use-team-context';
 import Tooltip from '@/components/ui/Tooltip';
-import Logo from '@/components/common/Logo';
+import { SeasonLogo } from '@/components/launch/Winter';
 import NotificationBell from '@/components/notifications/NotificationBell';
 import AwayToggle from '@/components/super-admin/whatsapp/AwayToggle';
 import PlanCreditsMenu from '@/components/billing/PlanCreditsMenu';
@@ -120,6 +120,7 @@ export default function DashboardHeader() {
        · the search row collapses into a dropdown
        · the add-on quick actions appear beside the plan badges */
   const isEmployer = user?.role === 'EMPLOYER';
+  const isStaff = user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN';
   const searchPlaceholder =
     user?.role === 'EMPLOYER' ? 'Search candidates, skills...' : 'Job title, skills, company...';
 
@@ -403,7 +404,13 @@ export default function DashboardHeader() {
             </button>
           </Tooltip>
 
-          <Logo size="md" href={dashboardPath} className="min-w-0 object-contain object-left" />
+          <SeasonLogo
+            size="md"
+            href={dashboardPath}
+            robot="calm"
+            plain={isStaff}
+            className="min-w-0 object-contain object-left"
+          />
         </div>
 
         {/* Center — Search section.

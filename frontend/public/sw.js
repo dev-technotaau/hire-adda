@@ -34,7 +34,7 @@
  *      messaging in the browser since 11 Nov 2026.
  */
 
-const CACHE_VERSION = 'v7';
+const CACHE_VERSION = 'v8';
 const CACHE_PREFIX = 'ha-';
 
 const PAGE_CACHE = `${CACHE_PREFIX}pages-${CACHE_VERSION}`;
@@ -67,10 +67,21 @@ const CACHE_LIMITS = {
 
 /* ── Helpers ────────────────────────────────────────────────────────── */
 
+/**
+ * The offline essentials never go to make room: they are the first in their
+ * cache, so they were the first dropped, and after 30 pages a visitor without a
+ * connection got the browser's own error instead of our page (25 Dec 2026).
+ */
+const ESSENTIALS = new Set(PRECACHE_ASSETS.map((path) => new URL(path, self.location.origin).href));
+/** The offline page's style files, the only ones kept with the pages (keepOfflinePage) */
+const isKeptStyle = (cacheName, url) => cacheName === PAGE_CACHE && url.endsWith('.css');
+
 async function trimCache(cacheName, maxItems) {
   try {
     const cache = await caches.open(cacheName);
-    const keys = await cache.keys();
+    const keys = (await cache.keys()).filter(
+      (key) => !ESSENTIALS.has(key.url) && !isKeptStyle(cacheName, key.url),
+    );
     if (keys.length <= maxItems) return;
     // Drop the oldest entries (first-inserted = first-key).
     const overflow = keys.length - maxItems;
@@ -186,6 +197,7 @@ async function precache() {
   await Promise.all(
     PRECACHE_ASSETS.map(async (url) => {
       try {
+        if (url === OFFLINE_URL) return await keepOfflinePage(cache);
         const res = await fetch(url, { cache: 'reload' });
         if (!res.ok || res.redirected) return;
         await cache.put(url, res);
@@ -194,6 +206,42 @@ async function precache() {
       }
     }),
   );
+}
+
+/**
+ * The offline page with the style files it names (25 Dec 2026). A later release
+ * has other ones, and the static cache soon drops these: the page would be left
+ * without any styles.
+ */
+async function keepOfflinePage(cache) {
+  const page = await fetch(OFFLINE_URL, { cache: 'reload' });
+  if (!page.ok || page.redirected) return;
+  const html = await page.clone().text();
+  const styles = [...new Set(html.match(/\/_next\/static\/[^"'\\\s]+\.css/g) ?? [])];
+  await Promise.all(
+    styles.map(async (url) => {
+      const style = await fetch(url);
+      if (style.ok) await cache.put(url, style);
+    }),
+  );
+  await cache.put(OFFLINE_URL, page);
+  // The ones of the copy before
+  for (const { url } of await cache.keys()) {
+    if (isKeptStyle(PAGE_CACHE, url) && !styles.includes(new URL(url).pathname)) {
+      await cache.delete(url);
+    }
+  }
+}
+
+/** A week: this file seldom changes, so the copy would stay as it was on someone's first visit */
+const OFFLINE_PAGE_LASTS = 7 * 24 * 60 * 60 * 1000;
+
+async function renewOfflinePage() {
+  const cache = await caches.open(PAGE_CACHE);
+  const kept = await cache.match(OFFLINE_URL);
+  const from = kept ? Date.parse(kept.headers.get('date') ?? '') : 0;
+  // No date on it: left as it is, rather than fetched again for every page
+  if (Date.now() - from > OFFLINE_PAGE_LASTS) await keepOfflinePage(cache);
 }
 
 self.addEventListener('install', (event) => {
@@ -345,6 +393,7 @@ async function handleNavigation(event) {
         .then((cache) => cache.put(event.request, clone))
         .then(() => trimCache(PAGE_CACHE, CACHE_LIMITS[PAGE_CACHE]))
         .catch(() => {});
+      event.waitUntil(renewOfflinePage().catch(() => {}));
     }
     return response;
   } catch {
@@ -430,7 +479,8 @@ async function handleStatic(request) {
       }
       return res;
     })
-    .catch(() => cached);
+    // The offline page's style files are kept with the pages
+    .catch(() => cached || caches.match(request).then((kept) => kept || Response.error()));
   return cached || network;
 }
 

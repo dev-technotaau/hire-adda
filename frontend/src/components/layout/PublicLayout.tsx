@@ -47,6 +47,8 @@ import Sidebar from './Sidebar';
 import MobileSidebar from './MobileSidebar';
 import WhatsAppFloatingButton from '@/components/common/WhatsAppFloatingButton';
 import LaunchBar from '@/components/launch/LaunchBar';
+import NewYearMoment from '@/components/launch/NewYearMoment';
+import { PageSnow, WinterMorning } from '@/components/launch/Winter';
 import { useAuthStore } from '@/store/auth.store';
 import { useUIStore } from '@/store/ui.store';
 import ApplyReturnPrompt from '@/components/candidate/ApplyReturnPrompt';
@@ -92,6 +94,7 @@ function PublicChrome({
           above the header, so the overlay below works the same with or without it */}
       <LaunchBar />
       <Header />
+      <PageSnow underHeader />
       {/*
         `-mt-20` pulls the body up under the still-`sticky` header so the first
         section starts at y=0 and its background runs behind the transparent
@@ -107,6 +110,7 @@ function PublicChrome({
       <main data-public-chrome className="-mt-20 flex-1">
         {children}
       </main>
+      <WinterMorning />
       <Footer hideMegaSection={hideFooterMegaSection} />
       {/*
         Public-only floating WhatsApp button. Mounted HERE rather than in the
@@ -116,6 +120,7 @@ function PublicChrome({
         detail. It stacks directly above BackToTop; see the component.
       */}
       <WhatsAppFloatingButton />
+      <NewYearMoment />
     </div>
   );
 }

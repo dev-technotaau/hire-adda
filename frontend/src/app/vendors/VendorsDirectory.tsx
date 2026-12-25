@@ -27,6 +27,7 @@ import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
 import EmptyState from '@/components/ui/EmptyState';
+import LostRobot from '@/components/mascot/LostRobot';
 import Tooltip from '@/components/ui/Tooltip';
 import Pagination from '@/components/ui/Pagination';
 import { showToast } from '@/components/ui/Toast';
@@ -278,7 +279,7 @@ export default function VendorsDirectoryPage({
             )}
             {!isLoading && data && data.items.length === 0 && (
               <EmptyState
-                icon={Building2}
+                art={<LostRobot size="list" className="mb-2" />}
                 title="No vendors match your filters"
                 description="Try widening your search — clear filters above and browse all listed vendors."
               />

@@ -1,29 +1,15 @@
 'use client';
 
-import {
-  createContext,
-  use,
-  useEffect,
-  useState,
-  useSyncExternalStore,
-  type ReactNode,
-} from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { ArrowRight, PartyPopper, X } from 'lucide-react';
 import IntentLink from '@/components/common/IntentLink';
 import { ROLE_DASHBOARDS, ROUTES } from '@/constants/routes';
 import { usePauseOffscreen } from '@/hooks/use-pause-offscreen';
-import { LAUNCH_CLOSED_KEY, phaseAt, type LaunchPhase } from '@/lib/launch';
+import { LAUNCH_CLOSED_KEY, type LaunchPhase } from '@/lib/launch';
 import { cn } from '@/lib/utils';
 import { useAuthStore } from '@/store/auth.store';
 import Countdown from './Countdown';
-import { everySecond } from './ticker';
-
-/** The phase as the server drew the page: the first draw in the browser must match it */
-const DrawnPhase = createContext<LaunchPhase>('over');
-
-export function LaunchProvider({ phase, children }: { phase: LaunchPhase; children: ReactNode }) {
-  return <DrawnPhase value={phase}>{children}</DrawnPhase>;
-}
+import { useArt, usePhase } from './season';
 
 /** Closed on this page load, in a browser that keeps nothing */
 let closedHere: string | null = null;
@@ -59,38 +45,6 @@ function onClosed(changed: () => void): () => void {
   };
 }
 
-/** The New Year's night the bar is dressed in (NewYear.tsx) */
-type Art = typeof import('./NewYear');
-let loadedArt: Art | null = null;
-
-/**
- * The drawings, once the bar itself is up: a page never waits for them, and a
- * bar without them is still whole. `fresh`: they arrive on this page, so they
- * fade in; on the next pages they are just there.
- */
-function useArt(): { art: Art | null; fresh: boolean } {
-  const [first] = useState(loadedArt);
-  const [art, setArt] = useState(loadedArt);
-  useEffect(() => {
-    // Someone who asked their browser to save data gets the plain bar
-    const line = (navigator as { connection?: { saveData?: boolean } }).connection;
-    if (line?.saveData) return;
-    let here = true;
-    import('./NewYear')
-      .then((drawings) => {
-        loadedArt = drawings;
-        if (here) setArt(drawings);
-      })
-      .catch(() => {
-        // Offline, or a new release: the bar does without
-      });
-    return () => {
-      here = false;
-    };
-  }, []);
-  return { art, fresh: first === null };
-}
-
 const CLOSE_MS = 250;
 
 /**
@@ -99,12 +53,7 @@ const CLOSE_MS = 250;
  * page; the header under it stays. When it goes: lib/launch.ts.
  */
 export default function LaunchBar() {
-  const drawn = use(DrawnPhase);
-  const phase = useSyncExternalStore(
-    everySecond,
-    () => phaseAt(Date.now()),
-    () => drawn,
-  );
+  const phase = usePhase();
   const closed = useSyncExternalStore(onClosed, closedPhase, () => null);
   const [leaving, setLeaving] = useState<LaunchPhase | null>(null);
   const user = useAuthStore((s) => s.user);
@@ -170,7 +119,8 @@ export default function LaunchBar() {
                 <span aria-hidden="true" className="hidden h-6 w-px bg-white/25 lg:block" />
                 <p className="flex items-center gap-1.5 text-[11px] leading-4 font-medium whitespace-nowrap sm:text-xs lg:gap-2 lg:text-sm">
                   <span aria-hidden="true" className="relative flex h-1.5 w-1.5 lg:h-2 lg:w-2">
-                    <span className="animate-cta-ping absolute inset-0 rounded-full bg-emerald-300 motion-reduce:animate-none" />
+                    {/* It fades, and doesn't grow: movement costs (NewYear.module.css) */}
+                    <span className="absolute -inset-1 animate-pulse rounded-full bg-emerald-300/50 motion-reduce:animate-none" />
                     <span className="relative h-full w-full rounded-full bg-emerald-300" />
                   </span>
                   Early access is open
@@ -198,10 +148,11 @@ export default function LaunchBar() {
                 data-track-cta={user ? 'launch_bar_dashboard' : 'launch_bar_signup'}
                 className="group bg-secondary hover:bg-secondary-hover active:bg-secondary-dark relative inline-flex h-8 items-center gap-1 overflow-hidden rounded-lg px-2.5 text-xs font-semibold whitespace-nowrap text-white shadow-sm transition-colors focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none sm:h-9 sm:px-4 sm:text-sm"
               >
-                <span
-                  aria-hidden="true"
-                  className="animate-cta-shine pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/35 to-transparent motion-reduce:hidden"
-                />
+                {art && (
+                  <span aria-hidden="true">
+                    <art.Shine />
+                  </span>
+                )}
                 {cta.label}
                 <ArrowRight
                   aria-hidden="true"

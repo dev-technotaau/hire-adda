@@ -64,9 +64,9 @@ function getTemplate(name: TemplateName = 'tax-invoice'): HandlebarsTemplateDele
  *   - even with the public URL, Puppeteer reaching `hireadda.in` from inside
  *     the cluster is fragile (egress / hairpin DNS).
  *
- * The SVG is self-contained (its raster art is inline base64), so a
- * `data:image/svg+xml` URI renders identically with zero network I/O. Read +
- * encoded once, then memoised. The asset is copied to dist/ at build time
+ * The SVG is self-contained (shapes only, a copy of the website's
+ * public/icons/logo_square.svg), so a `data:image/svg+xml` URI renders
+ * identically with zero network I/O. Read + encoded once, then memoised. The asset is copied to dist/ at build time
  * (the build's copyfiles step copies the templates' .svg assets alongside
  * the .hbs files); `__dirname` resolves to the `utils` dir under src in dev
  * and dist in prod, exactly like the .hbs templates.

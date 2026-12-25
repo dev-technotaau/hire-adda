@@ -90,8 +90,8 @@ function formatUptime(seconds: number): string {
 
 /**
  * Header wordmark — same logo the public site renders at hireadda.in.
- * Loaded as an <img> instead of inlined because the production wordmark
- * SVG is ~345 KB; embedding it would balloon every probe response.
+ * Loaded as an <img> instead of inlined: the drawing is 39 KB, which
+ * every probe response would carry.
  *
  * NOTE: requires `https://hireadda.in` in the backend's helmet CSP imgSrc
  * directive (see backend/src/app.ts) — without it the browser blocks
@@ -101,8 +101,8 @@ const PUBLIC_LOGO_URL = 'https://hireadda.in/icons/logo.svg';
 
 /**
  * Inline "HA" monogram — used only as a data-URL favicon so the tab icon
- * works even when the public site is unreachable. Matches the BIMI mark
- * at frontend/public/icons/logo-bimi.svg.
+ * works even when the public site is unreachable. Letters, because the robot
+ * would add 18 KB to every one of these pages.
  */
 const FAVICON_MARK = `
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" aria-hidden="true">

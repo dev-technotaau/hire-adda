@@ -5,7 +5,10 @@
  * position/opacity. The asset (`src/assets/watermark-logo.png`) is the brand
  * lockup — mascot + "HIRE ADDA" + tagline + the website URL
  * https://www.hireadda.in — as a brand-tinted, transparent-background PNG,
- * embedded via pdf-lib. DOC/DOCX sources are first normalised to PDF
+ * embedded via pdf-lib. It is a picture of the website's
+ * public/icons/watermark.svg, 1605 px wide: sharp on a page, and no larger,
+ * because each CV unpacks it and carries it (until 26 Dec 2026 it was 4012 px
+ * wide: 1.5 seconds, 200 MB of memory and 580 KB for every CV). DOC/DOCX sources are first normalised to PDF
  * (mammoth -> HTML -> Puppeteer -> PDF) so the output is always a PDF.
  *
  * Defaults live in the generic `SystemConfig` key/value store under
@@ -17,6 +20,7 @@ import archiver from 'archiver';
 import { PDFDocument, degrees } from 'pdf-lib';
 import { prisma } from '../config/prisma';
 import { AppError } from '../middleware/error';
+import { markPlaces, markWidth } from './watermark-places';
 import {
   extractR2KeyFromUrl,
   downloadFileFromR2,
@@ -24,9 +28,9 @@ import {
 } from './storage.service';
 
 export type WatermarkPosition =
-  | 'background' // large, centred, rotated, faint — the classic "behind the text" mark
+  | 'background' // in the middle — the classic "behind the text" mark
   | 'tiled' // repeated grid across the whole page
-  | 'diagonal' // single centred mark rotated -45°
+  | 'diagonal' // in the middle too; the settings window sets the angle to -45° with it
   | 'center'
   | 'top-left'
   | 'top-right'
@@ -41,9 +45,9 @@ export interface WatermarkConfig {
   position: WatermarkPosition;
   /** 0..1 — how strongly the mark shows through. */
   opacity: number;
-  /** Logo width as a fraction of the page width (0.05..1). */
+  /** Logo width as a fraction of the page width (0.05..1); tiled marks are smaller. */
   scale: number;
-  /** Rotation in degrees, used by background/tiled placements. */
+  /** Rotation in degrees, clockwise, in every position. */
   rotation: number;
 }
 
@@ -122,92 +126,57 @@ export async function setWatermarkConfig(
 type EmbeddedLogo = Awaited<ReturnType<PDFDocument['embedPng']>>;
 type PageLike = ReturnType<PDFDocument['getPages']>[number];
 
-/** Draw the logo centred at (cx, cy), correctly offset so rotation pivots on the centre. */
-function drawCentered(
-  page: PageLike,
-  logo: EmbeddedLogo,
-  cx: number,
-  cy: number,
-  w: number,
-  h: number,
-  rotationDeg: number,
-  opacity: number
-): void {
-  const t = (rotationDeg * Math.PI) / 180;
-  const dx = (w / 2) * Math.cos(t) - (h / 2) * Math.sin(t);
-  const dy = (w / 2) * Math.sin(t) + (h / 2) * Math.cos(t);
-  page.drawImage(logo, {
-    x: cx - dx,
-    y: cy - dy,
-    width: w,
-    height: h,
-    rotate: degrees(rotationDeg),
-    opacity,
-  });
+/** The part of a page that shows: its crop box, as far as there is paper under it */
+function visibleBox(page: PageLike) {
+  const paper = page.getMediaBox();
+  const crop = page.getCropBox();
+  const x = Math.max(paper.x, crop.x);
+  const y = Math.max(paper.y, crop.y);
+  const width = Math.min(paper.x + paper.width, crop.x + crop.width) - x;
+  const height = Math.min(paper.y + paper.height, crop.y + crop.height) - y;
+  return width > 0 && height > 0 ? { x, y, width, height } : paper;
 }
 
-function drawWatermark(
-  page: PageLike,
-  logo: EmbeddedLogo,
-  pw: number,
-  ph: number,
-  cfg: WatermarkConfig
-): void {
-  const opacity = clamp(cfg.opacity, 0.02, 1);
-  // The watermark asset (logo + tagline + URL) is not square — derive the drawn
-  // height from the embedded image's real aspect ratio so nothing is stretched.
-  const w = clamp(cfg.scale, 0.05, 1) * pw;
-  const h = w * (logo.height / logo.width);
-  const rot = clamp(cfg.rotation, -90, 90);
-  const margin = 24;
+/** On the page as it is read: a scan can be stored on its side, or cropped */
+function drawWatermark(page: PageLike, logo: EmbeddedLogo, cfg: WatermarkConfig): void {
+  const box = visibleBox(page);
+  const turned = ((page.getRotation().angle % 360) + 360) % 360;
+  const seen =
+    turned % 180 === 0
+      ? { width: box.width, height: box.height }
+      : { width: box.height, height: box.width };
+  const settings = {
+    position: cfg.position,
+    scale: clamp(cfg.scale, 0.05, 1),
+    rotation: clamp(cfg.rotation, -90, 90),
+  };
+  // The height follows the picture's own shape (logo + tagline + address), so nothing is stretched
+  const shape = logo.height / logo.width;
+  const width = markWidth(seen.width, settings);
+  const height = width * shape;
 
-  switch (cfg.position) {
-    case 'background':
-      drawCentered(page, logo, pw / 2, ph / 2, w, h, rot, opacity);
-      break;
-    case 'diagonal':
-      drawCentered(page, logo, pw / 2, ph / 2, w, h, -45, opacity);
-      break;
-    case 'center':
-      drawCentered(page, logo, pw / 2, ph / 2, w, h, 0, opacity);
-      break;
-    case 'tiled': {
-      const stepX = w * 1.7;
-      const stepY = h * 1.7;
-      const tileRot = rot || -30;
-      for (let y = stepY / 2; y < ph + stepY; y += stepY) {
-        for (let x = stepX / 2; x < pw + stepX; x += stepX) {
-          drawCentered(page, logo, x, y, w, h, tileRot, opacity);
-        }
-      }
-      break;
+  for (const place of markPlaces(seen, shape, settings)) {
+    // Its middle, from the page as it is read to the page as it is stored
+    let x = box.x + place.x;
+    let y = box.y + place.y;
+    if (turned === 90) [x, y] = [box.x + box.width - place.y, box.y + place.x];
+    if (turned === 180) {
+      [x, y] = [box.x + box.width - place.x, box.y + box.height - place.y];
     }
-    case 'top-left':
-      page.drawImage(logo, { x: margin, y: ph - h - margin, width: w, height: h, opacity });
-      break;
-    case 'top-right':
-      page.drawImage(logo, {
-        x: pw - w - margin,
-        y: ph - h - margin,
-        width: w,
-        height: h,
-        opacity,
-      });
-      break;
-    case 'bottom-left':
-      page.drawImage(logo, { x: margin, y: margin, width: w, height: h, opacity });
-      break;
-    case 'bottom-right':
-      page.drawImage(logo, { x: pw - w - margin, y: margin, width: w, height: h, opacity });
-      break;
-    case 'top-center':
-      drawCentered(page, logo, pw / 2, ph - h / 2 - margin, w, h, 0, opacity);
-      break;
-    case 'bottom-center':
-      drawCentered(page, logo, pw / 2, h / 2 + margin, w, h, 0, opacity);
-      break;
-    default:
-      drawCentered(page, logo, pw / 2, ph / 2, w, h, rot, opacity);
+    if (turned === 270) [x, y] = [box.x + place.y, box.y + box.height - place.x];
+
+    // A PDF counts its angles anticlockwise and turns a picture about its corner
+    const angle = turned - place.angle;
+    const cos = Math.cos((angle * Math.PI) / 180);
+    const sin = Math.sin((angle * Math.PI) / 180);
+    page.drawImage(logo, {
+      x: x - (width / 2) * cos + (height / 2) * sin,
+      y: y - (width / 2) * sin - (height / 2) * cos,
+      width,
+      height,
+      rotate: degrees(angle),
+      opacity: clamp(cfg.opacity, 0.02, 1),
+    });
   }
 }
 
@@ -223,10 +192,7 @@ async function stampPdf(pdfBytes: Buffer | Uint8Array, cfg: WatermarkConfig): Pr
     );
   }
   const logo = await pdfDoc.embedPng(await getLogoBytes());
-  for (const page of pdfDoc.getPages()) {
-    const { width, height } = page.getSize();
-    drawWatermark(page, logo, width, height, cfg);
-  }
+  for (const page of pdfDoc.getPages()) drawWatermark(page, logo, cfg);
   const out = await pdfDoc.save();
   return Buffer.from(out);
 }

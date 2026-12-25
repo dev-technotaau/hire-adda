@@ -21,6 +21,8 @@
  * follow array order. Keep the wide hero first.
  */
 
+import { phaseNow } from '@/lib/launch';
+
 export type OgImageKind = 'wide' | 'square' | 'tall';
 
 export interface OgImageVariant {
@@ -73,4 +75,56 @@ export const TWITTER_IMAGE_URL: string = OG_IMAGE_DEFAULT.url;
  */
 export function withAltOverride(alt: string): OgImageVariant[] {
   return OG_IMAGE_VARIANTS.map((v) => ({ ...v, alt }));
+}
+
+/**
+ * Pages about Hire Adda itself. Until the end of January 2027 a link to one is
+ * shared with the launch's picture (lib/launch.ts, user, 25 Dec 2026). A link
+ * to a job, a company or a post never is: it isn't about our launch.
+ */
+const LAUNCH_PAGES: ReadonlySet<string> = new Set([
+  '/',
+  '/about',
+  '/auth/login',
+  '/auth/register',
+  '/auth/register/candidate',
+  '/auth/register/employer',
+  '/companies',
+  '/contact',
+  '/hiring-enquiry',
+  '/jobs',
+  '/pricing',
+  '/pricing/candidate',
+  '/pricing/employer',
+]);
+
+const SIZES: Record<OgImageKind, readonly [width: number, height: number]> = {
+  wide: [1200, 630],
+  square: [1200, 1200],
+  tall: [1000, 1500],
+};
+const launchPictures = (name: 'launch' | 'live', alt: string): OgImageVariant[] =>
+  (Object.keys(SIZES) as OgImageKind[]).map((kind) => ({
+    kind,
+    // A name of its own for each: sites that share a link keep a picture by its address
+    url: `/images/og-${name}-${kind}.jpg`,
+    width: SIZES[kind][0],
+    height: SIZES[kind][1],
+    alt,
+  }));
+
+/**
+ * The pictures a link to one of our pages is shared with, for a page without
+ * its own. Asked each time a page is drawn (components/common/SEO.tsx), so it
+ * changes by itself as the launch comes and as January ends.
+ */
+export function sharePictures(page: string, title: string): OgImageVariant[] {
+  const phase = LAUNCH_PAGES.has(page) ? phaseNow() : 'over';
+  if (phase === 'countdown') {
+    return launchPictures('launch', 'Hire Adda launches on 1 January 2027. Early access is open.');
+  }
+  if (phase === 'live') {
+    return launchPictures('live', 'Hire Adda is live. Happy New Year 2027!');
+  }
+  return withAltOverride(title);
 }

@@ -6,18 +6,21 @@ import type { LucideIcon } from 'lucide-react';
 
 interface EmptyStateProps {
   icon?: LucideIcon;
+  /** A picture in place of the icon */
+  art?: ReactNode;
   title: string;
   description?: string;
   action?: ReactNode;
   className?: string;
 }
 
-function EmptyState({ icon: Icon, title, description, action, className }: EmptyStateProps) {
+function EmptyState({ icon: Icon, art, title, description, action, className }: EmptyStateProps) {
   return (
     <div
       className={cn('flex flex-col items-center justify-center px-6 py-12 text-center', className)}
     >
-      {Icon && (
+      {art}
+      {Icon && !art && (
         <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-[var(--bg-tertiary)]">
           <Icon className="h-7 w-7 text-[var(--text-muted)]" />
         </div>

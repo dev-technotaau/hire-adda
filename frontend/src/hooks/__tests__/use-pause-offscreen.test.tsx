@@ -2,6 +2,8 @@
  * A moving drawing keeps still while it's off screen
  * (hooks/use-pause-offscreen.ts): the attribute globals.css pauses it with.
  */
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import { act, render } from '@testing-library/react';
 
 type Entry = { target: Element; isIntersecting: boolean };
@@ -51,4 +53,10 @@ it('marks a drawing while it is off screen, and lets it go when it is gone', asy
 
   unmount();
   expect(observed.size).toBe(0);
+});
+
+it('is held still by a rule that a style module can’t undo', () => {
+  // The `animation` of a *.module.css is read after globals.css and sets it going again
+  const css = readFileSync(join(process.cwd(), 'src/app/globals.css'), 'utf8');
+  expect(css).toMatch(/\[data-offscreen\] \* \{\s*animation-play-state: paused !important;/);
 });

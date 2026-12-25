@@ -357,7 +357,7 @@ export default function AdminLoginPage() {
       <main className="flex flex-1 items-center justify-center px-4 py-8 sm:py-12">
         <div className="w-full max-w-md">
           <div className="mb-6 flex justify-center sm:mb-8">
-            <Logo size="lg" />
+            <Logo size="lg" robot="calm" />
           </div>
           <div className="rounded-2xl border border-[var(--border)] bg-white p-6 shadow-sm sm:p-8">
             {/* Admin Portal Header */}

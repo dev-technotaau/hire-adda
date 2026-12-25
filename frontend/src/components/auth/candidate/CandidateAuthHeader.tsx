@@ -23,7 +23,7 @@ import {
   Tag,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import Logo from '@/components/common/Logo';
+import { SeasonLogo, WinterCap } from '@/components/launch/Winter';
 import { ROUTES } from '@/constants/routes';
 import { PremiumSavingNote } from '@/components/billing/plan-terms/PremiumOffer';
 import { WHATSAPP_AVAILABILITY, WHATSAPP_SUPPORT } from '@/constants/support';
@@ -184,7 +184,7 @@ export default function CandidateAuthHeader({ mode }: { mode: 'login' | 'registe
     >
       <div className="mx-auto flex h-20 max-w-7xl items-center justify-between gap-2 px-4 sm:px-6 lg:px-8">
         {/* Gives way first: scales down into the room left on a narrow screen */}
-        <Logo className="min-w-0 object-contain object-left" />
+        <SeasonLogo robot="show" className="min-w-0 object-contain object-left" />
 
         {/* ── desktop nav ── */}
         <nav className="hidden items-center gap-1 lg:flex">
@@ -318,14 +318,17 @@ export default function CandidateAuthHeader({ mode }: { mode: 'login' | 'registe
           </Link>
           */}
 
-          <button
-            type="button"
-            onClick={() => setContactOpen(true)}
-            className="bg-primary hover:bg-primary-hover ml-1 flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors"
-          >
-            <MessageCircle className="h-4 w-4" />
-            Contact us
-          </button>
+          <span className="relative ml-1 inline-flex">
+            <button
+              type="button"
+              onClick={() => setContactOpen(true)}
+              className="bg-primary hover:bg-primary-hover flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors"
+            >
+              <MessageCircle className="h-4 w-4" />
+              Contact us
+            </button>
+            <WinterCap />
+          </span>
         </nav>
 
         {/* ── mobile actions ── */}

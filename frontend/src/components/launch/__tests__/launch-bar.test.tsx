@@ -4,7 +4,8 @@ import { hydrateRoot, type Root } from 'react-dom/client';
 import { renderToString } from 'react-dom/server.edge';
 import { useAuthStore } from '@/store/auth.store';
 import { LAUNCH_CLOSED_KEY, type LaunchPhase } from '@/lib/launch';
-import LaunchBar, { LaunchProvider } from '../LaunchBar';
+import LaunchBar from '../LaunchBar';
+import { LaunchProvider } from '../season';
 
 jest.mock('next/navigation', () => ({ useRouter: () => ({ prefetch: jest.fn() }) }));
 

@@ -69,6 +69,8 @@ import { useUpgradeModal } from '@/components/billing/UpgradeModal';
 import { PremiumPriceLine } from '@/components/billing/plan-terms/PremiumOffer';
 import WhatsappSupportCard from '@/components/support/WhatsappSupportCard';
 import WelcomeScreen from '@/components/common/WelcomeScreen';
+import GoalCard from '@/components/launch/GoalCard';
+import LaunchCard from '@/components/launch/LaunchCard';
 import ProfileBoostCard from '@/components/candidate/ProfileBoostCard';
 import ProfileStrength from '@/components/candidate/career/ProfileStrength';
 import NextStepsCard from '@/components/candidate/career/NextStepsCard';
@@ -466,6 +468,23 @@ export default function CandidateDashboard() {
             {getDashboardSubtitle(user?.role)}
           </p>
         </div>
+
+        {/* Until the launch: the days left, and a profile worth finding by then */}
+        <LaunchCard
+          countdown={
+            profile && profile.score < 100
+              ? {
+                  text: 'Finish your profile now, so companies can find you from day one.',
+                  label: 'Finish your profile',
+                  href: ROUTES.CANDIDATE.PROFILE,
+                }
+              : null
+          }
+        />
+        {/* Until the end of January: what they want from 2027, as a job alert */}
+        {!compLoading && (
+          <GoalCard profile={savedProfile} fresher={profile?.stage?.stage === 'FRESHER'} />
+        )}
 
         {/* Recent job searches — hides itself when empty. Per Phase 12
             of the master plan: chips render on (a) homepage, (b) /jobs

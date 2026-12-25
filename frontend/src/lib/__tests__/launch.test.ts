@@ -1,6 +1,7 @@
 /** The launch: the moment, the clock, and the script that gives the clock its digits before the page's own code */
 import {
   clockOf,
+  daysToLaunch,
   digitVariable,
   LAUNCH_AT,
   LAUNCH_BAR_ENDS,
@@ -32,6 +33,14 @@ it('counts days, hours, minutes and seconds', () => {
   // Half a second before midnight still reads 1, never 0: "live" comes next
   expect(clockOf(secondsLeftAt(LAUNCH_AT - 500)).join(':')).toBe('00:00:00:01');
   expect(secondsLeftAt(LAUNCH_AT + 5_000)).toBe(0);
+});
+
+it('counts the days as people say them, by the calendar in India', () => {
+  expect(daysToLaunch(at('2026-12-27T00:00:00'))).toBe(5);
+  expect(daysToLaunch(at('2026-12-27T23:59:59'))).toBe(5);
+  expect(daysToLaunch(at('2026-12-31T21:00:00'))).toBe(1);
+  expect(daysToLaunch(at('2027-01-01T00:00:00'))).toBe(0);
+  expect(daysToLaunch(at('2027-01-09T00:00:00'))).toBe(0);
 });
 
 describe('the script in <head>', () => {

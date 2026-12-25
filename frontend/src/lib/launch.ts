@@ -1,11 +1,14 @@
 /**
  * The launch bar above the public header (components/launch/LaunchBar.tsx, 25
  * Dec 2026): it counts down to the official launch, turns into "Hire Adda is
- * live!" by itself, and goes at the end of January.
+ * live!" by itself, and goes at the end of January. The winter that the public
+ * and sign-in pages wear goes with it (components/launch/Winter.tsx).
  *
- * To take it out for good, delete this file and components/launch, and the
- * lines that name them in app/layout.tsx, components/layout/PublicLayout.tsx,
- * components/layout/Header.tsx and app/globals.css.
+ * To take it all out for good, delete this file, components/launch,
+ * public/icons/logo-winter*.svg and public/images/og-l*.jpg, and the lines that
+ * name them: `git grep -l "components/launch\|lib/launch\|launch-bar\|logo-winter\|data-still-season"`.
+ * The logo stays as it is: `SeasonLogo` is then just `Logo`. So does the robot
+ * (components/mascot), without `winter`.
  */
 
 /** 1 January 2027, 00:00 in India */
@@ -25,6 +28,11 @@ export const phaseNow = (): LaunchPhase => phaseAt(Date.now());
 export const secondsLeftAt = (now: number): number =>
   Math.max(0, Math.ceil((LAUNCH_AT - now) / 1000));
 
+const dayInIndia = (at: number): number => Math.floor((at + 5.5 * 3_600_000) / 86_400_000);
+/** By the calendar in India, as people say it: 5 on 27 December, 1 on New Year's Eve */
+export const daysToLaunch = (now: number): number =>
+  Math.max(0, dayInIndia(LAUNCH_AT) - dayInIndia(now));
+
 /** Days, hours, minutes and seconds, two digits each */
 export const clockOf = (secondsLeft: number): string[] =>
   [
@@ -36,6 +44,9 @@ export const clockOf = (secondsLeft: number): string[] =>
 
 /** The phase in which the visitor closed the bar: closing the countdown doesn't close "live" */
 export const LAUNCH_CLOSED_KEY = 'ha_launch_bar_closed';
+
+/** Set once a visitor was wished a happy New Year (components/launch/NewYearMoment.tsx) */
+export const NEW_YEAR_GREETED_KEY = 'ha_new_year_2027';
 
 /** The variable that holds one digit of the clock until the page's own code runs */
 export const digitVariable = (unit: number, place: number): string => `--launch-${unit}${place}`;

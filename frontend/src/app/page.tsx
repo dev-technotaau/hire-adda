@@ -45,6 +45,8 @@ import {
 } from 'lucide-react';
 import type { Metadata } from 'next';
 import HeroShowcase from '@/components/home/HeroShowcase';
+import NewYearSection from '@/components/launch/NewYearSection';
+import { phaseNow } from '@/lib/launch';
 import Link from 'next/link';
 import IntentLink from '@/components/common/IntentLink';
 import HeroJobSearchBar from '@/components/job-search/HeroJobSearchBar';
@@ -575,6 +577,11 @@ export default async function Home() {
           <JobsCategoriesChipsSection />
         </div>
       </div>
+
+      {/* "New year, new job", until the end of January 2027 (lib/launch.ts) */}
+      {phaseNow() !== 'over' && (
+        <NewYearSection shownBelow={latestJobs?.items.map((job) => job.id) ?? []} />
+      )}
 
       {/* Section 2 — Featured Companies Actively Hiring — TEMPORARILY HIDDEN.
           Restore this block when ready. While it is out, Section 1 (chips) is

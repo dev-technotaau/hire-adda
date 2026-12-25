@@ -185,15 +185,18 @@ export function buildQueryString(
 
 /**
  * Returns a time-aware greeting with the user's name.
+ * - 1–7 January, at any hour → Happy New Year
  * - 5–11:59 → Good morning
  * - 12–16:59 → Good afternoon
  * - 17–20:59 → Good evening
  * - 21–4:59 → Good night
  */
 export function getGreeting(firstName?: string | null): string {
-  const hour = new Date().getHours();
+  const now = new Date();
+  const hour = now.getHours();
   let salutation: string;
-  if (hour >= 5 && hour < 12) salutation = 'Good morning';
+  if (now.getMonth() === 0 && now.getDate() <= 7) salutation = 'Happy New Year';
+  else if (hour >= 5 && hour < 12) salutation = 'Good morning';
   else if (hour >= 12 && hour < 17) salutation = 'Good afternoon';
   else if (hour >= 17 && hour < 21) salutation = 'Good evening';
   else salutation = 'Good night';

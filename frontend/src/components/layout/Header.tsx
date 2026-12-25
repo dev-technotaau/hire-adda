@@ -37,7 +37,7 @@ import Button from '@/components/ui/Button';
 import Avatar from '@/components/ui/Avatar';
 import AvatarWithVerified from '@/components/common/AvatarWithVerified';
 import Tooltip from '@/components/ui/Tooltip';
-import Logo from '@/components/common/Logo';
+import { SeasonLogo, WinterCap } from '@/components/launch/Winter';
 import BillingAlertBadge from '@/components/billing/BillingAlertBadge';
 import { PremiumSavingNote } from '@/components/billing/plan-terms/PremiumOffer';
 import { useCommunityOn } from '@/components/community/CommunitySwitch';
@@ -373,7 +373,7 @@ export default function Header() {
         {/* Logo. The one part of the row that gives way: on a phone with the
             signed-in icons beside it, it scales down into the room left rather
             than sliding under them */}
-        <Logo className="min-w-0 object-contain object-left" />
+        <SeasonLogo robot="show" className="min-w-0 object-contain object-left" />
 
         {/* Desktop Nav.
 
@@ -721,18 +721,24 @@ export default function Header() {
                   Login
                 </Button>
               </Link>
-              <Link href={ROUTES.AUTH.REGISTER_CANDIDATE}>
-                <Button size="md" tooltip="Create a candidate account">
-                  Register
-                </Button>
-              </Link>
+              <span className="relative inline-flex">
+                <Link href={ROUTES.AUTH.REGISTER_CANDIDATE}>
+                  <Button size="md" tooltip="Create a candidate account">
+                    Register
+                  </Button>
+                </Link>
+                <WinterCap />
+              </span>
               <div className="mx-1 h-6 w-px bg-[var(--border)]" />
-              <Link href={ROUTES.AUTH.LOGIN_EMPLOYER}>
-                <Button variant="highlight" size="md" tooltip="Sign in as an employer">
-                  <Briefcase className="mr-1.5 h-4 w-4 lg:max-xl:hidden" />
-                  For Employers
-                </Button>
-              </Link>
+              <span className="relative inline-flex">
+                <Link href={ROUTES.AUTH.LOGIN_EMPLOYER}>
+                  <Button variant="highlight" size="md" tooltip="Sign in as an employer">
+                    <Briefcase className="mr-1.5 h-4 w-4 lg:max-xl:hidden" />
+                    For Employers
+                  </Button>
+                </Link>
+                <WinterCap />
+              </span>
             </div>
           )}
 

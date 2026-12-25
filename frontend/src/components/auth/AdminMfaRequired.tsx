@@ -11,7 +11,7 @@ export default function AdminMfaRequired() {
   return (
     <div className="flex min-h-dvh flex-col bg-[var(--bg-secondary)]">
       <header className="flex h-16 items-center px-4 sm:h-20 sm:px-6">
-        <Logo />
+        <Logo robot="calm" />
       </header>
 
       <main className="flex flex-1 items-center justify-center px-4 py-8">

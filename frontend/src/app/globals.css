@@ -212,11 +212,6 @@ html.lenis body {
      own delay + duration inline so they never move in lockstep. Always pair
      with `motion-reduce:animate-none`. */
   --animate-particle-rise: particleRise 7s linear infinite;
-  /* TrustMarquee scroller. The track duplicates its items, so -50% lands
-     exactly one copy along and the loop is seamless. Transform-only, so the
-     browser promotes it and runs it on the compositor — this replaced a
-     JS-driven Framer Motion tween that wrote a transform every frame. */
-  --animate-marquee: marquee 32s linear infinite;
   /* WelcomeScreen backdrop. `aurora` drifts the blurred colour blobs so the
      background breathes instead of sitting flat; `haloSpin` turns the crest's
      ray fan. Both are transform/opacity only, so they stay on the compositor,
@@ -486,15 +481,6 @@ html.lenis body {
   }
 }
 
-@keyframes marquee {
-  from {
-    transform: translateX(0);
-  }
-  to {
-    transform: translateX(-50%);
-  }
-}
-
 @keyframes particleRise {
   0% {
     transform: translateY(0) scale(0.55);
@@ -578,10 +564,12 @@ html.lenis body {
 }
 
 /* A moving drawing keeps still while it's off screen: inside an SVG its
-   motion is drawn on the page's main thread (hooks/use-pause-offscreen.ts) */
+   motion is drawn on the page's main thread (hooks/use-pause-offscreen.ts).
+   `!important`, because the `animation` of a style module (*.module.css) comes
+   after this file and would set it going again. */
 [data-offscreen],
 [data-offscreen] * {
-  animation-play-state: paused;
+  animation-play-state: paused !important;
 }
 
 @keyframes shimmer {
@@ -988,6 +976,10 @@ body:has(.community-bar) {
 }
 html[data-launch-bar='off'] .launch-bar {
   display: none;
+}
+/* The visitor turned the season's animations off (components/launch/season.tsx) */
+html[data-still-season] .launch-bar * {
+  animation: none;
 }
 /* The bar has the status bar's room on a phone with a notch, so the header
    right under it gives up its own (Header.tsx) and sticks below that strip,

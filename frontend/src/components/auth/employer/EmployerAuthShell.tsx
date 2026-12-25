@@ -10,6 +10,8 @@ import EmployerPremiumShowcase from '@/components/billing/employer-premium/Emplo
 import TestimonialCarousel from '@/components/common/TestimonialCarousel';
 import { EMPLOYER_TESTIMONIALS } from '@/data/testimonials';
 import PageFaqSection from '@/components/support/PageFaqSection';
+import NewYearMoment from '@/components/launch/NewYearMoment';
+import { PageSnow, WinterMorning } from '@/components/launch/Winter';
 import Footer from '@/components/layout/Footer';
 import WhatsAppFloatingButton from '@/components/common/WhatsAppFloatingButton';
 
@@ -60,6 +62,7 @@ export default function EmployerAuthShell({ mode, children }: EmployerAuthShellP
         {/* Black legibility overlay */}
         <div className="absolute inset-0 bg-black/60" />
         <div className="absolute inset-0 bg-gradient-to-r from-black/40 to-transparent" />
+        <PageSnow behind underHeader />
 
         <div className="relative z-10 mx-auto grid max-w-7xl items-center gap-10 px-4 py-14 sm:px-6 sm:py-20 lg:grid-cols-2 lg:gap-12 lg:px-8">
           {/* Left — hero content */}
@@ -128,11 +131,13 @@ export default function EmployerAuthShell({ mode, children }: EmployerAuthShellP
       </div>
 
       {/* ── Site footer (without the mega-menu section) ── */}
+      <WinterMorning />
       <Footer hideMegaSection />
 
       {/* Public-only floating WhatsApp button — these shells render Header/Footer
           directly instead of via PublicLayout, so they need their own mount. */}
       <WhatsAppFloatingButton />
+      <NewYearMoment />
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { APP_CONFIG } from '@/constants/config';
-import { OG_IMAGE_VARIANTS, TWITTER_IMAGE_URL, withAltOverride } from '@/constants/og-images';
+import { OG_IMAGE_VARIANTS, sharePictures, TWITTER_IMAGE_URL } from '@/constants/og-images';
 import { SEO_CONFIG } from '@/constants/seo';
 
 interface SEOProps {
@@ -90,18 +90,14 @@ export function generateMetadata({
 
   // Resolve OG images: explicit > site-wide default (with per-page alt override).
   // Spread into a fresh mutable array — Next.js's `OGImage[]` type rejects readonly.
-  const ogImages = image
-    ? typeof image === 'string'
-      ? [{ url: image, width: 1200, height: 630, alt: fullTitle }]
-      : [...image]
-    : [...withAltOverride(fullTitle)];
-
-  // Twitter supports one image — first provided OR the site-wide wide hero.
-  const twitterImage = image
-    ? typeof image === 'string'
-      ? image
-      : image[0]?.url
-    : TWITTER_IMAGE_URL;
+  // The default is asked for as the page is drawn, not once for all when the
+  // server starts: the launch's pictures come and go by themselves (og-images.ts)
+  const ogImages = () =>
+    image
+      ? typeof image === 'string'
+        ? [{ url: image, width: 1200, height: 630, alt: fullTitle }]
+        : [...image]
+      : sharePictures(pageUrl, fullTitle);
 
   const isArticle = type === 'article';
 
@@ -128,7 +124,9 @@ export function generateMetadata({
       siteName: APP_CONFIG.name,
       locale: SEO_CONFIG.locale,
       type,
-      images: ogImages,
+      get images() {
+        return ogImages();
+      },
       // `publishedTime` + `modifiedTime` emit as
       // `<meta property="article:published_time">` /
       // `article:modified_time` regardless of og:type. The Open Graph
@@ -149,7 +147,10 @@ export function generateMetadata({
       card: 'summary_large_image',
       title: fullTitle,
       description: desc,
-      images: [twitterImage],
+      // One image only: the first, the wide one
+      get images() {
+        return [ogImages()[0]?.url ?? TWITTER_IMAGE_URL];
+      },
       site: SEO_CONFIG.twitterHandle,
       creator: SEO_CONFIG.twitterHandle,
     },
