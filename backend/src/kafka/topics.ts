@@ -64,6 +64,8 @@ export enum KafkaTopics {
   // External jobs engine: one summary per ingest run, never per job
   // (external-jobs-free-routes-scope.md §3.6, task 2.13)
   INGEST_RUN_COMPLETED = 'ingest.run_completed',
+  // One a source a day, from the engine's nightly rollup
+  INGEST_SOURCE_DAILY = 'ingest.source_daily',
 }
 
 export const ConsolidatedTopics = {

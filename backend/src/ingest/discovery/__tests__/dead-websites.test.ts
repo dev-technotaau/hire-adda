@@ -1,7 +1,9 @@
 /**
- * Seeds whose website no longer exists (19 Nov 2026): looked up once more, on
- * Wikipedia, then at the same name's usual other endings, taken only when the
- * site there answers, isn't a "for sale" page and names the company.
+ * Seeds looked up on Wikipedia: those with no website, and those whose website
+ * no longer exists (19 Nov 2026). Only the articles and the website an article
+ * names are asked for: until 26 Dec 2026 a dead name was also tried at other
+ * endings (.com, .net, …), and no address is guessed any more. A lookup the
+ * engine holds back ends the batch, and its seed stays due.
  */
 const findMany = jest.fn();
 const findUnique = jest.fn();
@@ -23,84 +25,52 @@ jest.mock('../../../config/logger', () => ({
 jest.mock('../../http/client', () => ({ ingestHttp: {} }));
 
 import type { IngestHttpClient } from '../../http/client';
+import { CrawlHeldError } from '../../http/held';
 import {
   DEAD_WEBSITE_RELOOKUP,
-  distinctiveWords,
-  domainVariants,
-  namesCompany,
+  WIKIPEDIA_LOOKUP,
+  findSeedWebsites,
   relookDeadWebsites,
 } from '../seed-websites';
 
 const page = (title: string) =>
   `<html><head><title>${title}</title></head><body><h1>${title}</h1></body></html>`;
+const article = (website: string) =>
+  `<table class="infobox ib-company"><tr><th class="infobox-label">Industry</th><td>Steel</td></tr>
+<tr><th class="infobox-label">Website</th><td><a class="external text" href="${website}">site</a></td></tr></table>`;
+const WIKI = 'https://en.wikipedia.org/wiki/';
 
-function http(answers: Record<string, string>) {
+/** Answers by address; `held` addresses are held back by the engine; the rest don't resolve */
+function http(answers: Record<string, string>, held: string[] = []) {
   const requested: string[] = [];
   const client = {
     request: async (url: string) => {
+      if (held.includes(url)) throw new CrawlHeldError('stopped', 'The engine is stopped');
       requested.push(url);
       const body = answers[url];
-      return body === undefined
-        ? {
-            outcome: 'network_error',
-            status: 0,
-            url,
-            body: '',
-            bytes: 0,
-            error: 'fetch failed (ENOTFOUND)',
-          }
-        : { outcome: 'ok', status: 200, url, body, bytes: body.length };
+      if (body !== undefined) return { outcome: 'ok', status: 200, url, body, bytes: body.length };
+      return url.startsWith(WIKI)
+        ? { outcome: 'http_error', status: 404, url, body: '', bytes: 0 }
+        : { outcome: 'network_error', status: 0, url, body: '', bytes: 0, error: 'ENOTFOUND' };
     },
   } as unknown as IngestHttpClient;
   return { client, requested };
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  jest.resetAllMocks();
   findUnique.mockResolvedValue(null);
   update.mockResolvedValue({});
-});
-
-describe('the words that name a company', () => {
-  it('keeps the name’s own words, not its legal and trade words', () => {
-    expect(distinctiveWords('Acme Infotech Pvt. Ltd.')).toEqual(['acme']);
-    expect(distinctiveWords('Shree Sai Oto Tube Mill Ltd')).toEqual([
-      'shree',
-      'sai',
-      'oto',
-      'tube',
-      'mill',
-    ]);
-  });
-
-  it('finds a company named on a page', () => {
-    expect(
-      namesCompany(page('Acme Infotech – Software for Logistics'), 'Acme Infotech Pvt Ltd')
-    ).toBe(true);
-    expect(namesCompany(page('Acmeware Solutions'), 'Acme Infotech Pvt Ltd')).toBe(false);
-    expect(namesCompany(page('Sai Tube Mill, Pune'), 'Shree Sai Oto Tube Mill Ltd')).toBe(false);
-    expect(
-      namesCompany(page('Shree Sai Oto Tube Mill — Pune'), 'Shree Sai Oto Tube Mill Ltd')
-    ).toBe(true);
-  });
-
-  it('tries the same name at the usual other endings', () => {
-    expect(domainVariants('acmeinfotech.in')).toEqual([
-      'acmeinfotech.com',
-      'acmeinfotech.co.in',
-      'acmeinfotechindia.com',
-      'acmeinfotech.net',
-    ]);
-  });
+  findMany.mockResolvedValue([]);
 });
 
 describe('relookDeadWebsites', () => {
-  it('moves a seed to the website its name answers at now', async () => {
-    findMany.mockResolvedValueOnce([
-      { id: 's1', name: 'Acme Infotech Pvt Ltd', domain: 'acmeinfotech.in' },
-    ]);
-    findMany.mockResolvedValueOnce([]);
-    const { client } = http({ 'https://acmeinfotech.com/': page('Acme Infotech') });
+  it('moves a seed to the website its Wikipedia article names now', async () => {
+    findMany.mockResolvedValueOnce([{ id: 's1', name: 'Acme Steel', domain: 'acmesteel.in' }]);
+    const { client } = http({
+      [`${WIKI}Acme_Steel`]: article('https://www.acme.com/'),
+      'https://www.acme.com/': page('Acme'),
+    });
     await expect(relookDeadWebsites({ http: client, batch: 10 })).resolves.toEqual({
       looked: 1,
       found: 1,
@@ -108,8 +78,8 @@ describe('relookDeadWebsites', () => {
     expect(update).toHaveBeenCalledWith({
       where: { id: 's1' },
       data: expect.objectContaining({
-        website: 'https://acmeinfotech.com/',
-        domain: 'acmeinfotech.com',
+        website: 'https://www.acme.com/',
+        domain: 'acme.com',
         lastFingerprintAt: null,
         lastStatus: null,
         lastError: null,
@@ -118,31 +88,68 @@ describe('relookDeadWebsites', () => {
     });
   });
 
-  it('never takes a "for sale" page, another company’s site, or a domain another seed has', async () => {
+  it('asks for the articles and nothing else when none names a website', async () => {
+    findMany.mockResolvedValueOnce([{ id: 's1', name: 'Acme Steel', domain: 'acmesteel.in' }]);
+    const { client, requested } = http({ 'https://acmesteel.com/': page('Acme Steel') });
+    await expect(relookDeadWebsites({ http: client, batch: 10 })).resolves.toEqual({
+      looked: 1,
+      found: 0,
+    });
+    expect(requested.length).toBeGreaterThan(0);
+    expect(requested.every((url) => url.startsWith(WIKI))).toBe(true);
+  });
+
+  it('never takes a "for sale" page, the dead domain itself, or one another seed has', async () => {
     findMany.mockResolvedValueOnce([
-      { id: 's1', name: 'Acme Infotech Pvt Ltd', domain: 'acmeinfotech.in' },
-      { id: 's2', name: 'Bravo Steels Ltd', domain: 'bravosteels.in' },
-      { id: 's3', name: 'Charlie Foods Ltd', domain: 'charliefoods.in' },
+      { id: 's1', name: 'Alpha Steel', domain: 'alpha.in' },
+      { id: 's2', name: 'Bravo Steel', domain: 'bravo.in' },
+      { id: 's3', name: 'Charlie Foods', domain: 'charlie.in' },
     ]);
-    findMany.mockResolvedValueOnce([]);
     findUnique.mockImplementation(async ({ where }: { where: { domain: string } }) =>
       where.domain === 'charliefoods.com' ? { id: 'other' } : null
     );
-    const { client } = http({
-      'https://acmeinfotech.com/':
-        '<html><head><title>acmeinfotech.com is for sale</title></head><body>Buy this domain</body></html>',
-      'https://bravosteels.com/': page('Bravo Travels – Holidays'),
+    const { client, requested } = http({
+      [`${WIKI}Alpha_Steel`]: article('https://alpha.com/'),
+      'https://alpha.com/':
+        '<html><head><title>alpha.com is for sale</title></head><body>Buy this domain</body></html>',
+      [`${WIKI}Bravo_Steel`]: article('https://www.bravo.in/'),
+      [`${WIKI}Charlie_Foods`]: article('https://charliefoods.com/'),
       'https://charliefoods.com/': page('Charlie Foods'),
     });
     await expect(relookDeadWebsites({ http: client, batch: 10 })).resolves.toEqual({
       looked: 3,
       found: 0,
     });
+    expect(requested).not.toContain('https://www.bravo.in/');
     for (const call of update.mock.calls) {
       expect(call[0].data).toEqual({
         probedKinds: { push: DEAD_WEBSITE_RELOOKUP },
         lastProbeAt: expect.any(Date),
       });
     }
+  });
+});
+
+describe('a lookup the engine holds back', () => {
+  const seeds = [
+    { id: 's1', name: 'Alpha Steel', domain: 'alpha.in' },
+    { id: 's2', name: 'Bravo Steel', domain: 'bravo.in' },
+    { id: 's3', name: 'Charlie Foods', domain: 'charlie.in' },
+  ];
+
+  it.each([
+    ['for a website', findSeedWebsites, WIKIPEDIA_LOOKUP],
+    ['for a dead website', relookDeadWebsites, DEAD_WEBSITE_RELOOKUP],
+  ])('%s ends the batch, and leaves its seed due', async (_what, lookUp, mark) => {
+    findMany.mockResolvedValueOnce(seeds);
+    const { client, requested } = http({}, [`${WIKI}Bravo_Steel`]);
+    await expect(lookUp({ http: client, batch: 10 })).resolves.toEqual({ looked: 1, found: 0 });
+    // Alpha was looked up; Bravo wasn't, and is asked about another time
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update.mock.calls[0][0]).toMatchObject({
+      where: { id: 's1' },
+      data: { probedKinds: { push: mark } },
+    });
+    expect(requested.some((url) => /Bravo|Charlie/.test(url))).toBe(false);
   });
 });

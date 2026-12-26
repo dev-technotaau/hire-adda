@@ -1,5 +1,6 @@
 import robotsParser from 'robots-parser';
 import { getDomain } from 'tldts';
+import { egressFetch } from '../../utils/egress-proxy';
 
 /**
  * The census's HTTP client: polite by construction.
@@ -20,6 +21,8 @@ import { getDomain } from 'tldts';
  *
  * The production client (task 1.2) adds Redis-backed buckets, circuit breakers
  * shared across pods and conditional requests; this one runs on one machine.
+ * On a server it leaves by the crawler's proxy or not at all, as every request
+ * under this name does (26 Dec 2026).
  */
 
 export const CENSUS_USER_AGENT = 'HireAddaBot/1.0 (+https://hireadda.in/bot)';
@@ -370,7 +373,7 @@ export class CensusHttp {
       bucket.stats.requests++;
       let res: Response;
       try {
-        res = await fetch(url, {
+        res = await egressFetch(url, {
           method: options.method ?? 'GET',
           redirect: 'manual',
           headers: {
@@ -496,7 +499,7 @@ export class CensusHttp {
     await bucket.take();
     bucket.stats.requests++;
     try {
-      const response = await fetch(url, {
+      const response = await egressFetch(url, {
         headers: {
           'User-Agent': CENSUS_USER_AGENT,
           Accept: 'application/xml',

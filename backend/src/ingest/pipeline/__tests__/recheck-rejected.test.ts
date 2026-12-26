@@ -7,6 +7,7 @@ const findMany = jest.fn();
 const linkUpdate = jest.fn();
 const exists = jest.fn();
 const redisSet = jest.fn();
+const redisDel = jest.fn();
 const runAllowed = jest.fn();
 const loadSource = jest.fn();
 const legalGate = jest.fn();
@@ -28,6 +29,7 @@ jest.mock('../../../config/redis', () => ({
   redis: {
     exists: (...args: unknown[]) => exists(...args),
     set: (...args: unknown[]) => redisSet(...args),
+    del: async (...args: unknown[]) => redisDel(...args),
   },
 }));
 jest.mock('../../../config/logger', () => ({
@@ -53,6 +55,7 @@ jest.mock('../../warehouse/edit', () => ({
   reprocessRecords: (...args: unknown[]) => reprocessRecords(...args),
 }));
 
+import { CrawlHeldError } from '../../http/held';
 import { recheckRejected } from '../recheck-rejected';
 
 const board = {
@@ -168,6 +171,18 @@ describe('recheckRejected', () => {
     const out = await recheckRejected();
     expect(out).toEqual({ read: 0, closed: 0, decidedAgain: 0 });
     expect(readJobPage).not.toHaveBeenCalled();
+  });
+
+  it('stops at a page the engine held back: it wasn’t tried, and the rest wait', async () => {
+    findMany.mockResolvedValueOnce([record('open'), record('held'), record('next')]);
+    readJobPage
+      .mockResolvedValueOnce([{ externalId: 'open' }])
+      .mockRejectedValueOnce(new CrawlHeldError('stopped', 'The engine is stopped'));
+    const out = await recheckRejected();
+    expect(out).toEqual({ read: 1, closed: 0, decidedAgain: 1, skipped: 'The engine is stopped' });
+    expect(readJobPage).toHaveBeenCalledTimes(2);
+    // Free to be tried again, not in a day
+    expect(redisDel).toHaveBeenCalledWith('ingest:recheck-rejected:tried:held');
   });
 
   it('reads nothing while the engine is held back', async () => {

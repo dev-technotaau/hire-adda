@@ -51,6 +51,49 @@ export const ingestHttpRequests = new client.Counter({
   labelNames: ['host', 'code'] as const,
 });
 
+export const ingestLimitUsed = new client.Gauge({
+  name: 'job_ingest_limit_used',
+  help: "Today's use (IST) of each daily limit of the crawler: new_websites, missing_pages, notices, link_checks",
+  labelNames: ['limit'] as const,
+});
+
+export const ingestLimitMax = new client.Gauge({
+  name: 'job_ingest_limit_max',
+  help: 'Each daily limit of the crawler, as set in Settings',
+  labelNames: ['limit'] as const,
+});
+
+export const ingestLimitDaysReached = new client.Gauge({
+  name: 'job_ingest_limit_days_reached',
+  help: 'Days running each daily limit of the crawler was reached, up to today or yesterday',
+  labelNames: ['limit'] as const,
+});
+
+export const ingestProxyUp = new client.Gauge({
+  name: 'job_ingest_proxy_up',
+  help: "1 while a page of ours can be fetched through the crawler's proxy (checked every minute)",
+});
+
+export const ingestProxyCertExpiry = new client.Gauge({
+  name: 'job_ingest_proxy_cert_expiry_timestamp',
+  help: "Unix seconds at which the certificate of the crawler's proxy runs out",
+});
+
+export const ingestProxyMonthBytes = new client.Gauge({
+  name: 'job_ingest_proxy_month_bytes',
+  help: "Traffic of the crawler's proxy this month (UTC), in and out, worked out from our connections to it",
+});
+
+export const ingestProxyMonthAllowance = new client.Gauge({
+  name: 'job_ingest_proxy_month_allowance_bytes',
+  help: "Monthly traffic allowance of the crawler's server",
+});
+
+export const ingestRequestLogWait = new client.Gauge({
+  name: 'job_ingest_request_log_wait_seconds',
+  help: "How long the oldest line of the crawler's own log has waited to be stored",
+});
+
 export const ingestCircuitOpen = new client.Gauge({
   name: 'job_ingest_circuit_open',
   help: '1 while a source or host circuit breaker is open',

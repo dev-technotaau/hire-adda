@@ -1,23 +1,31 @@
-import { IngestRunStatus, JobBoardStatus, JobSourceKind } from '@prisma/client';
+import { IngestRunStatus, IngestTrigger, JobBoardStatus, JobSourceKind } from '@prisma/client';
 import { prisma } from '../../config/prisma';
 import logger from '../../config/logger';
 import { ingestHttp } from '../http/client';
+import { isHeld, type CrawlHeldError } from '../http/held';
 import { FetchError, type FetchContext } from '../connectors/types';
 import {
   fingerprintSeeds,
   nameProbeBoards,
+  namesPace,
   postsForOthers,
   upsertDiscoveredBoard,
 } from '../discovery/discover';
+import { WEBSITE_CHECKS, takeDue, takeNow } from '../discovery/pace';
 import { approveBoard } from '../notices/boards';
+import { getGlobalSettings } from '../policy/global-settings';
 import type { RunContext } from './context';
+
+/** Website checks, or names tried, when someone presses Discover: of what the day has left. */
+const ASKED_FOR = 10;
 
 /**
  * The DISCOVER operation of one source (task 1.8): its connector's own board
  * list (the Workable feed) or, for the public-API ATSs, name probes of the
- * seed list. Careers-page fingerprinting of the seeds runs once a day for
- * every ATS together (ingest/discovery/discover.ts, the dispatch queue); on
- * the careers-site reader, discovering runs its next batch at once (D31).
+ * seed list. The website checks and name probes run all day at an even pace
+ * (housekeeping.ts, discovery/pace.ts), so a source's weekly run has only what
+ * is due at that moment; someone who presses Discover gets a few at once
+ * (D31), out of the same day's number.
  * Boards land as CANDIDATE; a source set to auto-approve discovered boards
  * approves them (listed, the employer notified) when they have enough India
  * jobs and don't post for other employers.
@@ -36,6 +44,12 @@ export async function discoverBoards(
   let created = 0;
   let approved = 0;
   let fetchError: FetchError | undefined;
+  let held: CrawlHeldError | undefined;
+  /** How many of a day's checks this run may do */
+  const share = async (name: string, perDay: number): Promise<number> =>
+    run.trigger === IngestTrigger.SCHEDULE
+      ? takeDue(name, perDay)
+      : takeNow(name, perDay, ASKED_FOR);
   const http: Record<string, number> = {};
   let bytes = 0;
   try {
@@ -44,8 +58,13 @@ export async function discoverBoards(
       // It files any ATS boards it finds under their own sources too.
       // Boards are approved as they're filed, when their source approves them
       // (never in a dry run)
-      const result = await fingerprintSeeds({ workDir, batch: 50, approve: !run.dryRun });
-      // The hourly website check holds the lock: its batch files (and approves)
+      const { discoveryWebsitesPerDay } = await getGlobalSettings();
+      const result = await fingerprintSeeds({
+        workDir,
+        batch: () => share(WEBSITE_CHECKS, discoveryWebsitesPerDay),
+        approve: !run.dryRun,
+      });
+      // Another website check holds the lock: its batch files (and approves)
       // boards itself; this run still approves those waiting, below
       if (result.skipped) {
         logger.info(`[ingest ${source.key} discover] ${result.skipped}: approving waiting boards`);
@@ -75,20 +94,25 @@ export async function discoverBoards(
         if (outcome === 'created') created++;
       }
     } else {
+      const { discoveryNameProbesPerDay } = await getGlobalSettings();
       created = await nameProbeBoards({
         sourceId: source.id,
         sourceKey: source.key,
         kind: source.kind,
         config: ctx.info.config,
         workDir,
+        batch: await share(namesPace(source.key), discoveryNameProbesPerDay),
       });
       found = created;
     }
   } catch (err) {
-    fetchError =
-      err instanceof FetchError
-        ? err
-        : new FetchError(err instanceof Error ? err.message : String(err), 'network_error');
+    if (isHeld(err)) held = err;
+    else {
+      fetchError =
+        err instanceof FetchError
+          ? err
+          : new FetchError(err instanceof Error ? err.message : String(err), 'network_error');
+    }
   }
 
   // Auto-approval, when the source asks for it (off by default).
@@ -119,11 +143,13 @@ export async function discoverBoards(
   }
 
   const finishedAt = new Date();
-  const status = fetchError
-    ? found > 0
-      ? IngestRunStatus.PARTIAL
-      : IngestRunStatus.FAILED
-    : IngestRunStatus.SUCCEEDED;
+  const status = held
+    ? IngestRunStatus.CANCELLED
+    : fetchError
+      ? found > 0
+        ? IngestRunStatus.PARTIAL
+        : IngestRunStatus.FAILED
+      : IngestRunStatus.SUCCEEDED;
   await prisma.jobIngestRun.update({
     where: { id: run.id },
     data: {
@@ -134,9 +160,9 @@ export async function discoverBoards(
       fetched: found,
       bytes: BigInt(bytes),
       httpSummary: http,
-      errorMessage: fetchError?.message ?? null,
+      errorMessage: fetchError?.message ?? held?.message ?? null,
       preview: { found, created, autoApproved: approved },
     },
   });
-  return { status, complete: !fetchError, errorMessage: fetchError?.message, fetchError };
+  return { status, complete: !fetchError && !held, errorMessage: fetchError?.message, fetchError };
 }

@@ -6,6 +6,7 @@ import type { RawJob, RawLocation } from '../types';
 import { locationText, locationsInIndia, placeVerdict } from '../geo/india-location';
 import { ashbyItem } from './ashby';
 import { readXmlFeed } from './xml-feed';
+import { isHeld } from '../http/held';
 import { AUTH_CREDENTIAL_FIELDS, authConfigSchema, authParts, withQuery } from '../mediums/auth';
 import { fieldMapSchema, type FieldMap } from '../mediums/field-map';
 import { oracleWorkplace } from './oracle-workplace';
@@ -881,8 +882,8 @@ async function workdaySitemap(
     let urls: Array<{ url: string; lastmod: string | null }>;
     try {
       urls = await read(moved);
-    } catch {
-      throw err;
+    } catch (second) {
+      throw isHeld(second) ? second : err;
     }
     ctx.log(
       `${named} answers with an error (the site has moved there when Workday says so): read ${moved} instead`

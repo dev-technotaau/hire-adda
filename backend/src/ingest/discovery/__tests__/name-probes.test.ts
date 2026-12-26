@@ -22,6 +22,7 @@ jest.mock('../../../config/logger', () => ({
   default: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
 jest.mock('../../../utils/distributed-lock', () => ({ withLock: jest.fn() }));
+jest.mock('../../../config/redis', () => ({ redis: {} }));
 jest.mock('../../http/client', () => ({ ingestHttp: {} }));
 jest.mock('../../connectors/registry', () => ({
   connectorFor: () => ({
@@ -40,6 +41,7 @@ jest.mock('../../notices/boards', () => ({ approveBoard: jest.fn() }));
 
 import { JobSourceKind } from '@prisma/client';
 import { FetchError } from '../../connectors/types';
+import { CrawlHeldError } from '../../http/held';
 import { PACED_PROBES, nameProbeBoards, probeUnanswered } from '../discover';
 
 /** A board read that fails at once with `err` */
@@ -98,6 +100,27 @@ describe('name probes', () => {
     await probe(JobSourceKind.LEVER);
     expect(markSeed).not.toHaveBeenCalled();
     expect(fetchBoard).toHaveBeenCalledTimes(1);
+  });
+
+  it('stop at a guess the engine held back, and leave that employer untried', async () => {
+    findSeeds
+      .mockResolvedValueOnce([seed('Alpha Labs'), seed('Beta Works'), seed('Gamma Co')])
+      .mockResolvedValue([]);
+    fetchBoard.mockImplementation((key: string) =>
+      fails(
+        key.startsWith('beta')
+          ? new CrawlHeldError('missing_pages', 'Discovery met 3000 missing pages today')
+          : NOT_FOUND
+      )
+    );
+    await probe(JobSourceKind.LEVER);
+    expect(markSeed.mock.calls.map(([args]) => args.where.id)).toEqual(['Alpha Labs']);
+    expect(fetchBoard.mock.calls.some(([key]) => String(key).startsWith('gamma'))).toBe(false);
+  });
+
+  it('try nobody when none is due', async () => {
+    await expect(probe(JobSourceKind.LEVER, { batch: 0 })).resolves.toBe(0);
+    expect(findSeeds).not.toHaveBeenCalled();
   });
 
   it("try only the employers Workable's India search listed, 20 a batch, a wait between guesses", async () => {

@@ -2,10 +2,12 @@
 # Ingest worker — Network Policy (external jobs engine)
 # Ingress: Prometheus only (metrics on 9464). Nothing else calls it.
 # Egress: postgres, pgbouncer, redis, opensearch, kafka, OTel, Loki, DNS, the
-# public internet on 80/443 — the engine reads employers' ATS APIs, feeds and
-# careers sites (HTTP for the odd feed that redirects to HTTPS) — and SMTP for
-# the employer notices. Private ranges stay closed: the HTTP client also refuses
-# them (SSRF guard).
+# crawler's proxy, our mail server (employer notices) and Google's APIs. The
+# rest of the internet is closed: every request to another site leaves by the
+# proxy on the crawler's own server (backend/src/utils/egress-proxy.ts;
+# infra/crawler-proxy), and so do R2, Cloudinary and IndexNow. Crawling from
+# this server got it suspended on 2 and 19 Nov 2026, and a third time is for
+# good, so no bug, setting or switch may be enough to do it again.
 # ============================================================
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -95,29 +97,58 @@ spec:
           protocol: UDP
         - port: 53
           protocol: TCP
-    # Sources on the public internet, plus the cloud data services the
-    # backend also uses (object storage, Kafka/Redis/Postgres when external).
+    # The crawler's proxy. Its address stands in three places, which a test keeps
+    # the same (backend/src/ingest/__tests__/network-rules.test.ts): here, in
+    # backend-policy.yaml, and on the website's /bot page
+    # (frontend/src/lib/crawler-addresses.ts).
     - to:
         - ipBlock:
-            cidr: 0.0.0.0/0
-            except:
-              - 10.0.0.0/8
-              - 172.16.0.0/12
-              - 192.168.0.0/16
+            cidr: 13.234.174.166/32
       ports:
-        - port: 443
+        - port: 3129
           protocol: TCP
-        - port: 80
-          protocol: TCP
-        # SMTP: the pre-listing notices go out from the worker (the mail
-        # server is reached at the host's public IP).
-        - port: 587
-          protocol: TCP
+    # Our mail server, reached at the host's public IP (mailserver-external)
+    - to:
+        - ipBlock:
+            cidr: 145.223.19.154/32
+      ports:
         - port: 465
           protocol: TCP
-        - port: 5432 # Neon PostgreSQL
-          protocol: TCP
-        - port: 12609 # Redis Cloud
-          protocol: TCP
-        - port: 13983 # Aiven Kafka
+    # Google's APIs: Remote Config (the engine's code switch), sign-in tokens and
+    # the Indexing API. These are the ranges of Google's own front ends:
+    # https://www.gstatic.com/ipranges/goog.json without cloud.json (what Google
+    # Cloud's customers use, which would let half the web in again). BigQuery
+    # answers in cloud.json's, so what goes there goes by Kafka and the API
+    # (backend/src/ingest/events.ts). Checked from here, 26 Dec 2026.
+    - to:
+        - ipBlock:
+            cidr: 64.233.160.0/19
+        - ipBlock:
+            cidr: 66.102.0.0/20
+        - ipBlock:
+            cidr: 66.249.64.0/19
+        - ipBlock:
+            cidr: 72.14.192.0/18
+        - ipBlock:
+            cidr: 74.125.0.0/16
+        - ipBlock:
+            cidr: 108.177.0.0/17
+        - ipBlock:
+            cidr: 142.250.0.0/15
+        - ipBlock:
+            cidr: 172.217.0.0/16
+        - ipBlock:
+            cidr: 172.253.0.0/16
+        - ipBlock:
+            cidr: 173.194.0.0/16
+        - ipBlock:
+            cidr: 192.178.0.0/15
+        - ipBlock:
+            cidr: 209.85.128.0/17
+        - ipBlock:
+            cidr: 216.58.192.0/19
+        - ipBlock:
+            cidr: 216.239.32.0/19
+      ports:
+        - port: 443
           protocol: TCP

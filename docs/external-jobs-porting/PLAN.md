@@ -1,6 +1,6 @@
 # External jobs engine: crawling from a separate IP
 
-Proposal, 23 Nov 2026, updated on 24 Nov 2026 with the decisions from the review response (`REVIEW-RESPONSE.md`), and on 23 Dec 2026 with the owner's decision to host the proxy on Amazon Lightsail instead of Oracle Cloud (section 5). Nothing here is built yet. Production numbers were read on 23 and 24 Nov 2026 (read-only); runs and metrics cover the period up to the engine's stop on 19 Nov.
+Proposal, 23 Nov 2026, updated on 24 Nov 2026 with the decisions from the review response (`REVIEW-RESPONSE.md`), and on 23 Dec 2026 with the owner's decision to host the proxy on Amazon Lightsail instead of Oracle Cloud (section 5). The owner gave the go-ahead on 26 Dec 2026, and phases 0 and 1 were built the same day: section 10 says what was built, what differs from this text, and what is left. Production numbers were read on 23 and 24 Nov 2026 (read-only); runs and metrics cover the period up to the engine's stop on 19 Nov.
 
 ## 1. Summary
 
@@ -489,7 +489,37 @@ For comparison, on a normal week (6–16 Nov), 404s were 1.3–3.5% of requests,
 - That log and the proxy's kept for 180 days.
 - At most one request a second to any one host.
 
-Nothing in this plan is waiting for a decision. Building it starts on the owner's go-ahead.
+Nothing in this plan is waiting for a decision.
+
+## 10. What was built (26 Dec 2026)
+
+The engine has stayed STOPPED throughout. It starts again only after the outside tests below, by the owner, for the one-week pilot.
+
+**Phase 0, the code.** All nine changes of section 6 and the request log. The eight limits are Settings values with ceilings far below November's numbers, so production's stored 60,000 website checks and 24,000 name probes no longer count, and the pilot's 50 and 0 apply by themselves.
+
+**Phase 1, the proxy.** `infra/crawler-proxy`: one script for the server, one to create it on Lightsail, one that checks its address, one that tests it, and a guide. In the code, `backend/src/utils/egress-proxy.ts`.
+
+**Where it differs from the text above:**
+
+- **Discovery is spread over the whole day,** not within each hour: every five minutes it takes what is due by the clock (8 in section 6). Nothing is caught up in a burst after a stop.
+- **Website checks may use three quarters of the 300 new websites** (225). The rest is for boards, logos and people, so an ordinary day stays under the 80% alert.
+- **Guessed domain endings went too:** a dead `acme.in` was also tried at `.com`, `.net` and others. Only Wikipedia is asked now.
+- **The worker's outside services** were traced from the code: it doesn't use Sentry. It reaches Google's APIs directly by Google's published ranges, our mail server directly, and R2, Cloudinary and IndexNow through the proxy, because they publish no ranges we could use. BigQuery answers at Google Cloud's addresses, which any customer can rent, so the engine's nightly figures go there by Kafka and the API.
+- **The client opens its own tunnel** instead of using undici's `ProxyAgent`, to tell a fault of the proxy from a fault of the site (a site is never blamed for ours), and to count the traffic.
+- **The community feed's link previews** leave by the proxy too: they use the crawler's name, and `/bot` says where that name comes from.
+- **Employer notices raise no alert at their limit:** 2,557 wait, so they fill every day for months.
+- **More than was asked:** the engine can't be started while the proxy doesn't work; External Jobs → Crawler Log finds requests by site and time; the Overview shows the proxy and each limit; a test fails if the worker's network rule is ever widened, or if the proxy's address differs between the rules and `/bot`.
+- **The request log lives in `crawler-log/`,** not under `ingest/`, whose files the private bucket deletes after 30 days.
+
+**The server, 27 Dec 2026.** Amazon Lightsail, Mumbai, at 13.234.174.166.
+
+- **On the $7 plan for now** (1 GB, 1 TB a month). AWS refused the new account the $12 one ("your account can not create an instance using this Lightsail plan size"). It is enough for the pilot: at November's worst rate the crawler would use 84% of its traffic. The owner asks AWS to lift the limit; the server then moves up with its address (`infra/crawler-proxy/README.md`, "Take the bigger plan").
+- **The address is fit:** all five India-only sites open, and none of five blocklists names it (Spamhaus included, each asked with a control).
+- **Tested from outside:** from the VPS it works with our password, and refuses no password, a wrong one, private addresses, the metadata service, other ports and mail; a site is told nothing of the VPS. From anywhere else no port answers. After a restart everything came back by itself. Our own client code, run against it, told each failure rightly.
+- **The metadata service is off.**
+- **Port 80 stays open on the proxy.** 18 boards have a plain-http address in their settings. Asked once each over https from the new server, seven answered and one refused us; three answer only over plain http (`educomp.com`, `compuageindia.com`, `rubybus.co.in`), and six addresses don't answer anyone, a home connection included. Discovery never uses plain http all the same.
+
+**Left, in order:** deploy with the engine stopped; confirm that Test connection leaves by the proxy and that the VPS asks nobody directly; the pilot (section 7), started by the owner. Then, whenever convenient: the $12 plan; the standby's account, tried once; the name `crawler.hireadda.in`.
 
 ## Sources
 

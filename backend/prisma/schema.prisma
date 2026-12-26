@@ -10203,6 +10203,22 @@ model IngestDiscoverySeed {
   @@index([workableListedAt])
 }
 
+/// Every website the crawler has contacted, one row each, so that one never
+/// contacted before counts toward the day's limit on new websites
+/// (backend/src/ingest/limits.ts): a registrable domain with all its hosts, a
+/// shared platform ("lever-api"), or one customer's address on a hosting service.
+model IngestWebsite {
+  site    String   @id
+  firstAt DateTime @default(now())
+  /// The IST day it counted toward ("2026-12-27"); null for those contacted
+  /// before the limit (backend/src/ingest/known-websites.ts)
+  day     String?
+  /// What it was first contacted for (backend/src/ingest/http/crawl-context.ts)
+  purpose String?
+
+  @@index([day])
+}
+
 /// An official page the government-notice change-watcher reads (free-routes
 /// §8, task 3.4): it flags new notice links for an editor; nothing on the page
 /// is turned into a job. Each domain's copyright terms are recorded (GIGW).

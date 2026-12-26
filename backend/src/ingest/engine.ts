@@ -8,6 +8,8 @@ import {
 import { prisma } from '../config/prisma';
 import logger from '../config/logger';
 import { isFeatureEnabled } from '../config/feature-flags';
+import { egressReady } from '../utils/egress-proxy';
+import { REQUEST_LOG_FULL, requestLogFits } from './http/request-log';
 import {
   getGlobalSettings,
   updateGlobalSettings,
@@ -25,8 +27,13 @@ import { ingestEngineState } from './metrics';
  *                 it off, nothing runs — not even dry runs.
  *   engine state  RUNNING: normal. PAUSED: the dispatcher starts nothing
  *                 new, runs in progress finish, a person's runs still go.
- *                 STOPPED: runs in progress are cancelled at their next
- *                 batch boundary and only dry runs and connection tests go.
+ *                 STOPPED: nothing more is asked of any site, at once
+ *                 (http/guard.ts): requests out are cut off, runs in progress
+ *                 end as cancelled, and only dry runs and connection tests go.
+ *   the proxy     requests leave by the crawler's own server or not at all
+ *                 (utils/egress-proxy.ts): while it can't be used, nothing
+ *                 starts. Stopping Squid there stops the crawler whatever the
+ *                 switches here say.
  *   infrastructure  scaling the ingest-worker Deployment to zero.
  */
 
@@ -62,7 +69,16 @@ export async function runAllowed(
     ];
     if (!byPerson.includes(trigger)) return { ok: false, reason: 'The engine is paused' };
   }
-  return { ok: true };
+  // What a partner pushed to us, or we hold already, needs no way out
+  if (trigger === IngestTrigger.PUSH || trigger === IngestTrigger.EVENT) return { ok: true };
+  return wayOut();
+}
+
+/** Whether the crawler can go out at all: by its proxy, with room to write down what it asks. */
+export function wayOut(): { ok: true } | { ok: false; reason: string } {
+  const proxy = egressReady();
+  if (!proxy.ok) return proxy;
+  return requestLogFits() ? { ok: true } : { ok: false, reason: REQUEST_LOG_FULL };
 }
 
 /** Publish the engine state as a metric (for the dashboard and alerts). */
@@ -120,7 +136,7 @@ export async function setEngineState(
     actorId
   );
   if (next === 'STOPPED') {
-    // Cancelled at each run's next batch boundary.
+    // The client stops asking at once; each run's row is closed as it ends.
     const res = await prisma.jobIngestRun.updateMany({
       where: { status: { in: [IngestRunStatus.RUNNING, IngestRunStatus.QUEUED] }, dryRun: false },
       data: { cancelRequested: true },

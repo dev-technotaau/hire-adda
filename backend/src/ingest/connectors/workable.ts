@@ -8,6 +8,7 @@ import type { BoardRef, RawJob, RawLocation } from '../types';
 import { isIndiaJob } from '../geo/india-location';
 import { detectJobBoard } from '../discovery/ats-fingerprints';
 import { normaliseSeedWebsite } from '../discovery/seed-website';
+import { isHeld } from '../http/held';
 import {
   FetchError,
   arr,
@@ -372,6 +373,7 @@ export const workableConnector: SourceConnector = {
     try {
       await seedFromIndiaSearch(ctx);
     } catch (err) {
+      if (isHeld(err)) throw err;
       ctx.log(`Workable's India search: ${err instanceof Error ? err.message : String(err)}`);
     }
     const feedUrl = str(ctx.info.config.discoveryFeedUrl) ?? WORKABLE_FEED_URL;

@@ -11009,6 +11009,16 @@ Anything else becomes an `AtsConnectRequest` and waits under External Jobs → B
 
 **Employer connections** (Boards → Employer connections, and a registered company's page in Companies; `ingest/admin/connections.ts`, `GET /connections`). Every board someone connected (`connectedBy`) and every feed Connect your ATS created (`licenceRef` `employer-connect:…`), with the company, the state (syncing, paused, disconnected, awaiting activation, board not found…), how it was shown to be theirs (at once on a verified domain, the website check, or the reviewer who approved it), who connected it and when, the last sync and error, and its live jobs. Boards keep their usual Run now, Pause and Resume. **Disconnect** (`POST /connections/boards|feeds/:id/disconnect` `{ reason }`, `boards.approve`, audit `ATS_CONNECTION_DISCONNECT`) does what the employer's own Disconnect does (`closeConnectedBoard` / `closeConnectedFeed`: paused, consent and key cleared, its live jobs `SUPPRESSED`). It also notes it on the board, emails the employer the reason (`atsDisconnectedByStaffEmail`), and marks the company's approvals for the board `REVOKED`, so connecting it again needs fresh proof or a new review. The company page also lists that company's connection requests, whatever their status. The super-admin team page links to it.
 
+**How the crawler reaches other sites** (26 Dec 2026). Crawling from the VPS got it suspended on 2 and 19 Nov 2026, and a third suspension is permanent. So every request the engine makes leaves from a server of its own on Amazon Lightsail, through a locked-down proxy (`infra/crawler-proxy`), or not at all.
+
+- **The way out** is `utils/egress-proxy.ts`: a tunnel for https, the full address for http, and TLS to the proxy that trusts its one certificate. With no usable setting in production nothing leaves, and a proxy that can't be reached is never got round. The ingest worker's network rule (§36.13.14) allows the proxy, Google and our mail server and nothing else, so its R2, Cloudinary and IndexNow calls go by the proxy too (`EGRESS_THROUGH_PROXY`).
+- **Before each request** the client (`ingest/http/client.ts`) asks `ingest/http/guard.ts`: does the engine let it, is there a proxy, can it be written down, has the day room? The engine's state is at most a second old, and a stop also cuts off requests already out. What is held back throws a `CrawlHeldError`: a run ends CANCELLED and its board stays due, and a website, name, link or logo stays as it was.
+- **The day's limits** (IST, `ingest/limits.ts`, all in Settings with low ceilings): 300 websites never contacted before (`IngestWebsite` keeps them all; counted before the DNS lookup, whoever asks; website checks may use three quarters), 3,000 missing pages met by discovery, 20 employer notices, and the link checks. Discovery is spread over the day, a few minutes apart (`ingest/discovery/pace.ts`), and no site gets more than one request a second.
+- **What a request is for** travels with it (`crawlAs`, `ingest/http/crawl-context.ts`): a board, discovery, a link check, a person's test… It decides which limits count it, whether a stop holds it back, and what the log says.
+- **Every request is logged** (`ingest/http/request-log.ts`): time, address without credentials, answer, size, purpose. Stored in the private bucket under `crawler-log/` every five minutes, one file a day, for 180 days. Super-admins search them by site and time in External Jobs → **Crawler Log** (`GET /crawl-requests`).
+- **Watching:** a page of ours is fetched through the proxy every minute (`ingest/http/proxy-watch.ts`). The Overview shows the proxy, its month's traffic and each limit; the engine starts only while the proxy works. Alerts and what to do: `infra/runbooks/alerts.md`, `infra/EXTERNAL-JOBS-RUNBOOK.md`.
+- `/bot` and `/bot/ips.json` publish the one address the crawler comes from (`frontend/src/lib/crawler-addresses.ts`).
+
 `backend/src/services/curated.service.ts` caches every public read in Redis for **300 seconds**, under `curated:slug:{slug}` for single reads and `curated:{type}:{f|a}-{limit}` for type listings, because a listing page can trigger hundreds of these.
 
 | Public endpoint                        | Cache                                                            | Returns                                                                                                                      |
@@ -21237,7 +21247,7 @@ the audit log; the read-only requests sent as POST, such as previews and checks,
 | `/schedule`, `/schedule/plan`                         | The calendar, and times for spreading posts out                                                                                                                                                                                                                                                                                          |
 | `/editor`                                             | What the form needs from Settings, and saved publishers                                                                                                                                                                                                                                                                                  |
 | `/media…`                                             | Uploads                                                                                                                                                                                                                                                                                                                                  |
-| `/smart-fill`, `/link-preview`                        | Reading a pasted message; a link's card. Previews run one at a time across all pods, with up to 3 redirects, checked as outgoing webhooks are (§14.10), and a limit for each person. They use HireAddaBot's name, so they follow robots.txt, Crawl-delay and the crawler's pauses for each site (`ingest/http`), as the `/bot` page says |
+| `/smart-fill`, `/link-preview`                        | Reading a pasted message; a link's card. Previews run one at a time across all pods, with up to 3 redirects, checked as outgoing webhooks are (§14.10), and a limit for each person. They use HireAddaBot's name, so they follow robots.txt, Crawl-delay and the crawler's pauses for each site (`ingest/http`), leave from the crawler's own server and are in its log, as the `/bot` page says |
 | `/batches…`                                           | Bulk Post                                                                                                                                                                                                                                                                                                                                |
 | `/reports…`, `/posts/:id/removal`, `/blocked…`        | Reports, removing details, and blocked contacts                                                                                                                                                                                                                                                                                          |
 | `/publishers…`, `/insights…`, `/settings`, `/storage` | Saved publishers, Insights, Settings and the storage report                                                                                                                                                                                                                                                                              |
@@ -52536,7 +52546,7 @@ Its ten groups, in sidebar order:
 | **Support**              | Support Tickets, Ticket Analytics, Email Templates                                                                                                                                                                             |
 | **WhatsApp**             | Inbox, Templates, Contacts, Platform Users, Campaigns, Analytics, Settings                                                                                                                                                     |
 | **Email**                | Inbox, Mailbox, Templates, Campaigns, Contacts, Sets, Platform Users, Analytics, Suppression, Unsubscribes, Settings                                                                                                           |
-| **External Jobs**        | Overview, Routes, Sources, Boards, Schedules, Runs & Logs, Warehouse, Review, Duplicates, Live Jobs, Applicants, Change Feed, Employer Notices, Companies, Rules, Government Notices, Reports & Takedowns, Analytics, Settings |
+| **External Jobs**        | Overview, Routes, Sources, Boards, Schedules, Runs & Logs, Crawler Log, Warehouse, Review, Duplicates, Live Jobs, Applicants, Change Feed, Employer Notices, Companies, Rules, Government Notices, Reports & Takedowns, Analytics, Settings |
 | **Billing**              | `superAdminBillingNav`, made from `BILLING_ADMIN_PAGES` — all 19 billing pages (§29.1.3)                                                                                                                                       |
 | **Platform**             | Audit Logs, Reports, Feature Flags, System Config                                                                                                                                                                              |
 
@@ -62217,8 +62227,8 @@ those routes already have authentication, CSRF and Zod validation of their own.
 
 ### 36.13 Network policies
 
-`infra/k8s/security/network-policies/` holds thirteen `networking.k8s.io/v1`
-NetworkPolicy objects, all in the `hire-adda` namespace, applied together by
+`infra/k8s/security/network-policies/` holds the `networking.k8s.io/v1`
+NetworkPolicy objects of the `hire-adda` namespace (the main ones below), applied together by
 `kubectl apply -f infra/k8s/security/network-policies/` (from the
 `hire-adda-security` ArgoCD Application, `path: infra/k8s/security`). They compose
 additively on top of one deny-everything baseline: a pod may do only what some
@@ -62239,6 +62249,7 @@ policy explicitly names.
 | 11  | `db-backup-netpol`           | `app: db-backup`                             | Egress          |
 | 12  | `redis-backup-netpol`        | `app: redis-backup`                          | Egress          |
 | 13  | `opensearch-snapshot-netpol` | `app: opensearch-snapshot`                   | Egress          |
+| 14  | `ingest-worker-netpol`       | `app: ingest-worker`                         | Ingress, Egress |
 
 Cross-namespace rules select on the automatic
 `kubernetes.io/metadata.name` label, so `ingress-nginx`, `monitoring` and `logging`
@@ -62349,6 +62360,7 @@ proxy.
 | `monitoring` namespace                                             | TCP 4318 (OTLP/HTTP), 4317 (OTLP/gRPC), 9090 (Prometheus) |
 | `logging` namespace                                                | TCP 3100 (Loki)                                           |
 | anywhere (`to: []`)                                                | UDP 53, TCP 53                                            |
+| the crawler's proxy (one address, §36.13.14)                       | TCP 3129                                                  |
 | `0.0.0.0/0` except `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` | TCP 443, 587, 465, 5432, 12609, 13983                     |
 
 The last row is the external allowance: 443 for every third-party API (Cloudinary,
@@ -62486,9 +62498,23 @@ No 443 rule is needed because this job only _triggers_ the snapshot through the
 OpenSearch API; the actual upload to R2 is performed by the OpenSearch nodes
 themselves, which is what their own `TCP 443 to []` egress rule covers (§36.13.9).
 
-#### 36.13.14 Reading the policy set as a whole
+#### 36.13.14 `ingest-worker-netpol`
 
-Three patterns run through all thirteen:
+**Ingress** — TCP 9464 (metrics) from the `monitoring` namespace.
+
+**Egress** — the stores and telemetry inside the cluster, DNS, and only three things outside it (26 Dec 2026):
+
+| Destination                                             | Ports    | For                                                        |
+| ------------------------------------------------------- | -------- | ---------------------------------------------------------- |
+| the crawler's proxy, one address                        | TCP 3129 | every request to another site; R2, Cloudinary and IndexNow |
+| the host's public address                               | TCP 465  | our mail server: employer notices                          |
+| Google's own front ends (`goog.json` less `cloud.json`) | TCP 443  | Remote Config, sign-in tokens, the Indexing API            |
+
+The open internet is closed to it on purpose: crawling from this server got it suspended twice, and no bug, setting or switch may be enough to do it again. BigQuery answers at Google Cloud's addresses, so the engine's figures go there by Kafka and the API (`ingest/events.ts`). `backend/src/ingest/__tests__/network-rules.test.ts` fails if the rule is widened, or if the proxy's address differs between this policy, `backend-netpol` and the `/bot` page.
+
+#### 36.13.15 Reading the policy set as a whole
+
+Three patterns run through them:
 
 1. **DNS is re-granted individually.** Because `default-deny-all` covers egress, every
    policy that needs name resolution declares `to: []` on port 53. The data stores
@@ -62535,7 +62561,7 @@ path.
 | Which host actually blocks with the WAF?              | Only `api.hireadda.in` (`api-ingress` re-declares `SecRuleEngine On`); the global engine is `DetectionOnly`                                                                                                   |
 | Why is `proxy-buffer-size` 16k on `frontend-ingress`? | The BFF login response writes 5 `Set-Cookie` headers (~5 KB total) and blows past ingress-nginx's 4 KB default → "upstream sent too big header" → 502 on **successful** logins only                           |
 | Why sticky sessions on `frontend-ingress`?            | The BFF refresh mutex is module-level (per-pod); without affinity, concurrent refreshes across two pods rotate the refresh token twice and the backend revokes the family                                     |
-| What must change when the VPS IP changes?             | `infra/k8s/apps/roundcube/mailserver-external.yaml` (Endpoints `addresses[0].ip`) **and** `infra/k8s/security/network-policies/roundcube-policy.yaml` (egress `ipBlock.cidr`)                                 |
+| What must change when the VPS IP changes?             | `infra/k8s/apps/roundcube/mailserver-external.yaml` (Endpoints `addresses[0].ip`) **and** `infra/k8s/security/network-policies/roundcube-policy.yaml` and `ingest-worker-policy.yaml` (egress `ipBlock.cidr`), **and** the crawler's proxy, which lets in that one address (`VPS_ADDRESS` in `infra/crawler-proxy/setup.sh`, and Lightsail's firewall)                                 |
 | Where is basic auth for `logs.hireadda.in`?           | The in-cluster nginx pod: `auth_basic "HireAdda Logs"` against `/etc/nginx/.htpasswd`, mounted from Secret `nginx-htpasswd`                                                                                   |
 | How do I roll out an nginx ConfigMap edit?            | Bump `configmap/nginx-config-version` in `infra/k8s/apps/nginx/deployment.yaml` — subPath ConfigMap mounts do not hot-reload                                                                                  |
 | What is the maximum email size, end to end?           | 25 MB — `POSTFIX_MESSAGE_SIZE_LIMIT=26214400`, `ROUNDCUBEMAIL_UPLOAD_MAX_FILESIZE=25M`, `client_max_body_size 25m`, `proxy-body-size: 25m`                                                                    |

@@ -4,13 +4,17 @@ import net from 'net';
 import zlib from 'zlib';
 import * as cheerio from 'cheerio';
 import { circuitOpenUntil } from '../ingest/http/circuit';
+import type { CrawlContext } from '../ingest/http/crawl-context';
+import { mayAsk } from '../ingest/http/guard';
 import { BOT_FROM, BOT_USER_AGENT } from '../ingest/http/identity';
 import { bucketFor, getCooldown, reserveSlot, setCooldown, sleep } from '../ingest/http/pacing';
+import { logRequest } from '../ingest/http/request-log';
 import { checkRobots, type RobotsFetcher } from '../ingest/http/robots';
 import { decodeEntities } from '../ingest/pipeline/text';
 import { AppError } from '../middleware/error';
 import { checkUrlShape, resolvePublicAddress } from '../services/webhooks/url-safety';
 import { acquireLock, releaseLock } from '../utils/distributed-lock';
+import { egressAgent, egressState } from '../utils/egress-proxy';
 import type { Actor } from './access';
 import { communityAudit } from './audit';
 import { CONTENT_LIMITS } from './content';
@@ -35,13 +39,17 @@ import { storePicture } from './uploads';
  * (the /bot page), with the same code. It follows robots.txt, waits its turn
  * with each site (longer for a Crawl-delay), and leaves alone a site that
  * has blocked the crawler or asked it to wait. Each site's robots.txt and
- * turns are shared with the crawler.
+ * turns are shared with the crawler. It leaves from the crawler's own server
+ * too (utils/egress-proxy.ts), never from ours: /bot says which address our
+ * requests come from. A site never asked before counts among the day's new
+ * websites, and each request is in the crawler's log.
  *
  * The address is one that someone typed, so it must never reach our own
  * network. Every address, and every redirect (3 at most), goes through the
  * checks for outgoing webhooks (services/webhooks/url-safety.ts): HTTPS on
- * its usual port, public addresses only, and the connection goes to the
- * address that was checked.
+ * its usual port, public addresses only. The proxy looks the name up itself
+ * and refuses any address that isn't public; without a proxy (a development
+ * machine) the connection goes to the address that was checked.
  */
 
 const MAX_REDIRECTS = 3;
@@ -58,6 +66,8 @@ const LOCK_SECONDS = 60;
 const LOCK_WAIT_MS = 6_000;
 /** No request starts after this long, so a preview always ends before its lock does */
 const PREVIEW_MS = 40_000;
+/** Staff wait for it: it goes whatever the engine's state (http/crawl-context.ts) */
+const CRAWL: CrawlContext = { purpose: 'preview', person: true };
 
 interface Answer {
   status: number;
@@ -68,7 +78,10 @@ interface Answer {
   body: Buffer;
 }
 
-/** One GET, to the address that was checked. Null when it fails or takes too long. */
+/**
+ * One GET through the crawler's proxy, or, with no proxy, to the address that
+ * was checked. Null when it fails or takes too long.
+ */
 function getPinned(args: {
   url: URL;
   address: string;
@@ -79,6 +92,7 @@ function getPinned(args: {
   cut: boolean;
 }): Promise<Answer | null> {
   const host = args.url.hostname.replace(/^\[|\]$/g, '');
+  const direct = egressState().mode === 'direct';
   return new Promise((resolve) => {
     let settled = false;
     const finish = (answer: Answer | null) => {
@@ -95,7 +109,7 @@ function getPinned(args: {
         port: 443,
         path: `${args.url.pathname || '/'}${args.url.search}`,
         method: 'GET',
-        agent: false,
+        agent: direct ? false : egressAgent(),
         ...(net.isIP(host) ? {} : { servername: host }),
         headers: {
           // Our own name, with the page that explains it: never a browser's
@@ -106,14 +120,18 @@ function getPinned(args: {
           'Accept-Language': 'en-IN,en;q=0.9,hi;q=0.8',
         },
         // Connect to the address that was checked, whatever DNS says now
-        lookup: ((
-          _hostname: string,
-          options: { all?: boolean },
-          callback: (...a: unknown[]) => void
-        ) => {
-          if (options?.all) callback(null, [{ address: args.address, family: args.family }]);
-          else callback(null, args.address, args.family);
-        }) as unknown as typeof dns.lookup,
+        ...(direct
+          ? {
+              lookup: ((
+                _hostname: string,
+                options: { all?: boolean },
+                callback: (...a: unknown[]) => void
+              ) => {
+                if (options?.all) callback(null, [{ address: args.address, family: args.family }]);
+                else callback(null, args.address, args.family);
+              }) as unknown as typeof dns.lookup,
+            }
+          : {}),
       },
       (res) => {
         const answer = (body: Buffer): Answer => ({
@@ -199,6 +217,12 @@ interface Ask {
 async function ask(address: string, opts: Ask): Promise<{ url: URL; answer: Answer } | null> {
   const shape = checkUrlShape(address.replace(/^http:\/\//i, 'https://'));
   if (!shape.ok) return null;
+  try {
+    await mayAsk(shape.url.hostname, CRAWL);
+  } catch {
+    // The day's new websites are used up, or nothing can be written down: not asked
+    return null;
+  }
   const to = await resolvePublicAddress(shape.url.hostname);
   if (!to.ok) return null;
 
@@ -211,6 +235,7 @@ async function ask(address: string, opts: Ask): Promise<{ url: URL; answer: Answ
   await sleep(wait);
 
   const { accept, maxBytes, cut } = opts;
+  const sent = new Date();
   const answer = await getPinned({
     url: shape.url,
     address: to.address,
@@ -219,6 +244,18 @@ async function ask(address: string, opts: Ask): Promise<{ url: URL; answer: Answ
     maxBytes,
     cut,
   });
+  logRequest(
+    {
+      at: sent,
+      method: 'GET',
+      url: shape.url.href,
+      status: answer?.status ?? 0,
+      bytes: answer?.body.length ?? 0,
+      ms: Date.now() - sent.getTime(),
+      error: answer ? undefined : 'no answer',
+    },
+    CRAWL
+  );
   if (!answer) return null;
   if (answer.status === 429 || answer.status === 503) {
     const asked = retryAfterMs(answer.retryAfter, Date.now());

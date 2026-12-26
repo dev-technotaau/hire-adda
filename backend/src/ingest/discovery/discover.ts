@@ -4,6 +4,7 @@ import { prisma } from '../../config/prisma';
 import logger from '../../config/logger';
 import { withLock } from '../../utils/distributed-lock';
 import { ingestHttp } from '../http/client';
+import { isHeld, type CrawlHeldError } from '../http/held';
 import { connectorFor, legalGate } from '../connectors/registry';
 import { FetchError, type FetchContext } from '../connectors/types';
 import type { BoardRef, RawJob } from '../types';
@@ -24,6 +25,7 @@ import {
 } from './careers-site';
 import { fingerprintWebsite, type FingerprintResult } from './fingerprint';
 import { slugVariants } from './names';
+import { takeDue } from './pace';
 
 /**
  * Board discovery v1 (task 1.8; free-routes §4.7)
@@ -144,7 +146,8 @@ function silentContext(info: FetchContext['info'], workDir: string): FetchContex
 /**
  * Read a board once to count its India jobs (and those posted within the
  * window). `unanswered` says why the platform gave no answer at all
- * (probeUnanswered): nothing is known about the board then.
+ * (probeUnanswered): nothing is known about the board then. A request the
+ * engine held back throws (http/held.ts).
  */
 export async function probeBoardCounts(
   kind: JobSourceKind,
@@ -210,6 +213,7 @@ export async function probeBoardCounts(
     }
     return { found: true, total, india, freshIndia, displayName };
   } catch (err) {
+    if (isHeld(err)) throw err;
     const unanswered = probeUnanswered(err);
     return {
       found: false,
@@ -296,14 +300,14 @@ export async function upsertDiscoveredBoard(
 }
 
 /**
- * Websites checked at once: each is its own host, paced by the engine's HTTP
- * client. A check takes 5–60 seconds (a careers site's sitemap pages), so at 4
- * an hour's batch of 1,000 didn't finish within the hour, the next hours were
- * skipped, and 3,263 were done in the day to 18 Nov 2026 against 24,000 allowed.
- * At 16, about 50,000–70,000 a day.
+ * Websites checked at once. A batch is one or two now (discovery/pace.ts); at 16
+ * at once, 10,000 unrelated websites a day saw the same address, and the server
+ * was suspended for it (19 Nov 2026).
  */
-const FINGERPRINT_PARALLEL = 16;
+const FINGERPRINT_PARALLEL = 2;
 const FINGERPRINT_LOCK = 'ingest:discovery-fingerprint';
+/** A check that hangs longer than this lost its worker: the next look may start */
+const FINGERPRINT_LOCK_S = 30 * 60;
 /** A website is checked again after this long, whatever it answered last time. */
 const RECHECK_MS = 30 * 86_400_000;
 
@@ -583,14 +587,17 @@ async function eachLimit<T>(
  * or Zoho Recruit gets a careers-site board reading the platform's
  * list of its jobs; one with no ATS a running source reads, a careers-site
  * board when its careers site lists jobs the reader can read (D31;
- * careers-site.ts), unless it opted out. Hourly, a batch at a time (Settings →
- * website checks a day), a few websites at once; one batch runs at a time, so
- * a slow one is never doubled by the next. A check that fails in our own code
- * is recorded as `error` with its message (it used to read as `unreachable`,
- * hiding bugs among dead websites), and logged.
+ * careers-site.ts), unless it opted out. The websites due by the clock every
+ * five minutes (discovery/pace.ts; Settings → website checks a day); one batch
+ * runs at a time, so a slow one is never doubled by the next. A check that
+ * fails in our own code is recorded as `error` with its message (it used to
+ * read as `unreachable`, hiding bugs among dead websites), and logged. A check
+ * the engine holds back (a stop, a daily limit) ends the batch, and its website
+ * stays due: `held` says why.
  */
 export async function fingerprintSeeds(opts: {
-  batch?: number;
+  /** How many, or what says how many once no other batch runs (what is due by the clock) */
+  batch: number | (() => Promise<number>);
   workDir: string;
   /** Approve boards found for sources that approve them (never in a dry run) */
   approve?: boolean;
@@ -600,10 +607,14 @@ export async function fingerprintSeeds(opts: {
   careersSites: number;
   approved?: number;
   skipped?: string;
+  held?: string;
 }> {
-  const done = await withLock(FINGERPRINT_LOCK, 2 * 60 * 60, () =>
-    fingerprintBatch(opts.batch ?? 150, opts.workDir, opts.approve ?? true)
-  );
+  const done = await withLock(FINGERPRINT_LOCK, FINGERPRINT_LOCK_S, async () => {
+    // Asked under the lock: what is due while another batch runs stays due
+    const batch = typeof opts.batch === 'number' ? opts.batch : await opts.batch();
+    if (batch <= 0) return { seeds: 0, boards: 0, careersSites: 0, skipped: 'None is due yet' };
+    return fingerprintBatch(batch, opts.workDir, opts.approve ?? true);
+  });
   return (
     done ?? { seeds: 0, boards: 0, careersSites: 0, skipped: 'Another website check is running' }
   );
@@ -613,7 +624,13 @@ async function fingerprintBatch(
   batch: number,
   workDir: string,
   mayApprove: boolean
-): Promise<{ seeds: number; boards: number; careersSites: number; approved: number }> {
+): Promise<{
+  seeds: number;
+  boards: number;
+  careersSites: number;
+  approved: number;
+  held?: string;
+}> {
   const sources = await prisma.jobSource.findMany({
     where: {
       kind: { in: Object.values(ATS_SOURCE_KIND) as JobSourceKind[] },
@@ -669,19 +686,23 @@ async function fingerprintBatch(
         ...(careers && careersRoute ? [{ ...careers, route: careersRoute }] : []),
       ])
     : new Map<string, number>();
+  let seeds = 0;
   let boards = 0;
   let careersSites = 0;
   let approved = 0;
+  let held: CrawlHeldError | null = null;
   const approve = async (sourceId: string, boardKey: string) => {
     if (await approveIfAllowed(sourceId, boardKey, approving)) approved++;
   };
   await eachLimit(due, FINGERPRINT_PARALLEL, async (seed) => {
+    if (held) return;
     try {
       let result: FingerprintResult;
       let crashed: string | null = null;
       try {
         result = await fingerprintWebsite(ingestHttp, seed.website!);
       } catch (err) {
+        if (isHeld(err)) throw err;
         // Our own code failed, not the website: told apart, and seen
         crashed = errorText(err);
         logger.warn('Discovery: a website check failed in our code', {
@@ -757,6 +778,7 @@ async function fingerprintBatch(
           atsHosts: atsHostCandidates(result.ats.filter((r) => !readable(r.ats))),
           indiaDefault: seed.scope === 'INDIA',
         }).catch((err: unknown) => {
+          if (isHeld(err)) throw err;
           crashed = errorText(err);
           logger.warn('Discovery: a careers-site check failed in our code', {
             seed: seed.name,
@@ -793,6 +815,7 @@ async function fingerprintBatch(
             : {}),
         },
       });
+      seeds++;
       if (site && careers) {
         const outcome = await upsertDiscoveredBoard(careers.id, {
           boardKey: site.boardKey,
@@ -846,6 +869,11 @@ async function fingerprintBatch(
         if (outcome !== 'skipped') await approve(source.id, ref.board);
       }
     } catch (err) {
+      // Nothing was learned of this employer: it stays due, and so do the rest
+      if (isHeld(err)) {
+        held ??= err;
+        return;
+      }
       // One employer's trouble (a database error) never stops the batch.
       logger.warn('Discovery could not check an employer', {
         seed: seed.name,
@@ -858,7 +886,9 @@ async function fingerprintBatch(
       approved,
     });
   }
-  return { seeds: due.length, boards, careersSites, approved };
+  const why = (held as CrawlHeldError | null)?.message;
+  if (why) logger.info(`Discovery held back: ${why}`);
+  return { seeds, boards, careersSites, approved, ...(why ? { held: why } : {}) };
 }
 
 /**
@@ -866,9 +896,10 @@ async function fingerprintBatch(
  * the public API. A board that answers with jobs is filed as a candidate,
  * with its India counts. Paced by the HTTP client, a batch per run; some
  * platforms more slowly, and only for the employers they list (PACED_PROBES).
- * A guess the platform doesn't answer (a 429, an open circuit) ends the batch
- * and leaves that employer untried: on 17 Nov 2026 Workable's refusals marked
- * about 1,225 employers as tried that it was never asked about.
+ * A guess the platform doesn't answer (a 429, an open circuit), or that the
+ * engine holds back (a stop, a daily limit), ends the batch and leaves that
+ * employer untried: on 17 Nov 2026 Workable's refusals marked about 1,225
+ * employers as tried that it was never asked about.
  */
 export async function nameProbeBoards(args: {
   sourceId: string;
@@ -876,17 +907,17 @@ export async function nameProbeBoards(args: {
   kind: JobSourceKind;
   config: Record<string, unknown>;
   workDir: string;
-  batch?: number;
+  batch: number;
   /** The wait between a paced platform's guesses (tests) */
   gapMs?: number;
   /** Sources that approve what discovery files (autoApprovingSources): a board found is approved at once */
   approving?: Map<string, number>;
 }): Promise<number> {
-  if (!NAME_PROBE_KINDS.has(args.kind)) return 0;
+  if (!NAME_PROBE_KINDS.has(args.kind) || args.batch <= 0) return 0;
   const variants =
     args.kind === JobSourceKind.PERSONIO || args.kind === JobSourceKind.BREEZY ? 1 : 2;
   const paced = PACED_PROBES[args.kind];
-  const take = Math.min(args.batch ?? 100, paced?.seedsPerBatch ?? Number.POSITIVE_INFINITY);
+  const take = Math.min(args.batch, paced?.seedsPerBatch ?? Number.POSITIVE_INFINITY);
   const gapMs = args.gapMs ?? paced?.gapMs ?? 0;
   const pending: Prisma.IngestDiscoverySeedWhereInput = {
     NOT: { probedKinds: { has: args.kind } },
@@ -917,7 +948,14 @@ export async function nameProbeBoards(args: {
     for (const guess of slugVariants(seed.name).slice(0, variants)) {
       if (gapMs > 0 && guesses > 0) await sleep(gapMs);
       guesses++;
-      const counts = await probeBoardCounts(args.kind, guess, args, args.workDir);
+      let counts: Awaited<ReturnType<typeof probeBoardCounts>>;
+      try {
+        counts = await probeBoardCounts(args.kind, guess, args, args.workDir);
+      } catch (err) {
+        if (!isHeld(err)) throw err;
+        unanswered = err.message;
+        break;
+      }
       if (counts.unanswered) {
         unanswered = counts.unanswered;
         break;
@@ -955,16 +993,20 @@ export async function nameProbeBoards(args: {
   return created;
 }
 
+/** The pace of a source's name probes (discovery/pace.ts) */
+export const namesPace = (sourceKey: string): string => `names:${sourceKey}`;
+
 /**
  * Name probes for every running source whose ATS answers a name guess (the
- * hourly `discovery-name-probes` housekeeping; owner decision, 5 Nov 2026).
- * They used to run only inside each source's weekly discovery run, 100 seeds a
- * week, so 200 of 6,414 seeds had been tried. A source is skipped as its own
- * run would be: not ACTIVE, its route paused, or its legal gate closed (a
- * Greenhouse without its clearance). One batch per source at a time.
+ * `discovery-name-probes` housekeeping; owner decision, 5 Nov 2026): the names
+ * due by the clock, at most `perDay` a day for each ATS (100, owner decision,
+ * 23 Nov 2026; it was 24,000 when the server was suspended). A source is
+ * skipped as its own run would be: not ACTIVE, its route paused, or its legal
+ * gate closed (a Greenhouse without its clearance). One batch per source at a
+ * time.
  */
 export async function probeNamesForAll(args: {
-  perSource: number;
+  perDay: number;
   workDir: string;
 }): Promise<{ sources: number; boards: number; skipped: string[] }> {
   const sources = await prisma.jobSource.findMany({
@@ -984,14 +1026,15 @@ export async function probeNamesForAll(args: {
       continue;
     }
     try {
-      const created = await withLock(`ingest:discovery-probe:${source.id}`, 2 * 60 * 60, () =>
+      const created = await withLock(`ingest:discovery-probe:${source.id}`, 30 * 60, async () =>
         nameProbeBoards({
           sourceId: source.id,
           sourceKey: source.key,
           kind: source.kind,
           config: (source.config ?? {}) as Record<string, unknown>,
           workDir: args.workDir,
-          batch: args.perSource,
+          // Under the lock: what is due while its last batch still runs stays due
+          batch: await takeDue(namesPace(source.key), args.perDay),
           approving,
         })
       );

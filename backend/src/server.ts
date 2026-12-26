@@ -98,6 +98,9 @@ const startServer = async () => {
       // anyway, but closed it leaves no half-written temp files
       const { closeSharedBrowser } = await import('./utils/shared-browser');
       await closeSharedBrowser().catch(() => undefined);
+      // Requests staff made to other sites (Test connection, a link's preview)
+      const { closeRequestLog } = await import('./ingest/http/request-log');
+      await closeRequestLog();
 
       clearTimeout(forceExit);
       logger.info('All connections closed. Exiting.');

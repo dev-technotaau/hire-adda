@@ -6,6 +6,7 @@ import {
   ExternalJobState,
   IngestOperation,
   IngestRunStatus,
+  IngestTrigger,
   JobBoardStatus,
   JobSourceStatus,
   type JobIngestRun,
@@ -14,6 +15,9 @@ import { prisma } from '../../config/prisma';
 import logger from '../../config/logger';
 import { acquireLock, releaseLock, renewLock } from '../../utils/distributed-lock';
 import { ingestHttp } from '../http/client';
+import { crawlAs, type CrawlContext } from '../http/crawl-context';
+import { heldForToday, isHeld, type CrawlHeldError } from '../http/held';
+import { tomorrowIst } from '../ist';
 import { FetchError, type FetchContext } from '../connectors/types';
 import { legalGate } from '../connectors/registry';
 import { activateIfMarked } from '../activation';
@@ -61,9 +65,11 @@ import { publishRunSummary } from '../events';
  * run lasts). The run checks the switches (code master, engine state, the
  * legal gate, source, route and board status), then does its operation:
  * a fetch through the pipeline in batches of 200, discovery, the expiry
- * check or the removal sweep. A stop or cancel takes effect at the next
- * batch. The run row keeps every count, the HTTP summary, the reject counts
- * and, for dry runs, the preview.
+ * check or the removal sweep. A stop takes effect at once: the client asks
+ * nothing more (http/guard.ts), and the run ends CANCELLED, as one a daily
+ * limit or the crawler's proxy held back does. A cancel of one run takes effect
+ * at its next batch. The run row keeps every count, the HTTP summary, the
+ * reject counts and, for dry runs, the preview.
  */
 
 const BATCH = 200;
@@ -255,6 +261,8 @@ async function startRun(runId: string, lane: RunLane, priority: number): Promise
     const allowed = await runAllowed(run.trigger, run.dryRun);
     if (!allowed.ok) {
       await finishRun(run, { status: IngestRunStatus.CANCELLED, errorMessage: allowed.reason });
+      // Its turn came while nothing may start (a stop, no proxy): not read, so still due
+      if (run.boardId && run.trigger === IngestTrigger.SCHEDULE) await dueAgain(run.boardId);
       return;
     }
     ctx = await loadRunContext(run);
@@ -268,21 +276,7 @@ async function startRun(runId: string, lane: RunLane, priority: number): Promise
       await finishRun(run, { status: IngestRunStatus.CANCELLED, errorMessage: gate });
       return;
     }
-    let outcome: RunOutcome;
-    switch (run.operation) {
-      case IngestOperation.DISCOVER:
-        outcome = await discoverBoards(ctx, workDir);
-        break;
-      case IngestOperation.CHECK_EXPIRY:
-        outcome = await checkExpiry(ctx);
-        break;
-      case IngestOperation.REMOVE:
-        outcome = await removeSweep(ctx);
-        break;
-      default:
-        outcome = await fetchRun(ctx, workDir);
-        break;
-    }
+    const outcome = await crawlAs(crawlFor(ctx), () => operate(ctx!, workDir));
     run = (await prisma.jobIngestRun.findUnique({ where: { id: runId } }))!;
     await afterRun(ctx, run, outcome);
     ingestRunsTotal.inc({
@@ -312,6 +306,41 @@ async function startRun(runId: string, lane: RunLane, priority: number): Promise
     await releaseLock(lockKey, lock);
     fs.rmSync(workDir, { recursive: true, force: true });
   }
+}
+
+/** A board that wasn't read stays due: first in line when the way is clear, or tomorrow. */
+async function dueAgain(boardId: string, at: Date = new Date()): Promise<void> {
+  await prisma.jobSourceBoard.update({ where: { id: boardId }, data: { nextRunAt: at } });
+}
+
+/** The run's operation. */
+function operate(ctx: RunContext, workDir: string): Promise<RunOutcome> {
+  switch (ctx.run.operation) {
+    case IngestOperation.DISCOVER:
+      return discoverBoards(ctx, workDir);
+    case IngestOperation.CHECK_EXPIRY:
+      return checkExpiry(ctx);
+    case IngestOperation.REMOVE:
+      return removeSweep(ctx);
+    default:
+      return fetchRun(ctx, workDir);
+  }
+}
+
+/** What the run's requests are for (http/crawl-context.ts): the limits, the stop and the log. */
+function crawlFor(ctx: RunContext): CrawlContext {
+  const { run, source, info } = ctx;
+  const discovering = run.operation === IngestOperation.DISCOVER;
+  return {
+    purpose: discovering ? 'discovery' : run.dryRun ? 'test' : 'board',
+    // A dry run is asked for by someone, and goes while the engine is stopped
+    person: run.dryRun,
+    // PAUSED lets a board's run finish what it began
+    finishWhenPaused: !discovering,
+    source: source.key,
+    runId: run.id,
+    secrets: Object.values(info.credentials ?? {}).filter((v): v is string => Boolean(v)),
+  };
 }
 
 /** Why the source, route or board may not run right now (dry runs look anyway). */
@@ -397,6 +426,7 @@ async function fetchRun(ctx: RunContext, workDir: string): Promise<RunOutcome> {
   };
 
   let fetchError: FetchError | undefined;
+  let held: CrawlHeldError | undefined;
   let cancelled = false;
   let limitHit = false;
   try {
@@ -422,16 +452,23 @@ async function fetchRun(ctx: RunContext, workDir: string): Promise<RunOutcome> {
     }
     if (!cancelled && batch.length) await processor.processBatch(batch);
   } catch (err) {
-    fetchError =
-      err instanceof FetchError
-        ? err
-        : new FetchError(err instanceof Error ? err.message : String(err), 'network_error');
-    issues.add({
-      stage: 'FETCH',
-      code: `FETCH_${fetchError.outcome.toUpperCase()}`,
-      severity: 'ERROR',
-      message: fetchError.message,
-    });
+    if (isHeld(err)) {
+      // The engine, a limit or the proxy held it back: the site did nothing wrong
+      held = err;
+      cancelled = true;
+      issues.add({ stage: 'FETCH', code: 'HELD_BACK', severity: 'INFO', message: err.message });
+    } else {
+      fetchError =
+        err instanceof FetchError
+          ? err
+          : new FetchError(err instanceof Error ? err.message : String(err), 'network_error');
+      issues.add({
+        stage: 'FETCH',
+        code: `FETCH_${fetchError.outcome.toUpperCase()}`,
+        severity: 'ERROR',
+        message: fetchError.message,
+      });
+    }
   }
   // A board that lists nothing while jobs of its own are live here has most
   // likely moved or emptied its listing: AXA's sitemap emptied on 11 Nov 2026
@@ -547,9 +584,12 @@ async function fetchRun(ctx: RunContext, workDir: string): Promise<RunOutcome> {
     httpSummary: http,
     rejectCounts: issues.counts,
     suspectReason: reason,
-    errorMessage: fetchError?.message ?? null,
+    errorMessage: fetchError?.message ?? held?.message ?? null,
     ...(preview ? { preview } : {}),
   });
+  if (held && board && !run.dryRun) {
+    await dueAgain(board.id, heldForToday(held) ? tomorrowIst() : new Date());
+  }
 
   if (!run.dryRun && board && status === IngestRunStatus.SUCCEEDED) {
     await prisma.jobSourceBoard.update({

@@ -8,6 +8,8 @@ const findLink = jest.fn();
 const findSource = jest.fn();
 const linkUpdate = jest.fn();
 const request = jest.fn();
+const queueAdd = jest.fn().mockResolvedValue({});
+const budget = { taken: 0 };
 
 jest.mock('../../../config/prisma', () => ({
   prisma: {
@@ -19,7 +21,11 @@ jest.mock('../../../config/prisma', () => ({
   },
 }));
 jest.mock('../../../config/redis', () => ({
-  redis: { incr: jest.fn().mockResolvedValue(1), expire: jest.fn().mockResolvedValue(1) },
+  redis: {
+    incr: async () => ++budget.taken,
+    decr: async () => --budget.taken,
+    expire: async () => 1,
+  },
 }));
 jest.mock('../../../config/logger', () => ({
   __esModule: true,
@@ -40,7 +46,7 @@ jest.mock('../../metrics', () => ({
   ingestDeadLinkRate: { set: jest.fn() },
 }));
 jest.mock('../../queues', () => ({
-  ingestLivenessQueue: { add: jest.fn().mockResolvedValue({}) },
+  ingestLivenessQueue: { add: (...args: unknown[]) => queueAdd(...args) },
 }));
 jest.mock('../../persist/lifecycle', () => ({
   ExternalCloseReason: { LINK_GONE: 'LINK_GONE' },
@@ -53,6 +59,7 @@ jest.mock('../../connectors/registry', () => ({
   connectorFor: () => ({ capabilities: () => ({ clickUrlIsTracking: false }) }),
 }));
 
+import { CrawlHeldError } from '../../http/held';
 import { checkLink, readsPostingPages } from '../liveness';
 
 const DAY = 86_400_000;
@@ -129,6 +136,37 @@ describe('a check of a job read from its page content', () => {
     findLink.mockResolvedValue(link({ config: {} }));
     request.mockResolvedValue({ outcome: 'ok', status: 200, url: PAGE, body: jobPage() });
     await expect(checkLink('l1')).resolves.toBe('GONE');
+  });
+});
+
+describe('a check the engine held back (26 Dec 2026)', () => {
+  beforeEach(() => {
+    budget.taken = 0;
+    queueAdd.mockResolvedValue({});
+    request.mockRejectedValue(new CrawlHeldError('stopped', 'The engine is stopped'));
+  });
+
+  it('leaves the job as it was, and the day’s budget too', async () => {
+    findLink.mockResolvedValue(link({ config: {} }));
+    await expect(checkLink('l1')).resolves.toBeNull();
+    expect(linkUpdate).not.toHaveBeenCalled();
+    expect(queueAdd).not.toHaveBeenCalled();
+    expect(budget.taken).toBe(0);
+  });
+
+  it('is asked again in an hour for a job seen gone once: it would stay hidden otherwise', async () => {
+    findLink.mockResolvedValue({
+      ...link({ config: {} }),
+      state: 'HIDDEN_TEMP',
+      livenessGoneAt: new Date(Date.now() - DAY),
+    });
+    await expect(checkLink('l1')).resolves.toBeNull();
+    expect(linkUpdate).not.toHaveBeenCalled();
+    expect(queueAdd).toHaveBeenCalledWith(
+      'check',
+      { linkId: 'l1', reason: 'confirm' },
+      expect.objectContaining({ delay: 60 * 60_000 })
+    );
   });
 });
 

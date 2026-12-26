@@ -423,7 +423,69 @@ export interface HideAllState {
   by: string | null;
 }
 
+/** The crawler's way out: the server its requests leave from (checked every minute) */
+export interface CrawlProxy {
+  /** `closed`: no usable setting, nothing leaves; `direct`: a development machine */
+  mode: 'proxy' | 'direct' | 'closed';
+  up: boolean;
+  address: string | null;
+  checkedAt: string;
+  problem: string | null;
+  certExpiresAt: string | null;
+  /** Traffic of its server this month, both ways, and what its plan includes */
+  monthBytes: number;
+  monthAllowanceBytes: number;
+}
+
+export type CrawlLimitKey = 'new_websites' | 'missing_pages' | 'notices' | 'link_checks';
+
+/** One of the crawler's daily limits (IST days) */
+export interface CrawlLimit {
+  key: CrawlLimitKey;
+  used: number;
+  max: number;
+  /** Days running it was reached, up to today or yesterday */
+  daysReached: number;
+}
+
+export interface CrawlToday {
+  /** Null when it wasn't checked in the last minutes (the ingest worker isn't running) */
+  proxy: CrawlProxy | null;
+  limits: CrawlLimit[] | null;
+  websitesChecked: number | null;
+  /** Why discovery waits until tomorrow */
+  discoveryHeld: string | null;
+  websitesPerDay: number;
+  nameProbesPerDay: number;
+}
+
+/** One request HireAddaBot made to another site */
+export interface CrawlRequest {
+  at: string;
+  method: string;
+  url: string;
+  /** 0 when no answer came: `error` says why */
+  status: number;
+  bytes: number;
+  ms: number;
+  for: string;
+  source?: string;
+  run?: string;
+  error?: string;
+}
+
+export interface CrawlRequests {
+  lines: CrawlRequest[];
+  /** More matched than are listed */
+  more: boolean;
+  total: number;
+  byStatus: Counts;
+  keptDays: number;
+}
+
 export interface Overview {
+  /** Absent from a server that hasn't this release yet */
+  crawl?: CrawlToday;
   engine: {
     state: EngineState;
     codeSwitchOn: boolean;
@@ -2193,9 +2255,15 @@ export interface GlobalSettings {
     searchConsoleHealthy: boolean;
   };
   livenessBudgetPerDay: number;
-  /** Board discovery: employers' websites checked a day, hourly; 0 stops it */
+  /** Websites never contacted before that anything may reach in a day */
+  newWebsitesPerDay: number;
+  /** 404 and 410 answers after which discovery waits for the next day */
+  missingPagesPerDay: number;
+  /** Emails telling an employer it is listed */
+  noticesPerDay: number;
+  /** Board discovery: employers' websites checked a day, spread evenly; 0 stops it */
   discoveryWebsitesPerDay: number;
-  /** Board discovery: seeds' names tried against each public ATS API a day, hourly; 0 stops it */
+  /** Board discovery: names tried against each public ATS API a day, spread evenly; 0 stops it */
   discoveryNameProbesPerDay: number;
   quietHours: { enabled: boolean; start: string; end: string };
   unclaimedReviews: 'on' | 'premoderated' | 'off';
@@ -2215,6 +2283,9 @@ export type SettingsPatch = Partial<{
   categoryCaps: Record<string, number>;
   seo: Partial<GlobalSettings['seo']>;
   livenessBudgetPerDay: number;
+  newWebsitesPerDay: number;
+  missingPagesPerDay: number;
+  noticesPerDay: number;
   discoveryWebsitesPerDay: number;
   discoveryNameProbesPerDay: number;
   quietHours: Partial<GlobalSettings['quietHours']>;

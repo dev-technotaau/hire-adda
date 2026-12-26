@@ -57,6 +57,7 @@ const EVENT_TO_TOPIC: Record<KafkaTopics, string> = {
   [KafkaTopics.WHATSAPP_CONTACT_OPTED_OUT]: ConsolidatedTopics.WHATSAPP,
   [KafkaTopics.WHATSAPP_CAMPAIGN_COMPLETED]: ConsolidatedTopics.WHATSAPP,
   [KafkaTopics.INGEST_RUN_COMPLETED]: ConsolidatedTopics.JOBS,
+  [KafkaTopics.INGEST_SOURCE_DAILY]: ConsolidatedTopics.JOBS,
 };
 
 /**

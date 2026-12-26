@@ -214,6 +214,7 @@ async function streamToBigQuery(eventType: string, data: any): Promise<void> {
     [KafkaTopics.WHATSAPP_CONTACT_OPTED_OUT]: 'whatsapp_events',
     [KafkaTopics.WHATSAPP_CAMPAIGN_COMPLETED]: 'whatsapp_events',
     [KafkaTopics.INGEST_RUN_COMPLETED]: 'ingest_run_events',
+    [KafkaTopics.INGEST_SOURCE_DAILY]: 'ingest_source_daily',
   };
 
   const table = tableMap[eventType];
@@ -305,6 +306,7 @@ async function routeByEventType(eventType: string, data: any): Promise<void> {
     case KafkaTopics.WHATSAPP_CONTACT_OPTED_OUT:
     case KafkaTopics.WHATSAPP_CAMPAIGN_COMPLETED:
     case KafkaTopics.INGEST_RUN_COMPLETED:
+    case KafkaTopics.INGEST_SOURCE_DAILY:
       // WhatsApp events are analytics-only here (BigQuery + event viewer above);
       // webhook fan-out is done directly by emitWaEvent (not in dispatchWebhook),
       // which avoids double delivery.

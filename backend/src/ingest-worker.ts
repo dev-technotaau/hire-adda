@@ -23,7 +23,7 @@ import { instrumentWorkers } from './utils/queue-metrics';
  */
 
 /** The newest migration the engine's code needs. */
-const EXPECTED_MIGRATION = '20261022120000_external_jobs';
+const EXPECTED_MIGRATION = '20261227100000_ingest_websites';
 const METRICS_PORT = Number(process.env.INGEST_METRICS_PORT ?? 9464);
 const INSTANCE_LOCK = 'lock:ingest-worker:instance';
 
@@ -113,13 +113,21 @@ async function main(): Promise<void> {
     { createIngestWorkers },
     { backfillPrimaryDomains },
     { ensureEngineSeeds },
+    { rememberContactedWebsites },
+    { closeRequestLog, shipRequestLog },
   ] = await Promise.all([
     import('./ingest/housekeeping'),
     import('./ingest/workers'),
     import('./ingest/companies/resolve'),
     import('./ingest/seeds'),
+    import('./ingest/known-websites'),
+    import('./ingest/http/request-log'),
   ]);
   await ensureEngineSeeds();
+  // Before anything can be asked: or every board's website would count as new
+  await rememberContactedWebsites();
+  // What a container that was restarted wrote down and hadn't stored
+  void shipRequestLog();
   await abortStuckRuns().catch(() => 0);
   const registered = await registerHousekeeping();
   workers = createIngestWorkers();
@@ -139,6 +147,7 @@ async function main(): Promise<void> {
     clearInterval(renew);
     const timer = setTimeout(() => process.exit(1), 60_000);
     await Promise.allSettled(workers.map((w) => w.close()));
+    await closeRequestLog();
     if (lock) await releaseLock(INSTANCE_LOCK, lock);
     server.close();
     await prisma.$disconnect().catch(() => {});

@@ -8,6 +8,7 @@ import { executeRun } from './runner/execute';
 import { processBulkJob } from './warehouse/bulk';
 import { reprocessRecords } from './warehouse/edit';
 import { confirmSuspectRun } from './runner/suspect';
+import { crawlAs } from './http/crawl-context';
 import { checkLink } from './reconcile/liveness';
 import { applyConsentToLiveJobs, sendNotice } from './notices/notices';
 import { processInbound, type InboundJob } from './items';
@@ -90,7 +91,8 @@ export function createIngestWorkers(): Worker[] {
     ),
     new Worker(
       INGEST_QUEUES.liveness,
-      async (job: Job<{ linkId: string }>) => checkLink(job.data.linkId),
+      async (job: Job<{ linkId: string }>) =>
+        crawlAs({ purpose: 'link-check' }, () => checkLink(job.data.linkId)),
       {
         connection: redis,
         concurrency: concurrency('INGEST_LIVENESS_CONCURRENCY', 4),

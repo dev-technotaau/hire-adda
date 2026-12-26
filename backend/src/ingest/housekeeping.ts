@@ -34,14 +34,22 @@ import { workItem } from '../services/staff-work-items';
 import { reevaluateStaged } from './warehouse/actions';
 import { expirePins } from './warehouse/edit';
 import { fingerprintSeeds, probeNamesForAll } from './discovery/discover';
+import { WEBSITE_CHECKS, takeDue } from './discovery/pace';
 import { reportEngineState, runAllowed } from './engine';
 import { refreshCircuitGauge } from './http/circuit';
+import { crawlAs, type CrawlPurpose } from './http/crawl-context';
+import { requestLogWaitSeconds } from './http/request-log';
+import { discoveryHeld, limitUse } from './limits';
 import {
   ingestActiveJobs,
   ingestBacklog,
   ingestCadenceSeconds,
   ingestCircuitOpen,
   ingestLastSuccess,
+  ingestLimitDaysReached,
+  ingestLimitMax,
+  ingestLimitUsed,
+  ingestRequestLogWait,
   ingestSlaAtRisk,
 } from './metrics';
 import { getGlobalSettings } from './policy/global-settings';
@@ -68,16 +76,15 @@ export const HOUSEKEEPING: Array<{ name: string; pattern: string }> = [
   { name: 'resolve-closed-reports', pattern: '41 * * * *' },
   { name: 'daily-stats', pattern: '25 0 * * *' },
   { name: 'retention', pattern: '15 3 * * *' },
-  // Hourly: a twenty-fourth of Settings → website checks a day each time
-  { name: 'discovery-fingerprint', pattern: '35 * * * *' },
-  // Discovery's pace (owner decision, 5 Nov 2026): hourly name probes, a
-  // twenty-fourth of Settings → name probes a day per ATS, India seeds first;
-  // hourly website lookups on Wikipedia for seeds that have none; and daily,
-  // the companies on Hire Adda as seeds.
-  { name: 'discovery-name-probes', pattern: '45 * * * *' },
+  // Discovery's pace (owner decision, 23 Nov 2026): every five minutes, what is
+  // due by the clock of Settings → website checks a day and name probes a day
+  // per ATS (discovery/pace.ts), and of the website lookups on Wikipedia for
+  // seeds that have none; daily, the companies on Hire Adda as seeds.
+  { name: 'discovery-fingerprint', pattern: '*/5 * * * *' },
+  { name: 'discovery-name-probes', pattern: '*/5 * * * *' },
+  { name: 'discovery-seed-websites', pattern: '*/5 * * * *' },
   // Hourly: a hidden copy whose live copy closed takes its place (warehouse/actions.ts)
   { name: 'promote-copies', pattern: '27 * * * *' },
-  { name: 'discovery-seed-websites', pattern: '50 * * * *' },
   { name: 'discovery-company-seeds', pattern: '10 3 * * *' },
   { name: 'dead-link-sample', pattern: '30 4 * * *' },
   { name: 'licence-check', pattern: '0 10 * * *' },
@@ -115,7 +122,23 @@ export const HOUSEKEEPING: Array<{ name: string; pattern: string }> = [
   { name: 'repair-board-keys', pattern: '*/5 * * * *' },
   // Connect your ATS: read a waiting company's own website for its board (connect-ownership.ts)
   { name: 'connect-checks', pattern: '*/2 * * * *' },
+  // The crawler's way out: a page of ours fetched through its proxy (http/proxy-watch.ts)
+  { name: 'proxy-check', pattern: '* * * * *' },
+  // The crawler's own log: each finished day made one file, days past 180 deleted
+  { name: 'request-log', pattern: '40 6 * * *' },
 ];
+
+/** What the jobs that reach other sites do it for (http/crawl-context.ts). */
+const CRAWLS: Partial<Record<string, CrawlPurpose>> = {
+  'discovery-fingerprint': 'discovery',
+  'discovery-name-probes': 'discovery',
+  'discovery-seed-websites': 'discovery',
+  'dead-link-sample': 'link-check',
+  'gov-watch': 'government',
+  'company-branding': 'logo',
+  'recheck-rejected': 'recheck',
+  'connect-checks': 'connect',
+};
 
 /** Register (or update) every housekeeping job on the dispatch queue; drop unknown ones. */
 export async function registerHousekeeping(): Promise<number> {
@@ -133,13 +156,13 @@ export async function registerHousekeeping(): Promise<number> {
   return HOUSEKEEPING.length;
 }
 
-/** Seeds looked up on Wikipedia an hour (at most three article reads each). */
-const SEED_WEBSITE_LOOKUPS_PER_HOUR = 50;
 /**
- * Seeds whose website no longer exists looked up again an hour (Wikipedia, then
- * up to five other endings of the name, most of which don't resolve).
+ * Seeds looked up on Wikipedia a day (at most three articles each, most of which
+ * don't exist, so they count toward the day's missing pages): those with no
+ * website, and those whose website is gone. Never more than the website checks
+ * they feed.
  */
-const DEAD_WEBSITE_LOOKUPS_PER_HOUR = 100;
+const LOOKUPS_PER_DAY = 100;
 
 function workDir(name: string): string {
   const dir = path.join(
@@ -160,6 +183,11 @@ async function scheduledRunsAllowed(): Promise<boolean> {
 
 /** Run one housekeeping job by name. */
 export async function runHousekeeping(name: string): Promise<unknown> {
+  const purpose = CRAWLS[name];
+  return purpose ? crawlAs({ purpose }, () => runJob(name)) : runJob(name);
+}
+
+async function runJob(name: string): Promise<unknown> {
   switch (name) {
     case 'dispatch':
       return dispatchDue();
@@ -196,11 +224,18 @@ export async function runHousekeeping(name: string): Promise<unknown> {
       // run does: the code master on and the engine RUNNING.
       const allowed = await runAllowed(IngestTrigger.SCHEDULE, false);
       if (!allowed.ok) return { seeds: 0, boards: 0, skipped: allowed.reason };
-      const batch = Math.ceil((await getGlobalSettings()).discoveryWebsitesPerDay / 24);
-      if (batch === 0) return { seeds: 0, boards: 0, skipped: 'Website checks are off (Settings)' };
+      const perDay = (await getGlobalSettings()).discoveryWebsitesPerDay;
+      if (perDay === 0) {
+        return { seeds: 0, boards: 0, skipped: 'Website checks are off (Settings)' };
+      }
+      const held = await discoveryHeld({ websites: true });
+      if (held) return { seeds: 0, boards: 0, skipped: held };
       const dir = workDir(name);
       try {
-        return await fingerprintSeeds({ workDir: dir, batch });
+        return await fingerprintSeeds({
+          workDir: dir,
+          batch: () => takeDue(WEBSITE_CHECKS, perDay),
+        });
       } finally {
         fs.rmSync(dir, { recursive: true, force: true });
       }
@@ -209,13 +244,15 @@ export async function runHousekeeping(name: string): Promise<unknown> {
       // Its guesses reach the ATSs' public APIs: the same switches as a scheduled run.
       const allowed = await runAllowed(IngestTrigger.SCHEDULE, false);
       if (!allowed.ok) return { sources: 0, boards: 0, skipped: allowed.reason };
-      const perSource = Math.ceil((await getGlobalSettings()).discoveryNameProbesPerDay / 24);
-      if (perSource === 0) {
+      const perDay = (await getGlobalSettings()).discoveryNameProbesPerDay;
+      if (perDay === 0) {
         return { sources: 0, boards: 0, skipped: 'Name probes are off (Settings)' };
       }
+      const held = await discoveryHeld();
+      if (held) return { sources: 0, boards: 0, skipped: held };
       const dir = workDir(name);
       try {
-        return await probeNamesForAll({ perSource, workDir: dir });
+        return await probeNamesForAll({ perDay, workDir: dir });
       } finally {
         fs.rmSync(dir, { recursive: true, force: true });
       }
@@ -224,13 +261,19 @@ export async function runHousekeeping(name: string): Promise<unknown> {
       // It reads Wikipedia's articles, and feeds the website checks: their switches.
       const allowed = await runAllowed(IngestTrigger.SCHEDULE, false);
       if (!allowed.ok) return { looked: 0, found: 0, skipped: allowed.reason };
-      if ((await getGlobalSettings()).discoveryWebsitesPerDay === 0) {
+      const perDay = Math.min(LOOKUPS_PER_DAY, (await getGlobalSettings()).discoveryWebsitesPerDay);
+      if (perDay === 0) {
         return { looked: 0, found: 0, skipped: 'Website checks are off (Settings)' };
       }
+      const held = await discoveryHeld();
+      if (held) return { looked: 0, found: 0, skipped: held };
+      const batch = await takeDue('lookups', perDay);
+      if (batch === 0) return { looked: 0, found: 0, skipped: 'None is due yet' };
       const { findSeedWebsites, relookDeadWebsites } = await import('./discovery/seed-websites');
-      const missing = await findSeedWebsites({ batch: SEED_WEBSITE_LOOKUPS_PER_HOUR });
+      const missing = await findSeedWebsites({ batch });
       // …and a new website for those whose website no longer exists
-      const dead = await relookDeadWebsites({ batch: DEAD_WEBSITE_LOOKUPS_PER_HOUR });
+      const left = batch - missing.looked;
+      const dead = left > 0 ? await relookDeadWebsites({ batch: left }) : { looked: 0, found: 0 };
       return { ...missing, deadLooked: dead.looked, deadFound: dead.found };
     }
     case 'promote-copies': {
@@ -334,6 +377,14 @@ export async function runHousekeeping(name: string): Promise<unknown> {
       const { runGovWatches } = await import('./government/watch');
       return runGovWatches({ keepGoing: scheduledRunsAllowed });
     }
+    case 'proxy-check': {
+      const { checkProxy } = await import('./http/proxy-watch');
+      return checkProxy();
+    }
+    case 'request-log': {
+      const { bundleRequestLog } = await import('./http/request-log');
+      return bundleRequestLog();
+    }
     default:
       logger.warn(`Unknown ingest housekeeping job "${name}"`);
       return null;
@@ -343,6 +394,7 @@ export async function runHousekeeping(name: string): Promise<unknown> {
 /** Gauges for the dashboard and alerts. */
 async function updateGauges(): Promise<void> {
   await reportEngineState();
+  await reportCrawl();
   const [quarantine, staged, held, review] = await Promise.all([
     prisma.externalJobLink.count({ where: { state: ExternalJobState.QUARANTINED } }),
     prisma.externalJobLink.count({ where: { state: ExternalJobState.STAGED } }),
@@ -428,6 +480,16 @@ async function updateGauges(): Promise<void> {
     }
   }
   await refreshCircuitGauge();
+}
+
+/** The daily limits and the crawler's own log, for the alerts on them (app-alerts.yaml). */
+async function reportCrawl(): Promise<void> {
+  ingestRequestLogWait.set(requestLogWaitSeconds());
+  for (const use of await limitUse()) {
+    ingestLimitUsed.set({ limit: use.key }, use.used);
+    ingestLimitMax.set({ limit: use.key }, use.max);
+    ingestLimitDaysReached.set({ limit: use.key }, use.daysReached);
+  }
 }
 
 /** Opt-out requests and job reports near their deadline: a gauge, and one alert each. */
@@ -655,7 +717,7 @@ export async function rollupDailyStats(target?: Date): Promise<number> {
   const start = new Date(day.getTime() - 330 * 60_000);
   const end = new Date(start.getTime() + 86_400_000);
   const sources = await prisma.jobSource.findMany({ select: { id: true, key: true } });
-  const { bigqueryService } = await import('../services/bigquery.service');
+  const { publishSourceDay } = await import('./events');
   const rows: Array<{ id: string; key: string; data: Record<string, number | null> }> = [];
   for (const { id, key } of sources) {
     const [activeJobs, newJobs, closedJobs, purgedJobs, runs, clicks, saves, reports] =
@@ -769,11 +831,7 @@ export async function rollupDailyStats(target?: Date): Promise<number> {
   );
   // The warehouse copy for analytics (best-effort, like the run summaries).
   for (const { id, key, data } of rows) {
-    void bigqueryService.insertEvent('ingest_source_daily', {
-      event_type: 'ingest.source_daily',
-      day: dayStr,
-      sourceId: id,
-      sourceKey: key,
+    await publishSourceDay({ id, key }, dayStr, {
       ...data,
       detailViews: visited.get(id) ?? 0,
     });

@@ -10,7 +10,7 @@ import { ingestItemsQueue } from '../queues';
 import { EDITABLE_FIELDS } from '../persist/job-data';
 import { ExternalCloseReason, closeRecord, purgeRecords } from '../persist/lifecycle';
 import { readTitle } from '../pipeline/title';
-import { queueLivenessCheck } from '../reconcile/liveness';
+import { queueStaffCheck } from '../reconcile/liveness';
 import { holdRecord, publishExisting, rejectRecord, restoreRecord } from './actions';
 import { editRecord, moveCompany, pinRecord, reprocessRecords, unpinRecord } from './edit';
 import { warehouseFilterSchema, warehouseWhere } from './filters';
@@ -221,7 +221,7 @@ async function applyBulk(
           await editRecord(id, { [p.field!]: p.value }, actorId);
           break;
         case 'recheck':
-          await queueLivenessCheck(id, 'admin');
+          await queueStaffCheck(id);
           break;
         case 'move-company':
           await moveCompany(id, p.companyId!, actorId);

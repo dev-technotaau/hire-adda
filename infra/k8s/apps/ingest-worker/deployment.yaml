@@ -8,6 +8,10 @@
 #   Stop all ingestion:   kubectl -n hire-adda scale deploy/ingest-worker --replicas=0
 #   (the console's engine switch pauses it without a scale-down)
 #
+# It reaches other sites only by the crawler's proxy, on a server of its own
+# (infra/crawler-proxy); its network rule closes every other way out
+# (security/network-policies/ingest-worker-policy.yaml).
+#
 # It waits for its migration before starting (CD applies migrations before
 # images roll out), so it never runs against an older schema.
 # ============================================================
@@ -76,6 +80,11 @@ spec:
             # The engine runs here, never inside the API.
             - name: INGEST_WORKER_INLINE
               value: 'false'
+            # R2, Cloudinary and IndexNow by the crawler's proxy as well, since the
+            # worker's network rule lets nothing out directly but Google and mail
+            # (backend/src/utils/egress-proxy.ts).
+            - name: EGRESS_THROUGH_PROXY
+              value: 'true'
             # Overrides backend-config's hire-adda-api, so the worker's traces
             # and logs are told apart from the API's (Tempo service name,
             # `service` field in Loki and OpenSearch).
@@ -84,9 +93,9 @@ spec:
             # 1280MB of old space (18 Nov 2026, the 32 GB node; was 512MB). The heap
             # peaked at 385MB in the week to 17 Nov: the jsdom leak behind the old
             # crashes was fixed on 3 Nov (utils/html-sanitizer.ts). The rest is for
-            # what came since: website checks 16 at a time (a careers site's sitemap
-            # can be 20MB), Oracle's whole lists (Kotak's 10,000 jobs) and Workday's
-            # 500 pages a run, under the 70% heap alert. Inside the 2Gi limit, with
+            # what came since: website checks (two at a time since 26 Dec; a careers
+            # site's sitemap can be 20MB), Oracle's whole lists (Kotak's 10,000 jobs)
+            # and Workday's 500 pages a run, under the 70% heap alert. Inside the 2Gi limit, with
             # the ~300-450MB the rest of the process uses.
             # No --heapsnapshot-near-heap-limit: a snapshot takes about 7x the heap in
             # extra memory, and the kernel killed the worker partway through one.

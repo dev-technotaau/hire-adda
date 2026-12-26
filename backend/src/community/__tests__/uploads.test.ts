@@ -96,6 +96,8 @@ jest.mock('../../services/storage.service', () => ({
 const pages = new Map<string, { status?: number; headers?: any; body?: Buffer | string }>();
 const opened: string[] = [];
 const sent: any[] = [];
+/** How each was opened: by the crawler's proxy, or straight to the address that was checked */
+const ways: Array<{ agent: any; pinned: boolean }> = [];
 /** What was opened besides robots.txt */
 const pagesOpened = () => opened.filter((address) => !address.endsWith('/robots.txt'));
 jest.mock('https', () => ({
@@ -108,6 +110,7 @@ jest.mock('https', () => ({
       req.end = () => {
         opened.push(address);
         sent.push(options.headers);
+        ways.push({ agent: options.agent, pinned: typeof options.lookup === 'function' });
         const page = pages.get(address);
         if (!page) return setImmediate(() => req.emit('error', new Error('refused')));
         const res: any = new EventEmitter();
@@ -150,6 +153,25 @@ jest.mock('../../ingest/http/pacing', () => ({
 jest.mock('../../ingest/http/circuit', () => ({
   circuitOpenUntil: async () => (turns.blocked ? Date.now() + 1 : null),
 }));
+// The crawler's way out, its daily limits and its log, which previews share
+const crawler = { proxy: false, held: false };
+const PROXY_AGENT = { proxy: 'the crawler' };
+jest.mock('../../utils/egress-proxy', () => ({
+  egressState: () => ({ mode: crawler.proxy ? 'proxy' : 'direct' }),
+  egressAgent: () => PROXY_AGENT,
+}));
+const counted = jest.fn(async (_host: string, _context: unknown) => {
+  if (crawler.held) throw new Error("Today's new websites are used up");
+});
+jest.mock('../../ingest/http/guard', () => ({
+  mayAsk: (host: string, context: unknown) => counted(host, context),
+}));
+const written: Array<{ url: string; status: number }> = [];
+jest.mock('../../ingest/http/request-log', () => ({
+  logRequest: (line: { url: string; status: number }) => {
+    written.push({ url: line.url, status: line.status });
+  },
+}));
 let locked = false;
 jest.mock('../../utils/distributed-lock', () => ({
   acquireLock: jest.fn(async () => (locked ? null : 'token')),
@@ -185,6 +207,10 @@ beforeEach(() => {
   notices.length = 0;
   queued.length = 0;
   opened.length = 0;
+  ways.length = 0;
+  written.length = 0;
+  counted.mockClear();
+  Object.assign(crawler, { proxy: false, held: false });
   failing = null;
   locked = false;
 });
@@ -524,6 +550,43 @@ describe('link previews (D13)', () => {
         From: 'bot@hireadda.in',
       });
     }
+  });
+
+  it('leave by the crawler’s own server, never from ours, once it is set up', async () => {
+    await forgetRobots('https://acme.in');
+    pages.set('https://acme.in/robots.txt', { status: 404 });
+    pages.set('https://acme.in/', { body: '<title>Acme</title>' });
+    crawler.proxy = true;
+    expect(await previewLink('https://acme.in/', actor)).toMatchObject({ found: true });
+    expect(ways.length).toBeGreaterThan(0);
+    // The proxy looks the name up itself, and refuses an address that isn't public
+    for (const way of ways) expect(way).toEqual({ agent: PROXY_AGENT, pinned: false });
+
+    // A development machine without it: straight to the address that was checked
+    ways.length = 0;
+    crawler.proxy = false;
+    await forgetRobots('https://acme.in');
+    await previewLink('https://acme.in/', actor);
+    for (const way of ways) expect(way).toEqual({ agent: false, pinned: true });
+  });
+
+  it('count among the crawler’s websites of the day, and are in its log', async () => {
+    await forgetRobots('https://acme.in');
+    pages.set('https://acme.in/robots.txt', { status: 404 });
+    pages.set('https://acme.in/', { body: '<title>Acme</title>' });
+    await previewLink('https://acme.in/', actor);
+    expect(counted).toHaveBeenCalledWith('acme.in', { purpose: 'preview', person: true });
+    expect(written).toEqual([
+      { url: 'https://acme.in/robots.txt', status: 404 },
+      { url: 'https://acme.in/', status: 200 },
+    ]);
+
+    // The day's new websites are used up: nothing is asked, and staff write the title
+    opened.length = 0;
+    crawler.held = true;
+    await forgetRobots('https://acme.in');
+    expect(await previewLink('https://acme.in/', actor)).toMatchObject({ found: false });
+    expect(opened).toEqual([]);
   });
 
   it('follow robots.txt for the page and its picture, and wait between requests', async () => {

@@ -13,7 +13,7 @@ import { prisma } from '../../config/prisma';
 import logger from '../../config/logger';
 import { withLock } from '../../utils/distributed-lock';
 import { legalGate, usesBoards } from '../connectors/registry';
-import { codeMasterOn } from '../engine';
+import { codeMasterOn, wayOut } from '../engine';
 import { effectivePublishMode } from '../runner/context';
 import { getGlobalSettings } from '../policy/global-settings';
 import { SLOW_RUNS_PER_SOURCE, slowBoards } from './lanes';
@@ -32,8 +32,8 @@ import { boardCadenceMinutes } from './board-freshness';
  * cadence), at most `boardConcurrency` at a time, and of those only a few that
  * take long (./lanes.ts), so a source's quick boards don't wait behind its big
  * ones. One-time and re-runs from the Schedules page go when due. Nothing starts
- * unless the engine is RUNNING and the code master is on. Schedules live in
- * Postgres, not in Redis.
+ * unless the engine is RUNNING, the code master is on and the crawler can go out
+ * (engine.ts wayOut). Schedules live in Postgres, not in Redis.
  */
 
 const BOARD_OPERATIONS: IngestOperation[] = [IngestOperation.FETCH_NEW, IngestOperation.REFRESH];
@@ -50,7 +50,7 @@ export async function dispatchDue(): Promise<{ queued: number; skipped: string[]
     const out = { queued: 0, skipped: [] as string[] };
     if (!(await codeMasterOn())) return out;
     const settings = await getGlobalSettings({ fresh: true });
-    if (settings.state !== 'RUNNING') return out;
+    if (settings.state !== 'RUNNING' || !wayOut().ok) return out;
     const now = new Date();
     if (!outsideQuietHours(settings.quietHours, now)) return out;
 

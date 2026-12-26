@@ -34,6 +34,8 @@ export const PRIVATE_PREFIXES = [
   'resume-exports/',
   'account-exports/',
   'ingest/',
+  // Every request of the crawler, kept 180 days (ingest/http/request-log.ts)
+  'crawler-log/',
   'backups/',
 ] as const;
 

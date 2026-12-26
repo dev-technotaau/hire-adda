@@ -6,6 +6,7 @@ import Breadcrumbs from '@/components/common/Breadcrumbs';
 import JsonLd from '@/components/seo/JsonLd';
 import { generateMetadata as buildMetadata } from '@/components/common/SEO';
 import { graph, webPageSchema } from '@/lib/json-ld';
+import { CRAWLER_ADDRESSES } from '@/lib/crawler-addresses';
 import BotOptOutForm from './BotOptOutForm';
 
 /**
@@ -33,7 +34,8 @@ const jsonLd = graph(
 
 const RULES = [
   'It reads robots.txt on every site before fetching anything, and follows it, including Crawl-delay.',
-  'It paces its requests to each site and stops when a site answers 403 or 429, or shows a challenge page.',
+  'It asks a site for at most one page a second, slower when robots.txt says so, and stops when the site answers 403 or 429, or shows a challenge page.',
+  'On your site it opens only the pages your own pages link to and your sitemaps list. Apart from robots.txt and sitemap.xml, it never guesses an address.',
   'It never logs in, solves CAPTCHAs, rotates IP addresses or pretends to be a browser.',
   'Apart from link previews, it reads public job openings only. Phone numbers and personal email addresses in a posting are removed before anything is stored.',
   'Every job links back to your own site to apply. We never take applications for jobs we list from elsewhere.',
@@ -83,6 +85,24 @@ export default function BotPage() {
               <code className="rounded bg-[var(--bg-secondary)] px-1">From: bot@hireadda.in</code>{' '}
               header.
             </p>
+            {CRAWLER_ADDRESSES.length > 0 && (
+              <>
+                <p className="mt-3 text-[var(--text-secondary)]">
+                  {CRAWLER_ADDRESSES.length === 1
+                    ? 'It always comes from this address. A request from any other isn’t ours:'
+                    : 'It always comes from one of these addresses. A request from any other isn’t ours:'}
+                </p>
+                <pre className="mt-2 overflow-x-auto rounded-lg bg-[var(--bg-secondary)] p-3 text-sm text-[var(--text)]">
+                  {CRAWLER_ADDRESSES.join('\n')}
+                </pre>
+                <p className="mt-3 text-[var(--text-secondary)]">
+                  The same list for machines:{' '}
+                  <a href="/bot/ips.json" className="text-primary font-medium hover:underline">
+                    hireadda.in/bot/ips.json
+                  </a>
+                </p>
+              </>
+            )}
           </div>
 
           <div>

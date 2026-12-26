@@ -15,6 +15,7 @@ import { AppError } from '../middleware/error';
 import { withLock } from '../utils/distributed-lock';
 import { workItem } from '../services/staff-work-items';
 import { addCompanyAlias } from './companies/resolve';
+import { isHeld } from './http/held';
 import { notifyAdmins } from './notify/admin';
 import { createRun } from './scheduler/operations';
 import {
@@ -536,6 +537,11 @@ export async function runConnectChecks(): Promise<{
         if (result === 'connected') connected++;
         if (result === 'review') toReview++;
       } catch (err) {
+        // Held back (a stop, a limit, the proxy): the request still waits for its check
+        if (isHeld(err)) {
+          logger.info(`ATS connection website check held back: ${err.message}`);
+          break;
+        }
         logger.warn('ATS connection website check failed', {
           requestId: id,
           err: err instanceof Error ? err.message : err,

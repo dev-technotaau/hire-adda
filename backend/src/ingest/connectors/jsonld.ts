@@ -9,6 +9,7 @@ import { jobsFromFeed } from '../extract/job-feed';
 import { jobsInJson, jsonInPage, postingFromData } from '../extract/job-data';
 import { inScope, jobLinks, type LinkScope } from '../discovery/job-links';
 import { placeVerdict } from '../geo/india-location';
+import { isHeld } from '../http/held';
 import { JOBPOSTING_JSON_MAP, jsonGetter, mapItem } from '../mediums/field-map';
 import { streamXmlItems, xmlChunks, xmlGetter } from '../mediums/xml';
 import { AUTH_CREDENTIAL_FIELDS, authConfigSchema, authParts, withQuery } from '../mediums/auth';
@@ -668,7 +669,7 @@ async function* readCareersSite(
     try {
       items = await readJobPage(ctx, page, { pageText });
     } catch (err) {
-      if (err instanceof FetchError && err.blocked) throw err;
+      if (isHeld(err) || (err instanceof FetchError && err.blocked)) throw err;
       unreadable++;
       ctx.issue({
         stage: 'FETCH',
@@ -756,6 +757,7 @@ export async function* readJsonLdSource(
   });
   for (const page of pages) {
     const items = await readJobPage(ctx, page.url).catch((err: unknown) => {
+      if (isHeld(err)) throw err;
       ctx.issue({
         stage: 'FETCH',
         code: 'PAGE_UNREADABLE',

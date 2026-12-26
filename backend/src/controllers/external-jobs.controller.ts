@@ -10,6 +10,7 @@ import * as connectRequests from '../ingest/admin/connect-requests';
 import * as connections from '../ingest/admin/connections';
 import * as schedules from '../ingest/admin/schedules';
 import * as runs from '../ingest/admin/runs';
+import * as crawlRequests from '../ingest/admin/crawl-requests';
 import * as warehouse from '../ingest/admin/warehouse';
 import * as review from '../ingest/admin/review';
 import * as duplicates from '../ingest/admin/duplicates';
@@ -26,6 +27,8 @@ import { startBulk, type BulkRequest } from '../ingest/warehouse/bulk';
 import { notifyPrefsSchema } from '../ingest/policy/global-settings';
 import * as govWatch from '../ingest/government/watch';
 import * as govNotices from '../ingest/government/notices';
+import { crawlAs } from '../ingest/http/crawl-context';
+import { isHeld } from '../ingest/http/held';
 
 /**
  * The External Jobs console (free-routes §3.10): thin handlers over the
@@ -42,7 +45,8 @@ const wrap =
     try {
       await fn(req, res);
     } catch (e) {
-      next(e);
+      // A request the crawler held back (a daily limit, its proxy): say why
+      next(isHeld(e) ? new AppError(e.message, 409, 'CRAWL_HELD') : e);
     }
   };
 const id = (req: Request, name = 'id') => String(req.params[name]);
@@ -637,7 +641,15 @@ export const updateGovWatch = wrap(async (req, res) =>
 export const deleteGovWatch = wrap(async (req, res) =>
   ok(res, await govWatch.deleteWatch(id(req)))
 );
-export const checkGovWatch = wrap(async (req, res) => ok(res, await govWatch.checkWatch(id(req))));
+export const listCrawlRequests = wrap(async (req, res) =>
+  ok(res, await crawlRequests.listCrawlRequests(q(req)))
+);
+export const checkGovWatch = wrap(async (req, res) =>
+  ok(
+    res,
+    await crawlAs({ purpose: 'government', person: true }, () => govWatch.checkWatch(id(req)))
+  )
+);
 export const listGovFlags = wrap(async (req, res) => ok(res, await govWatch.listFlags(q(req))));
 export const dismissGovFlag = wrap(async (req, res) =>
   ok(res, await govWatch.dismissFlag(id(req), actor(req), req.body?.note))

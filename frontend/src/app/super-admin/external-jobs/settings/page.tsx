@@ -128,6 +128,54 @@ function CounselSection({ s, canEdit }: { s: GlobalSettings; canEdit: boolean })
   );
 }
 
+/** The crawler's daily limits as agreed on 23 and 24 Nov 2026 (PLAN.md §6) */
+const AGREED = {
+  newWebsitesPerDay: 300,
+  missingPagesPerDay: 3_000,
+  noticesPerDay: 20,
+  discoveryWebsitesPerDay: 300,
+  discoveryNameProbesPerDay: 100,
+} as const;
+
+/** Each one's field: what it is, what it does, and the most the API takes */
+const CRAWL_LIMITS: Array<{
+  key: keyof typeof AGREED;
+  label: string;
+  hint: string;
+  max: number;
+}> = [
+  {
+    key: 'newWebsitesPerDay',
+    label: 'New websites a day, at most',
+    hint: 'Websites never contacted before, whatever asks: discovery, a new board, a logo or a person. Website checks may use three quarters of it.',
+    max: 1_000,
+  },
+  {
+    key: 'missingPagesPerDay',
+    label: 'Missing pages a day, at most',
+    hint: 'Pages that answer "not found" to discovery. At the limit it goes on the next day; boards are read as usual. An alert comes at 1,500.',
+    max: 10_000,
+  },
+  {
+    key: 'noticesPerDay',
+    label: 'Employer notices a day, at most',
+    hint: 'Emails telling an employer it is listed, the oldest first. The rest go another day.',
+    max: 200,
+  },
+  {
+    key: 'discoveryWebsitesPerDay',
+    label: 'Website checks a day',
+    hint: "Discovery reads employers' websites for ATS links and careers sites, spread evenly over the day: 300 is one about every five minutes. 0 stops it.",
+    max: 1_000,
+  },
+  {
+    key: 'discoveryNameProbesPerDay',
+    label: 'Name probes a day for each ATS',
+    hint: "Discovery tries employers' names on Lever, Ashby, Greenhouse, Personio, Breezy and Workable, India's employers first, spread evenly. 0 stops it.",
+    max: 1_000,
+  },
+];
+
 type Draft = Omit<
   GlobalSettings,
   | 'state'
@@ -152,9 +200,12 @@ function draftOf(s: GlobalSettings): Draft {
     categoryCaps: { ...s.categoryCaps },
     seo: { ...s.seo },
     livenessBudgetPerDay: s.livenessBudgetPerDay,
+    // An older backend has no such settings: the defaults
+    newWebsitesPerDay: s.newWebsitesPerDay ?? AGREED.newWebsitesPerDay,
+    missingPagesPerDay: s.missingPagesPerDay ?? AGREED.missingPagesPerDay,
+    noticesPerDay: s.noticesPerDay ?? AGREED.noticesPerDay,
     discoveryWebsitesPerDay: s.discoveryWebsitesPerDay,
-    // An older backend has no such setting: 500, its default.
-    discoveryNameProbesPerDay: s.discoveryNameProbesPerDay ?? 500,
+    discoveryNameProbesPerDay: s.discoveryNameProbesPerDay ?? 0,
     quietHours: { ...s.quietHours },
     unclaimedReviews: s.unclaimedReviews,
     dailyDigestHourIst: s.dailyDigestHourIst,
@@ -232,6 +283,7 @@ function GlobalForm({ s, live, canEdit }: { s: GlobalSettings; live: number; can
 
   const num = (v: string, fallback: number) =>
     v.trim() === '' || !Number.isFinite(Number(v)) ? fallback : Number(v);
+  const overAgreed = CRAWL_LIMITS.filter(({ key }) => d[key] > AGREED[key]);
   const disabled = !canEdit;
 
   return (
@@ -466,9 +518,33 @@ function GlobalForm({ s, live, canEdit }: { s: GlobalSettings; live: number; can
         </div>
       </Section>
 
-      <Section title="Operations">
-        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-          <Field label="Liveness checks a day, at most">
+      <Section
+        title="Crawler limits"
+        description="Counted by the day (IST). They keep the crawler at a level no site complained about: on 19 Nov 2026 about 10,000 new websites and 129,830 missing pages in a day got the server suspended. An alert comes at 80% of any but the notices."
+      >
+        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+          {CRAWL_LIMITS.map(({ key, label, hint, max }) => (
+            <Field key={key} label={label} hint={hint}>
+              <input
+                type="number"
+                min={0}
+                max={max}
+                className={inputCls}
+                disabled={disabled}
+                value={d[key]}
+                onChange={(e) =>
+                  setD({
+                    ...d,
+                    [key]: Math.max(0, Math.min(max, Math.round(num(e.target.value, d[key])))),
+                  })
+                }
+              />
+            </Field>
+          ))}
+          <Field
+            label="Link checks a day, at most"
+            hint="Whether listed jobs are still open, on their own pages."
+          >
             <input
               type="number"
               min={0}
@@ -483,48 +559,23 @@ function GlobalForm({ s, live, canEdit }: { s: GlobalSettings; live: number; can
               }
             />
           </Field>
-          <Field
-            label="Website checks a day"
-            hint="Board discovery reads employers' websites for ATS links and careers sites, hourly, 16 at a time: about 50,000–70,000 a day at most. 0 stops it."
-          >
-            <input
-              type="number"
-              min={0}
-              max={200000}
-              className={inputCls}
-              disabled={disabled}
-              value={d.discoveryWebsitesPerDay}
-              onChange={(e) =>
-                setD({
-                  ...d,
-                  discoveryWebsitesPerDay: Math.round(
-                    num(e.target.value, d.discoveryWebsitesPerDay),
-                  ),
-                })
-              }
-            />
-          </Field>
-          <Field
-            label="Name probes a day"
-            hint="Board discovery tries employers' names against each public ATS (Lever, Ashby, Greenhouse, Personio, Breezy, Workable), hourly, India's employers first. The guesses share each ATS's pace with its own runs: past about 24,000 they slow those runs. 0 stops it."
-          >
-            <input
-              type="number"
-              min={0}
-              max={100000}
-              className={inputCls}
-              disabled={disabled}
-              value={d.discoveryNameProbesPerDay}
-              onChange={(e) =>
-                setD({
-                  ...d,
-                  discoveryNameProbesPerDay: Math.round(
-                    num(e.target.value, d.discoveryNameProbesPerDay),
-                  ),
-                })
-              }
-            />
-          </Field>
+        </div>
+        {overAgreed.length > 0 && (
+          <div className="mt-4">
+            <Notice tone="warning">
+              Above what was agreed on 23 and 24 Nov 2026:{' '}
+              {overAgreed
+                .map(({ key, label }) => `${label.toLowerCase()} (${fmtNum(AGREED[key])})`)
+                .join('; ')}
+              . Raise a limit a step at a time, and watch the refusals and missing pages for a day
+              before the next.
+            </Notice>
+          </div>
+        )}
+      </Section>
+
+      <Section title="Operations">
+        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
           <Field
             label="Quiet hours"
             hint="No scheduled run starts in them (IST); manual runs still do."

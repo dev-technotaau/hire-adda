@@ -457,6 +457,89 @@ Reports.
 Employer opt-outs are close to their 24-hour SLA. Decide them in External
 Jobs → Employer notices → Requests.
 
+### IngestProxyDown
+
+A page of ours hasn't come through the crawler's proxy for 5 minutes. Every
+request the crawler makes leaves by it, from a server of its own on Amazon
+Lightsail (`infra/crawler-proxy/README.md`), so nothing is asked of any site
+until it is back. Live jobs stay up and the website isn't affected. So is the
+worker's way to R2, Cloudinary and IndexNow, and staff's link previews.
+
+External Jobs → Overview shows what the check said:
+
+- **No answer, or connection refused:** the server is down or restarting (it
+  restarts by itself at 3:00 am IST when a security update needs it, and is back
+  in a minute). Look at it in the Lightsail console; Stop, then Start, moves it
+  off failed hardware and keeps its address.
+- **User name or password refused:** the sealed address and the server's
+  password file differ. Seal the right one again (README, "Change the password").
+- **A certificate error:** it ran out, or the server was built again with a new
+  one. Seal the certificate the server has (README, "Renew the certificate").
+- **It isn't set up:** the sealed values are missing. Nothing leaves then, on
+  purpose.
+
+If the server is gone for good, the standby takes over: README, "Move to
+another server".
+
+### IngestProxyTrafficHigh
+
+The crawler's server has used over 70% of its monthly traffic (1 TB on the $7
+plan it began on, 1.5 TB on the $12 one; both directions counted, by the UTC
+month). Past the allowance AWS bills
+each GB, and the account's budget alert follows. The figure is worked out from our
+own connections; the Lightsail console has the host's. Cheapest first: check
+less often the boards that list nothing for India, then take the next plan
+(`infra/crawler-proxy/README.md`, "Take the bigger plan").
+
+### IngestProxyCertExpiring
+
+The proxy's certificate runs out within 14 days; after that the crawler stops.
+It is made for two years, by us, for us: README, "Renew the certificate".
+
+### IngestDailyLimitNear
+
+The crawler has used 80% of one of today's limits (IST days). An ordinary day
+stays under it: website checks may use three quarters of the new websites, and
+the rest is for boards, logos and people. `new_websites` is websites never
+contacted before, `missing_pages` 404 and 410 answers to discovery, `link_checks`
+"is this job still open?". The limits hold by themselves. Look in External Jobs →
+Crawler Log for what used it, and raise a limit in Settings only when the growth
+is wanted.
+
+### IngestMissingPagesHigh
+
+Discovery met over 1,500 missing pages today. It stops for the day at the limit
+(3,000). On 19 Nov 2026 it met 129,830 and the server was suspended for it, so
+find what asks for them: Crawler Log, status 404. Name probes that rarely hit and
+a platform that changed its addresses are the usual causes. Lower the name probes
+in Settings meanwhile.
+
+### IngestDailyLimitReachedAgain
+
+One of the crawler's limits was reached two days running (it pages). Nothing more
+goes out today, so nothing is urgent about the traffic; what it means is that
+something asks for far more than an ordinary day does. Stop the engine
+(External Jobs → Overview) if you can't tell what within the hour, then follow
+"When a limit is reached" in `infra/EXTERNAL-JOBS-RUNBOOK.md`.
+
+### IngestRequestLogUnstored
+
+The crawler writes down every request it makes, which is what answers a
+complaint. The lines have waited over an hour to be stored in R2 (private bucket,
+`crawler-log/`). Usually the proxy is down (IngestProxyDown): the worker reaches
+R2 through it. Otherwise look for "request log" in the worker's log. Up to 200 MB
+wait on the worker's scratch disk; then the crawler stops asking. They survive a
+container restart but not a new pod, so don't deploy the worker before they are
+stored.
+
+### IngestHostRequestsUnusual
+
+One site got over 1,800 requests in an hour, and more than four times its usual.
+The pacing allows one a second (3,600 an hour) to any site, so this isn't a flood,
+but it can be a loop or a board that grew. Crawler Log, by that site, shows the
+pages. Pause its board while you look. The numbers are a first guess: set them
+from the pilot's first days (PLAN.md section 7).
+
 ### JobReportSpike
 
 Over 30 job reports in an hour, which points to a scam wave or abusive
@@ -961,8 +1044,9 @@ closes the incident. The labelled rules are the "users are affected now"
 ones: PublicEndpointDown, InternalEndpointDown, DatabaseDown,
 PostgresUnreachable, RedisDown, MailServicePortDown, DNSResolutionFailing,
 SLOBudgetBurnFast, SLOBudgetBurnMedium, CertificateExpiryCritical,
-TLSCertificateExpiryCritical and IngestJobReportSlaAtRisk. To page on another
-alert, add `page: 'true'` to its labels. Paging is in addition to Slack,
+TLSCertificateExpiryCritical, IngestJobReportSlaAtRisk and
+IngestDailyLimitReachedAgain (a crawl that gets out of hand can get the server
+suspended). To page on another alert, add `page: 'true'` to its labels. Paging is in addition to Slack,
 Discord, email and the webhook, never instead of them.
 
 **Dead man's switch (healthchecks.io).** Prometheus's Watchdog alert always

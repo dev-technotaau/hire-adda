@@ -26,6 +26,7 @@ jest.mock('../../http/client', () => ({
 }));
 jest.mock('../../notify/admin', () => ({ notifyAdmins: jest.fn() }));
 
+import { CrawlHeldError } from '../../http/held';
 import { runGovWatches } from '../watch';
 
 beforeEach(() => {
@@ -55,6 +56,15 @@ it('a stop between pages ends the round', async () => {
   expect(await runGovWatches({ keepGoing })).toEqual({ checked: 1, newLinks: 0, stopped: true });
   expect(request).toHaveBeenCalledTimes(1);
   expect(keepGoing).toHaveBeenCalledTimes(2);
+});
+
+it('a page the engine held back ends the round, and its watch stays due', async () => {
+  request
+    .mockResolvedValueOnce({ outcome: 'network_error', error: 'timeout' })
+    .mockRejectedValue(new CrawlHeldError('stopped', 'The engine is stopped'));
+  expect(await runGovWatches()).toEqual({ checked: 1, newLinks: 0, stopped: true });
+  // Only the page that was read is written down
+  expect(updateWatch.mock.calls.map(([args]) => args.where.id)).toEqual(['w1']);
 });
 
 it('without the question, every due page is read', async () => {

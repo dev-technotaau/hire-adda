@@ -83,6 +83,7 @@ jest.mock('../fingerprint', () => ({
   fingerprintWebsite: (...args: unknown[]) => fingerprint(...args),
 }));
 
+import { CrawlHeldError } from '../../http/held';
 import { atsHostCandidates, fingerprintSeeds } from '../discover';
 
 const seed = (id: string, website: string, name = `Employer ${id}`) => ({
@@ -153,7 +154,7 @@ describe('fingerprintSeeds', () => {
     fingerprint.mockRejectedValue(
       new TypeError("Cannot read properties of undefined (reading 'x')")
     );
-    await fingerprintSeeds({ workDir: '/tmp' });
+    await fingerprintSeeds({ workDir: '/tmp', batch: 5 });
     const { data } = seedUpdate.mock.calls[0][0];
     expect(data.lastStatus).toBe('error');
     expect(data.lastError).toContain('TypeError');
@@ -168,7 +169,7 @@ describe('fingerprintSeeds', () => {
       jobBoards: [],
       error: 'TypeError: fetch failed (ENOTFOUND)',
     });
-    await fingerprintSeeds({ workDir: '/tmp' });
+    await fingerprintSeeds({ workDir: '/tmp', batch: 5 });
     const { data } = seedUpdate.mock.calls[0][0];
     expect(data.lastStatus).toBe('unreachable');
     expect(data.lastError).toContain('ENOTFOUND');
@@ -184,7 +185,7 @@ describe('fingerprintSeeds', () => {
       jobBoards: [],
     });
     fetchBoard.mockImplementation(() => jobs(14));
-    await fingerprintSeeds({ workDir: '/tmp' });
+    await fingerprintSeeds({ workDir: '/tmp', batch: 5 });
     // Counted from its list alone (Taleo's job pages aren't read to count)
     expect(fetchBoard).toHaveBeenCalledWith('aurigait.keka.com', {
       platform: 'keka',
@@ -211,7 +212,7 @@ describe('fingerprintSeeds', () => {
     configFind.mockResolvedValue(null);
     seedUpdateMany.mockResolvedValue({ count: 86_575 });
     seedFindMany.mockResolvedValue([]);
-    await fingerprintSeeds({ workDir: '/tmp' });
+    await fingerprintSeeds({ workDir: '/tmp', batch: 5 });
     expect(seedUpdateMany).toHaveBeenCalledWith({
       where: { lastFingerprintAt: { not: null } },
       data: { lastFingerprintAt: null },
@@ -220,6 +221,53 @@ describe('fingerprintSeeds', () => {
       version: 1,
       requeued: 86_575,
     });
+  });
+});
+
+describe('fingerprintSeeds: how many, and what is held back', () => {
+  const nothing = { status: 'ok', homeUrl: 'https://www.acme.in/', ats: [], jobBoards: [] };
+
+  it('takes as many as it is told, asked once no other batch runs', async () => {
+    seedFindMany.mockResolvedValue([]);
+    const due = jest.fn().mockResolvedValue(2);
+    await fingerprintSeeds({ workDir: '/tmp', batch: due });
+    expect(due).toHaveBeenCalledTimes(1);
+    expect(seedFindMany.mock.calls[0][0].take).toBe(2);
+  });
+
+  it('checks nothing when none is due', async () => {
+    await expect(
+      fingerprintSeeds({ workDir: '/tmp', batch: async () => 0 })
+    ).resolves.toMatchObject({ seeds: 0, skipped: 'None is due yet' });
+    expect(seedFindMany).not.toHaveBeenCalled();
+    expect(fingerprint).not.toHaveBeenCalled();
+  });
+
+  it('leaves a website the engine held back due, and asks no other', async () => {
+    seedFindMany.mockResolvedValue(
+      ['a', 'b', 'c', 'd', 'e'].map((n) => seed(n, `https://www.${n}.in/`))
+    );
+    let asked = 0;
+    fingerprint.mockImplementation(async () => {
+      asked++;
+      if (asked > 2) throw new CrawlHeldError('new_websites', "Today's 300 are used up");
+      return nothing;
+    });
+    const result = await fingerprintSeeds({ workDir: '/tmp', batch: 5 });
+    expect(result).toMatchObject({ seeds: 2, held: "Today's 300 are used up" });
+    // Two were checked and written down; the held one, and the one after it, stay as they were
+    expect(seedUpdate).toHaveBeenCalledTimes(2);
+    expect(asked).toBeLessThanOrEqual(4);
+    for (const [{ data }] of seedUpdate.mock.calls) expect(data.lastStatus).toBe('ok');
+  });
+
+  it('leaves it due as well when its careers site was held back', async () => {
+    seedFindMany.mockResolvedValue([seed('a', 'https://www.a.in/')]);
+    fingerprint.mockResolvedValue({ ...nothing, careersUrl: 'https://www.a.in/careers' });
+    findSite.mockRejectedValue(new CrawlHeldError('stopped', 'The engine is stopped'));
+    const result = await fingerprintSeeds({ workDir: '/tmp', batch: 1 });
+    expect(result).toMatchObject({ seeds: 0, held: 'The engine is stopped' });
+    expect(seedUpdate).not.toHaveBeenCalled();
   });
 });
 
@@ -239,7 +287,7 @@ describe('fingerprintSeeds: boards approved as they are filed', () => {
   it('approves a board with India jobs when its source approves discovered boards', async () => {
     routeFind.mockResolvedValue({ defaults: APPROVING });
     kekaEmployer();
-    const result = await fingerprintSeeds({ workDir: '/tmp' });
+    const result = await fingerprintSeeds({ workDir: '/tmp', batch: 5 });
     expect(routeFind).toHaveBeenCalledWith({ where: { id: 'r6' }, select: { defaults: true } });
     expect(approve).toHaveBeenCalledWith('b-aurigait.keka.com', 'system');
     expect(result.approved).toBe(1);
@@ -273,7 +321,7 @@ describe('fingerprintSeeds: boards approved as they are filed', () => {
       freshIndiaEstimate: 2,
       employer: 'Acme',
     });
-    const result = await fingerprintSeeds({ workDir: '/tmp' });
+    const result = await fingerprintSeeds({ workDir: '/tmp', batch: 5 });
     expect(boardCreate.mock.calls[0][0].data).toMatchObject({
       boardKey: 'acme.in',
       lastIndiaCount: 5,
@@ -286,7 +334,7 @@ describe('fingerprintSeeds: boards approved as they are filed', () => {
     routeFind.mockResolvedValue({ defaults: APPROVING });
     careersSource = { ...careersSource, policy: { boards: { autoApproveDiscovered: false } } };
     kekaEmployer();
-    const result = await fingerprintSeeds({ workDir: '/tmp' });
+    const result = await fingerprintSeeds({ workDir: '/tmp', batch: 5 });
     expect(boardCreate).toHaveBeenCalled();
     expect(approve).not.toHaveBeenCalled();
     expect(result.approved).toBe(0);
@@ -296,7 +344,7 @@ describe('fingerprintSeeds: boards approved as they are filed', () => {
     routeFind.mockResolvedValue({ defaults: APPROVING });
     careersSource = { ...careersSource, status: 'DRAFT' };
     kekaEmployer();
-    await fingerprintSeeds({ workDir: '/tmp' });
+    await fingerprintSeeds({ workDir: '/tmp', batch: 5 });
     expect(boardCreate).toHaveBeenCalled();
     expect(approve).not.toHaveBeenCalled();
   });
@@ -306,7 +354,7 @@ describe('fingerprintSeeds: boards approved as they are filed', () => {
       defaults: { boards: { autoApproveDiscovered: true, minIndiaJobs: 20 } },
     });
     kekaEmployer();
-    await fingerprintSeeds({ workDir: '/tmp' });
+    await fingerprintSeeds({ workDir: '/tmp', batch: 5 });
     expect(boardCreate.mock.calls[0][0].data.lastIndiaCount).toBe(14);
     expect(approve).not.toHaveBeenCalled();
   });
@@ -314,7 +362,7 @@ describe('fingerprintSeeds: boards approved as they are filed', () => {
   it('never a board posting for other employers (a staffing firm)', async () => {
     routeFind.mockResolvedValue({ defaults: APPROVING });
     kekaEmployer('Auriga Staffing Solutions');
-    await fingerprintSeeds({ workDir: '/tmp' });
+    await fingerprintSeeds({ workDir: '/tmp', batch: 5 });
     expect(boardCreate.mock.calls[0][0].data.postsForOthers).toBe(true);
     expect(approve).not.toHaveBeenCalled();
   });
@@ -322,7 +370,7 @@ describe('fingerprintSeeds: boards approved as they are filed', () => {
   it('approves nothing in a dry run', async () => {
     routeFind.mockResolvedValue({ defaults: APPROVING });
     kekaEmployer();
-    const result = await fingerprintSeeds({ workDir: '/tmp', approve: false });
+    const result = await fingerprintSeeds({ workDir: '/tmp', batch: 5, approve: false });
     expect(boardCreate).toHaveBeenCalled();
     expect(approve).not.toHaveBeenCalled();
     expect(result.approved).toBe(0);
@@ -352,7 +400,7 @@ describe('fingerprintSeeds: boards approved as they are filed', () => {
       sourceFindMany.mockResolvedValue([atsSource('GREENHOUSE')]);
       employerOn('GREENHOUSE', 'acme');
       fetchBoard.mockImplementation(() => jobs(3));
-      const result = await fingerprintSeeds({ workDir: '/tmp' });
+      const result = await fingerprintSeeds({ workDir: '/tmp', batch: 5 });
       expect(fetchBoard).toHaveBeenCalledWith('acme', null);
       expect(boardCreate.mock.calls[0][0].data).toMatchObject({
         sourceId: 'src-GREENHOUSE',
@@ -368,7 +416,7 @@ describe('fingerprintSeeds: boards approved as they are filed', () => {
     it('never counts a reader that reads job by job (Workday): it waits for a person', async () => {
       sourceFindMany.mockResolvedValue([atsSource('WORKDAY_SITEMAP')]);
       employerOn('WORKDAY', 'acme|wd3|Careers');
-      await fingerprintSeeds({ workDir: '/tmp' });
+      await fingerprintSeeds({ workDir: '/tmp', batch: 5 });
       expect(fetchBoard).not.toHaveBeenCalled();
       expect(boardCreate.mock.calls[0][0].data.lastIndiaCount).toBeNull();
       expect(approve).not.toHaveBeenCalled();
@@ -384,7 +432,7 @@ describe('fingerprintSeeds: boards approved as they are filed', () => {
         config: null,
       });
       employerOn('GREENHOUSE', 'acme');
-      await fingerprintSeeds({ workDir: '/tmp' });
+      await fingerprintSeeds({ workDir: '/tmp', batch: 5 });
       expect(fetchBoard).not.toHaveBeenCalled();
       expect(boardUpdate).toHaveBeenCalled();
       expect(approve).not.toHaveBeenCalled();

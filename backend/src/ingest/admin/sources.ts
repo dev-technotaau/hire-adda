@@ -24,6 +24,7 @@ import { encryptField, isEncryptionEnabled } from '../../utils/encryption';
 import { detectJobBoard } from '../discovery/ats-fingerprints';
 import { allConnectors, connectorFor, legalGate, usesBoards } from '../connectors/registry';
 import { ingestHttp } from '../http/client';
+import { crawlAs } from '../http/crawl-context';
 import {
   expiryAgeConflict,
   mergedExpiry,
@@ -555,23 +556,33 @@ export async function testConnection(id: string, boardKey?: string) {
           displayName: null,
         }
       : null;
-    const result = await connector.testConnection({
-      info: {
-        sourceId: source.id,
-        sourceKey: source.key,
-        kind: source.kind,
-        medium: source.medium,
-        config: (source.config ?? {}) as Record<string, unknown>,
-        credentials: decryptCredentials(source.credentialsEnc),
-        board,
+    const credentials = decryptCredentials(source.credentialsEnc);
+    const result = await crawlAs(
+      {
+        purpose: 'test',
+        person: true,
+        source: source.key,
+        secrets: Object.values(credentials ?? {}).filter((v): v is string => Boolean(v)),
       },
-      http: ingestHttp,
-      log: () => {},
-      issue: () => {},
-      observe: () => {},
-      conditional: { etag: null, lastModified: null, set: () => {}, notModified: () => {} },
-      workDir,
-    });
+      () =>
+        connector.testConnection({
+          info: {
+            sourceId: source.id,
+            sourceKey: source.key,
+            kind: source.kind,
+            medium: source.medium,
+            config: (source.config ?? {}) as Record<string, unknown>,
+            credentials,
+            board,
+          },
+          http: ingestHttp,
+          log: () => {},
+          issue: () => {},
+          observe: () => {},
+          conditional: { etag: null, lastModified: null, set: () => {}, notModified: () => {} },
+          workDir,
+        })
+    );
     if (result.ok && source.status === JobSourceStatus.DRAFT) {
       await prisma.jobSource.update({ where: { id }, data: { status: JobSourceStatus.TESTING } });
     }

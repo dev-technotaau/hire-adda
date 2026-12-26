@@ -16,6 +16,7 @@ import { legalGate } from '../connectors/registry';
 import type { FetchContext } from '../connectors/types';
 import { runAllowed } from '../engine';
 import { ingestHttp } from '../http/client';
+import { isHeld } from '../http/held';
 import { ExternalCloseReason, addVersion } from '../persist/lifecycle';
 import { loadSource } from '../runner/context';
 import { reprocessRecords } from '../warehouse/edit';
@@ -35,8 +36,9 @@ import { reprocessRecords } from '../warehouse/edit';
  *     source", as a full run would have;
  *   - open: decided again from what it last sent, under today's rules, as the
  *     warehouse's Recheck does.
- * A page that can't be read is tried again a day later. A few a run, at each
- * host's own pace, and only while the engine may run and the board is active.
+ * A page that can't be read is tried again a day later; one the engine held
+ * back wasn't tried. A few a run, at each host's own pace, and only while the
+ * engine may run and the board is active.
  *
  * Hidden copies whose duplicate group was dissolved are read the same way
  * (owner decision, 5 Nov 2026): a group no one confirmed is dissolved when the
@@ -168,6 +170,11 @@ export async function recheckRejected(): Promise<{
       const { runIds } = await reprocessRecords([link.id], null);
       if (runIds.length > 0) out.decidedAgain++;
     } catch (err) {
+      if (isHeld(err)) {
+        await redis.del(triedKey(link.id)).catch(() => 0);
+        out.read--;
+        return { ...out, skipped: err.message };
+      }
       // Robots, a refusal or an error page: tried again a day later.
       logger.warn('Reading a rejected job again failed', {
         linkId: link.id,

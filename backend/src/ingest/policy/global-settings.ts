@@ -69,19 +69,31 @@ export const globalSettingsSchema = z.object({
   }),
   livenessBudgetPerDay: z.number().int().min(0).max(1_000_000),
   /**
-   * Board discovery: employers' websites checked a day, in hourly batches; 0
-   * stops it. Each is a different employer's site, 16 at a time (discover.ts):
-   * about 50,000–70,000 a day can be done (owner decision, 18 Nov 2026: was at
-   * most 24,000, for 3.1 million employer websites).
+   * The crawler's daily limits (ingest/limits.ts; docs/external-jobs-porting,
+   * PLAN.md §6). Their ceilings are far below what got the server suspended on
+   * 19 Nov 2026 (10,000 new websites and 129,830 missing pages in a day), so no
+   * slip of a digit can repeat it. A value stored before that is over its
+   * ceiling takes the default (parseGlobalSettings).
+   *
+   * Websites never contacted before that anything may reach in a day.
    */
-  discoveryWebsitesPerDay: z.number().int().min(0).max(200_000),
+  newWebsitesPerDay: z.number().int().min(0).max(1_000),
+  /** 404 and 410 answers after which discovery waits for the next day */
+  missingPagesPerDay: z.number().int().min(0).max(10_000),
+  /** Emails telling an employer it is listed, oldest first; the rest wait */
+  noticesPerDay: z.number().int().min(0).max(200),
   /**
-   * Board discovery: seeds whose names are tried against each public ATS API
-   * (Lever, Ashby, Greenhouse, Personio, Breezy, Workable) a day, in hourly
-   * batches, India seeds first; 0 stops it. The guesses share each ATS's pace
-   * with its sources' runs, so a high number slows those runs.
+   * Board discovery: employers' websites checked a day, spread evenly over it
+   * (discovery/pace.ts); 0 stops it. Within the new websites above, of which
+   * these checks may use three quarters.
    */
-  discoveryNameProbesPerDay: z.number().int().min(0).max(100_000),
+  discoveryWebsitesPerDay: z.number().int().min(0).max(1_000),
+  /**
+   * Board discovery: names tried a day against each public ATS API (Lever,
+   * Ashby, Greenhouse, Personio, Breezy, Workable), spread evenly, India's
+   * employers first; 0 stops it. Failed guesses count as missing pages.
+   */
+  discoveryNameProbesPerDay: z.number().int().min(0).max(1_000),
   /** No scheduled run starts in quiet hours (IST); manual runs still do */
   quietHours: z.object({ enabled: z.boolean(), start: hhmm, end: hhmm }),
   /**
@@ -139,11 +151,14 @@ export const DEFAULT_GLOBAL_SETTINGS: GlobalSettings = {
     searchConsoleHealthy: true,
   },
   livenessBudgetPerDay: 20_000,
-  // 50 an hour: the census list's 3,620 websites in about three days.
-  discoveryWebsitesPerDay: 1_200,
-  // Owner decision, 5 Nov 2026 (was 100 a week, inside the weekly discovery
-  // run): about 21 an hour per ATS, at most two guesses each.
-  discoveryNameProbesPerDay: 500,
+  // Owner decisions, 23 and 24 Nov 2026: the level nobody complained about
+  newWebsitesPerDay: 300,
+  missingPagesPerDay: 3_000,
+  noticesPerDay: 20,
+  // The pilot's first week (PLAN.md §7): 50 websites a day and no name probes.
+  // Raised here step by step, up to 300 and 100, while its thresholds hold.
+  discoveryWebsitesPerDay: 50,
+  discoveryNameProbesPerDay: 0,
   quietHours: { enabled: false, start: '23:00', end: '06:00' },
   unclaimedReviews: 'on',
   hideAll: { active: false, at: null, by: null },

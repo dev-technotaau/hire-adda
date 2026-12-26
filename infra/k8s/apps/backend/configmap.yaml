@@ -215,6 +215,14 @@ data:
   # token in SealedSecret needs read and write on it.
   R2_AUDIT_ARCHIVE_BUCKET: 'hire-adda-audit-archive'
 
+  # ── The crawler's proxy (infra/crawler-proxy) ──
+  # Every request HireAddaBot makes leaves by it. Its address with our password
+  # (INGEST_EGRESS_PROXY_URL) and its certificate (INGEST_EGRESS_PROXY_CERT) are
+  # in SealedSecret; without them nothing leaves at all. This is its server's
+  # monthly traffic in GB, for the alert at 70%: 1 TB on the $7 plan it began on
+  # (AWS refused the new account the $12 one, 27 Dec 2026), 1536 on the $12 one.
+  INGEST_EGRESS_PROXY_MONTHLY_GB: '1024'
+
   # ── Webhooks ──
   # WEBHOOK_SECRET is in SealedSecret
   WEBHOOK_CALLBACK_URL: 'https://api.hireadda.in/api/v1/webhooks'

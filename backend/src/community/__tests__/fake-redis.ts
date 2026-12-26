@@ -1,9 +1,9 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 /**
- * A small in-memory stand-in for Redis, for the community feed's tests:
- * counters, hashes, sets of visitors, and several commands in one step.
- * Like the real one, a step's commands all run together.
+ * A small in-memory stand-in for Redis, for the community feed's tests and the
+ * crawler's: counters, hashes, sets of visitors, and several commands in one
+ * step. Like the real one, a step's commands all run together.
  */
 export function fakeRedis() {
   let store = new Map<string, any>();
@@ -17,6 +17,7 @@ export function fakeRedis() {
 
   const commands: Record<string, (...args: any[]) => any> = {
     get: (key: string) => store.get(key) ?? null,
+    mget: (...keys: string[]) => keys.map((key) => store.get(key) ?? null),
     set: (key: string, value: string, ...rest: any[]) => {
       if (rest.includes('NX') && store.has(key)) return null;
       store.set(key, value);
@@ -27,6 +28,7 @@ export function fakeRedis() {
     exists: (key: string) => (store.has(key) ? 1 : 0),
     del: (key: string) => (store.delete(key) ? 1 : 0),
     incr: (key: string) => commands.incrby(key, 1),
+    decr: (key: string) => commands.incrby(key, -1),
     incrby: (key: string, n: number) => {
       const next = Number(store.get(key) ?? 0) + n;
       store.set(key, String(next));

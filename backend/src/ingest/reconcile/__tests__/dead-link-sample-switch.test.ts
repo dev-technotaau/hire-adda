@@ -49,6 +49,7 @@ jest.mock('../../connectors/registry', () => ({
   connectorFor: () => ({ capabilities: () => ({ clickUrlIsTracking: false }) }),
 }));
 
+import { CrawlHeldError } from '../../http/held';
 import { sampleDeadLinks } from '../liveness';
 
 const source = (key: string) => ({
@@ -96,6 +97,16 @@ it('stops between pages: the source cut short is not recorded, the next is not s
   const keepGoing = answering(true);
   expect(await sampleDeadLinks({ keepGoing })).toEqual([]);
   expect(request).toHaveBeenCalledTimes(1);
+  expect(upsertStat).not.toHaveBeenCalled();
+  expect(sampleIds).toHaveBeenCalledTimes(1);
+});
+
+it('ends at a page the engine holds back: a stop between the question and the request', async () => {
+  request
+    .mockResolvedValueOnce({ outcome: 'http_error', status: 404 })
+    .mockRejectedValue(new CrawlHeldError('stopped', 'The engine is stopped'));
+  expect(await sampleDeadLinks({ keepGoing: answering(true, true, true, true) })).toEqual([]);
+  expect(request).toHaveBeenCalledTimes(2);
   expect(upsertStat).not.toHaveBeenCalled();
   expect(sampleIds).toHaveBeenCalledTimes(1);
 });

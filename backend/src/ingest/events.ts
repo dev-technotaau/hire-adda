@@ -9,8 +9,10 @@ import { loadSource, policiesFor } from './runner/context';
  * (free-routes §3.6; tasks 2.13 and the side-effect policy)
  * ═══════════════════════════════════════════════════════════════════════
  *
- *   - one summary per ingest run (never one event per job), for BigQuery
- *     and the admin event viewer;
+ *   - one summary per ingest run (never one event per job), and one a day for
+ *     each source, for BigQuery and the admin event viewer. The API writes them
+ *     there: the ingest worker's network rule lets it reach no Google Cloud
+ *     address, and BigQuery answers at those (26 Dec 2026);
  *   - per-job job.posted / job.closed only for a source whose policy turns
  *     on `fanout.kafkaPublic` (partner webhooks), marked origin EXTERNAL so
  *     the consumer never starts per-job matching from them.
@@ -57,6 +59,20 @@ export async function publishRunSummary(runId: string): Promise<void> {
       err: err instanceof Error ? err.message : err,
     });
   }
+}
+
+/** One source's figures for one day (IST), from the nightly rollup. */
+export async function publishSourceDay(
+  source: { id: string; key: string },
+  day: string,
+  figures: Record<string, number | null>
+): Promise<void> {
+  await publishEvent(KafkaTopics.INGEST_SOURCE_DAILY, `${source.id}:${day}`, {
+    day,
+    sourceId: source.id,
+    sourceKey: source.key,
+    ...figures,
+  });
 }
 
 const fanoutCache = new Map<string, { at: number; on: boolean }>();

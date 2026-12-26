@@ -22,17 +22,21 @@ import {
  *
  * Websites that hid their careers page from this (19 Nov 2026):
  *  - a home page that didn't answer at its address, but does at its www (or
- *    bare) host, or over plain http (a certificate for the other host only, or
- *    a broken one): those are tried in turn (ALTERNATES);
+ *    bare) host: that one is tried too (alternateAddress);
  *  - a navigation built by script: links written in the page's scripts and JSON
  *    are read, and an Adobe Edge Delivery site's nav and footer fragments
  *    (`/nav.plain.html`: asianpaints.com links careers.asianpaints.com there);
- *  - a careers site on its own host with no link to it in the static page:
- *    `careers.{domain}` and `jobs.{domain}` are tried when nothing else is found;
- *  - a parked domain (a "for sale" lander) answers 200 to every address, so its
- *    `/careers` read as a careers page: it is told apart (status `parked`);
- *  - a site that sends every unknown address to its home page: a careers
- *    address that lands on the home page is no careers page.
+ *  - a parked domain (a "for sale" lander) answers 200 to every address, so it
+ *    is told apart (status `parked`);
+ *  - a site that sends unknown addresses to its home page: a careers link that
+ *    lands on the home page is no careers page.
+ *
+ * Only addresses the site itself gives are asked for, and only over https
+ * (owner decision, 23 Nov 2026). `/careers`, `/jobs`, `careers.{domain}` and
+ * `jobs.{domain}` used to be guessed when nothing linked to one, and a site
+ * that failed over https was asked again over plain http: on 19 Nov 2026 that
+ * made 129,830 requests for pages that don't exist, which is what a scanner
+ * looks like, and the server was suspended for it.
  */
 
 export type FingerprintStatus =
@@ -65,7 +69,7 @@ const CAREERS_TEXT =
 const CAREERS_PATH = /(career|jobs?\b|join-?us|work-?with-?us|vacanc|opening|hiring|opportunit)/i;
 const OPENINGS_TEXT =
   /\b(open (positions|roles|jobs)|current (openings|vacancies)|view (all )?(jobs|openings|positions)|see (all )?(jobs|openings|positions)|search jobs|job search|all jobs|explore (jobs|roles|opportunities)|apply now)\b/i;
-/** Pages read per website at most (its home page's alternates aside) */
+/** Pages read per website at most (its home page's other host aside) */
 const MAX_FETCHES = 8;
 /** Careers pages read from the home page's candidates */
 const CAREERS_CANDIDATES = 3;
@@ -205,8 +209,8 @@ function statusOf(outcome: string): FingerprintStatus {
   return 'http_error';
 }
 
-/** Whether a failed home page is worth asking for at another of its addresses */
-function worthAlternates(res: IngestResponse): boolean {
+/** Whether a failed home page is worth asking for at its other host */
+function worthOtherHost(res: IngestResponse): boolean {
   if (res.outcome === 'network_error' || res.outcome === 'robots_unreachable') return true;
   // A server error, or no page at the bare address, may be the host's alone
   return (
@@ -214,26 +218,18 @@ function worthAlternates(res: IngestResponse): boolean {
   );
 }
 
-/**
- * The other addresses a website may answer at, in order: its www (or bare)
- * host, then plain http on each. A host whose name didn't resolve is tried
- * only at its other host: http needs the same name.
- */
-export function alternateAddresses(website: string, unresolved: boolean): string[] {
+/** The other address a website may answer at: its www host, or its bare one. */
+export function alternateAddress(website: string): string | null {
   let u: URL;
   try {
     u = new URL(website);
   } catch {
-    return [];
+    return null;
   }
   const host = u.hostname.toLowerCase();
   const other = host.startsWith('www.') ? host.slice(4) : `www.${host}`;
-  if (!getDomain(other) || other.split('.').length < 2) return [];
-  const rest = `${u.pathname}${u.search}`;
-  const out = [`https://${other}${rest}`];
-  if (!unresolved) out.push(`http://${host}${rest}`, `http://${other}${rest}`);
-  const original = `${u.protocol}//${host}${rest}`;
-  return out.filter((a) => a !== original);
+  if (!getDomain(other) || other.split('.').length < 2) return null;
+  return `https://${other}${u.pathname}${u.search}`;
 }
 
 /** Whether a page is a domain-parking lander, not the employer's site */
@@ -339,25 +335,18 @@ export async function fingerprintWebsite(
     return take(await fetchPage(url));
   };
 
-  // The home page, at its own address or another of the website's
-  let first = await fetchPage(website);
-  visited.add(website);
+  // The home page, at its own address or at the website's other host; https only
+  const homeAddress = website.replace(/^http:\/\//i, 'https://');
+  let first = await fetchPage(homeAddress);
+  visited.add(homeAddress);
   fetches++;
   if (first.outcome !== 'ok' || !first.body) {
     result.status = statusOf(first.outcome);
     result.error = first.error ?? (first.status ? `HTTP ${first.status}` : first.outcome);
-    if (!worthAlternates(first)) return result;
-    const unresolved = /ENOTFOUND|EAI_AGAIN/.test(first.error ?? '');
-    for (const alternate of alternateAddresses(website, unresolved)) {
-      visited.add(alternate);
-      const res = await fetchPage(alternate);
-      if (res.outcome === 'ok' && res.body) {
-        first = res;
-        break;
-      }
-      // Its other host doesn't resolve either: nothing more to try
-      if (unresolved && /ENOTFOUND|EAI_AGAIN/.test(res.error ?? '')) break;
-    }
+    const alternate = worthOtherHost(first) ? alternateAddress(homeAddress) : null;
+    if (!alternate) return result;
+    visited.add(alternate);
+    first = await fetchPage(alternate);
     if (first.outcome !== 'ok' || !first.body) return result;
     result.status = 'ok';
     result.error = undefined;
@@ -388,12 +377,6 @@ export async function fingerprintWebsite(
       .sort((a, b) => b.score - a.score)
       .map((c) => c.url);
   }
-  // Nothing links to one: the usual addresses, and a careers host of its own
-  const guessed = candidates.length === 0;
-  if (guessed) {
-    candidates = [`${origin}/careers`, `${origin}/jobs`];
-    if (domain) candidates.push(`https://careers.${domain}/`, `https://jobs.${domain}/`);
-  }
   const atHome = (url: string) => {
     const u = new URL(url);
     return (
@@ -405,8 +388,6 @@ export async function fingerprintWebsite(
   let careersRead = 0;
   for (const url of [...new Set(candidates)]) {
     if (careersRead >= CAREERS_CANDIDATES || done([...refs.values()])) break;
-    // A guessed address that answered as a careers page is enough
-    if (guessed && result.careersUrl) break;
     if (visited.has(url)) continue;
     const page = await read(url);
     if (!page) continue;

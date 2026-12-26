@@ -29,20 +29,14 @@ import {
   useCan,
 } from '@/components/super-admin/external-jobs/ui';
 import Tooltip from '@/components/ui/Tooltip';
+import CrawlerSection from '@/components/super-admin/external-jobs/CrawlerSection';
 import { RequirementsCoverageSection } from '@/components/super-admin/external-jobs/DescriptionReading';
 
 const R = ROUTES.SUPER_ADMIN;
 
-/**
- * The engine's Start button is hidden for now (20 Nov 2026, at the owner's
- * request). The start action and its API are unchanged; set this to true to
- * show the button again. Resume, Pause and Stop are not affected.
- */
-const SHOW_ENGINE_START = false;
-
 /** The console's home (free-routes §3.10, §3.13): engine state and controls, KPIs, health, queues, today's runs. */
 export default function ExternalJobsOverviewPage() {
-  const { data, isLoading, error, refetch, isFetching } = useQuery({
+  const { data, isLoading, error, refetch, isFetching, dataUpdatedAt } = useQuery({
     queryKey: [XJ, 'overview'],
     queryFn: () => xjService.overview(),
     refetchInterval: 30_000,
@@ -58,7 +52,7 @@ export default function ExternalJobsOverviewPage() {
         title: action === 'stop' ? 'Stop the engine' : 'Pause the engine',
         message:
           action === 'stop'
-            ? 'Runs in progress are cancelled at their next batch and nothing starts. Live jobs stay up unless you also hide them.'
+            ? 'Nothing more is asked of any site, at once: requests on their way are cut off, runs in progress end as cancelled, and nothing starts. Live jobs stay up unless you also hide them.'
             : 'Nothing new starts; runs in progress finish. Live jobs stay up, and none closes as unseen while nothing is read.',
         label: 'Reason (kept in the audit log)',
         confirmLabel: action === 'stop' ? 'Stop' : 'Pause',
@@ -67,7 +61,16 @@ export default function ExternalJobsOverviewPage() {
       if (r === null) return;
       reason = r;
     }
+    const limits = data?.crawl;
     await act(`engine-${action}`, () => xjService.engine(action, reason), {
+      confirm:
+        action === 'start'
+          ? {
+              title: 'Start the engine',
+              message: `It reads the boards that are due first, then goes on by their schedules. Discovery checks ${fmtNum(limits?.websitesPerDay)} websites a day${limits?.nameProbesPerDay ? ` and tries ${fmtNum(limits.nameProbesPerDay)} names a day on each ATS` : ' and tries no names'}. You can change that in Settings, and stop everything here at any time.`,
+              confirmLabel: 'Start',
+            }
+          : undefined,
       success: (r) => `Engine ${r.state.toLowerCase()}`,
     });
   }
@@ -93,6 +96,9 @@ export default function ExternalJobsOverviewPage() {
   }
 
   const d = data;
+  // Requests leave from the crawler's own server or not at all: Start waits for it.
+  // It was hidden from 20 Nov 2026 until that server existed.
+  const wayOut = d?.crawl?.proxy?.up === true;
   return (
     <XjPage
       title="External jobs"
@@ -119,7 +125,7 @@ export default function ExternalJobsOverviewPage() {
             actions={
               canEngine ? (
                 <>
-                  {SHOW_ENGINE_START && d.engine.state === 'STOPPED' && (
+                  {wayOut && d.engine.state === 'STOPPED' && (
                     <Button
                       size="sm"
                       leftIcon={<Play className="h-4 w-4" />}
@@ -222,6 +228,9 @@ export default function ExternalJobsOverviewPage() {
               )}
             </div>
           </Section>
+
+          {/* ── The crawler's server and its daily limits ── */}
+          {d.crawl && <CrawlerSection crawl={d.crawl} now={dataUpdatedAt} />}
 
           {/* ── KPIs ── */}
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-8">

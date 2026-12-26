@@ -734,6 +734,103 @@ spec:
             description: 'Opt-outs must take effect within 24 hours. Decide them in External Jobs > Employer notices > Requests.'
             runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#ingestoptoutslaatrisk'
 
+        # ── The crawler's way out and its daily limits (docs/external-jobs-porting/PLAN.md;
+        #    26 Dec 2026). Crawling got this server suspended on 2 and 19 Nov 2026. ──
+
+        # Five of the minute's checks in a row (ingest/http/proxy-watch.ts). A gauge starts
+        # at 0, so a worker that has just started is waited for as well.
+        - alert: IngestProxyDown
+          expr: |
+            max(job_ingest_proxy_up{app="ingest-worker"}) == 0
+          for: 5m
+          labels:
+            severity: critical
+            team: backend
+          annotations:
+            summary: "The crawler's proxy can't be used"
+            description: "A page of ours hasn't come through it for 5 minutes, so nothing more is asked of any site. Live jobs stay up; the website is not affected. External Jobs > Overview says why."
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#ingestproxydown'
+
+        - alert: IngestProxyTrafficHigh
+          expr: |
+            max(job_ingest_proxy_month_bytes{app="ingest-worker"})
+            > 0.7 * max(job_ingest_proxy_month_allowance_bytes{app="ingest-worker"})
+          for: 15m
+          labels:
+            severity: warning
+            team: backend
+          annotations:
+            summary: "The crawler's server has used over 70% of its monthly traffic"
+            description: '{{ $value | humanize1024 }}B so far this month (UTC). Past the allowance each GB is billed.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#ingestproxytraffichigh'
+
+        # Not before the worker has seen the certificate (0)
+        - alert: IngestProxyCertExpiring
+          expr: |
+            (max(job_ingest_proxy_cert_expiry_timestamp{app="ingest-worker"}) > 0) - time() < 14 * 86400
+          for: 15m
+          labels:
+            severity: warning
+            team: backend
+          annotations:
+            summary: "The certificate of the crawler's proxy runs out in {{ $value | humanizeDuration }}"
+            description: 'After that the crawler stops. Make a new one and seal it.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#ingestproxycertexpiring'
+
+        # Employer notices reach theirs every day while old ones wait: not a sign of anything.
+        - alert: IngestDailyLimitNear
+          expr: |
+            max by (limit) (job_ingest_limit_used{app="ingest-worker",limit!="notices"})
+            >= 0.8 * (max by (limit) (job_ingest_limit_max{app="ingest-worker",limit!="notices"}) > 0)
+          for: 5m
+          labels:
+            severity: warning
+            team: backend
+          annotations:
+            summary: "The crawler has used 80% of today's {{ $labels.limit }}"
+            description: '{{ $value | humanize }} so far today (IST). An ordinary day stays under this. See what used it in External Jobs > Crawler Log.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#ingestdailylimitnear'
+
+        # Half the day's limit: before 17 Nov 2026 the whole engine met 2,000 to 5,700 a day
+        # and nobody complained; on 19 Nov it met 129,830 and the server was suspended.
+        - alert: IngestMissingPagesHigh
+          expr: |
+            max(job_ingest_limit_used{app="ingest-worker",limit="missing_pages"}) > 1500
+          for: 5m
+          labels:
+            severity: warning
+            team: backend
+          annotations:
+            summary: 'Discovery met {{ $value | humanize }} missing pages today'
+            description: 'Something asks for pages that are not there. It stops by itself at the limit (Settings). Find what in External Jobs > Crawler Log.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#ingestmissingpageshigh'
+
+        - alert: IngestDailyLimitReachedAgain
+          expr: |
+            max by (limit) (job_ingest_limit_days_reached{app="ingest-worker",limit!="notices"}) >= 2
+          for: 10m
+          labels:
+            severity: critical
+            page: 'true'
+            team: backend
+          annotations:
+            summary: 'The crawler reached its {{ $labels.limit }} limit {{ $value }} days running'
+            description: "The limit holds, so nothing more goes out today. But an ordinary day doesn't reach it: stop the engine if you can't tell why."
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#ingestdailylimitreachedagain'
+
+        # What can't be written down for long enough isn't asked any more.
+        - alert: IngestRequestLogUnstored
+          expr: |
+            max(job_ingest_request_log_wait_seconds{app="ingest-worker"}) > 3600
+          for: 5m
+          labels:
+            severity: warning
+            team: backend
+          annotations:
+            summary: "The crawler's request log hasn't been stored for {{ $value | humanizeDuration }}"
+            description: 'Its lines wait on the worker, up to 200 MB of them; then the crawler stops. A new pod loses what waits.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#ingestrequestlogunstored'
+
         # Per-account abuse is caught in code (the super-admins hear of it once
         # a day); this catches a wave across accounts.
         - alert: JobReportSpike
@@ -766,6 +863,32 @@ spec:
             summary: 'Email and WhatsApp notifications are running at over 3x yesterday'
             description: '{{ $value | humanize }} sent in the last hour. Check the alert and digest workers, and the categories in notifications_dispatched_total.'
             runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#notificationvolumeanomaly'
+
+    # ── Requests to one site (docs/external-jobs-porting/PLAN.md section 7) ──
+    # Only busy sites are kept (over 300 requests an hour: job platforms, mostly), so the
+    # comparison with their usual level stays cheap however many sites were asked.
+    - name: hire-adda.ingest-hosts
+      interval: 5m
+      rules:
+        - record: job_ingest:busy_host_requests:increase1h
+          expr: |
+            sum by (host) (increase(job_ingest_http_requests_total{app="ingest-worker"}[1h])) > 300
+
+        # The pacing allows 3,600 an hour. To be set from the pilot's first days.
+        - alert: IngestHostRequestsUnusual
+          expr: |
+            job_ingest:busy_host_requests:increase1h > 1800
+            unless
+            job_ingest:busy_host_requests:increase1h
+            <= 4 * avg_over_time(job_ingest:busy_host_requests:increase1h[3d] offset 1h)
+          for: 10m
+          labels:
+            severity: warning
+            team: backend
+          annotations:
+            summary: '{{ $labels.host }} got {{ $value | humanize }} requests from the crawler in an hour'
+            description: 'Far more than its usual. A board that grew, or a loop: see External Jobs > Crawler Log for that site.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#ingesthostrequestsunusual'
 
     - name: hire-adda.billing
       rules:

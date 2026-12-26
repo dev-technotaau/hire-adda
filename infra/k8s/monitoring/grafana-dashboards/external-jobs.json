@@ -745,6 +745,565 @@
         }
       ],
       "id": 22
+    },
+    {
+      "title": "Crawler's proxy",
+      "type": "stat",
+      "description": "A page of ours, fetched through it every minute",
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 0,
+        "y": 68
+      },
+      "targets": [
+        {
+          "expr": "max(job_ingest_proxy_up{app=\"ingest-worker\"})"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "Down",
+                  "color": "red"
+                },
+                "1": {
+                  "text": "Up",
+                  "color": "green"
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          }
+        }
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      },
+      "id": 23
+    },
+    {
+      "title": "New websites today",
+      "type": "stat",
+      "description": "Websites never contacted before, by the IST day. The limit is in Settings (300).",
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 4,
+        "y": 68
+      },
+      "targets": [
+        {
+          "expr": "max(job_ingest_limit_used{app=\"ingest-worker\",limit=\"new_websites\"})"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "none",
+        "graphMode": "none"
+      },
+      "id": 24
+    },
+    {
+      "title": "Missing pages today",
+      "type": "stat",
+      "description": "404 and 410 answers to discovery, by the IST day",
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 8,
+        "y": 68
+      },
+      "targets": [
+        {
+          "expr": "max(job_ingest_limit_used{app=\"ingest-worker\",limit=\"missing_pages\"})"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 1500
+              },
+              {
+                "color": "red",
+                "value": 3000
+              }
+            ]
+          }
+        }
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      },
+      "id": 25
+    },
+    {
+      "title": "Proxy traffic this month",
+      "type": "stat",
+      "description": "Of what its server's plan includes, both directions, by the UTC month",
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 12,
+        "y": 68
+      },
+      "targets": [
+        {
+          "expr": "max(job_ingest_proxy_month_bytes{app=\"ingest-worker\"}) / max(job_ingest_proxy_month_allowance_bytes{app=\"ingest-worker\"})"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 0.7
+              },
+              {
+                "color": "red",
+                "value": 0.9
+              }
+            ]
+          }
+        }
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      },
+      "id": 26
+    },
+    {
+      "title": "Proxy certificate runs out in",
+      "type": "stat",
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 16,
+        "y": 68
+      },
+      "targets": [
+        {
+          "expr": "(max(job_ingest_proxy_cert_expiry_timestamp{app=\"ingest-worker\"}) > 0) - time()"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1209600
+              }
+            ]
+          }
+        }
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      },
+      "id": 27
+    },
+    {
+      "title": "Request log waiting",
+      "type": "stat",
+      "description": "How long the oldest line of the crawler's own log has waited to be stored",
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 20,
+        "y": 68
+      },
+      "targets": [
+        {
+          "expr": "max(job_ingest_request_log_wait_seconds{app=\"ingest-worker\"})"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 1800
+              },
+              {
+                "color": "red",
+                "value": 3600
+              }
+            ]
+          }
+        }
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      },
+      "id": 28
+    },
+    {
+      "title": "Busy sites: requests an hour",
+      "type": "timeseries",
+      "description": "Sites and platforms that got over 300 requests in the hour before. The pacing allows 3,600.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 72
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never"
+          }
+        }
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "expr": "job_ingest:busy_host_requests:increase1h",
+          "legendFormat": "{{host}}"
+        }
+      ],
+      "id": 29
+    },
+    {
+      "title": "Requests to each site in the last hour",
+      "type": "table",
+      "description": "The 50 most asked. What was asked of one of them: External Jobs > Crawler Log.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 72
+      },
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Requests"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "gauge",
+                  "mode": "basic"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "sortBy": [
+          {
+            "displayName": "Requests",
+            "desc": true
+          }
+        ]
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "host": 0,
+              "Value": 1
+            },
+            "renameByName": {
+              "host": "Site",
+              "Value": "Requests"
+            }
+          }
+        }
+      ],
+      "targets": [
+        {
+          "expr": "topk(50, sum by (host) (increase(job_ingest_http_requests_total{app=\"ingest-worker\"}[1h])) >= 1)",
+          "format": "table",
+          "instant": true
+        }
+      ],
+      "id": 30
+    },
+    {
+      "title": "Daily limits used",
+      "type": "timeseries",
+      "description": "Each of the crawler's limits, by the IST day. Employer notices use theirs up every day while old ones wait.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 80
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "axisSoftMax": 1
+          },
+          "unit": "percentunit"
+        }
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "expr": "max by (limit) (job_ingest_limit_used{app=\"ingest-worker\"}) / (max by (limit) (job_ingest_limit_max{app=\"ingest-worker\"}) > 0)",
+          "legendFormat": "{{limit}}"
+        }
+      ],
+      "id": 31
+    },
+    {
+      "title": "Proxy traffic this month",
+      "type": "timeseries",
+      "description": "In and out of the crawler's server, worked out from our connections to it. Its plan's allowance: INGEST_EGRESS_PROXY_MONTHLY_GB.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 80
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never"
+          },
+          "unit": "bytes"
+        }
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "expr": "max(job_ingest_proxy_month_bytes{app=\"ingest-worker\"})",
+          "legendFormat": "Used"
+        }
+      ],
+      "id": 32
+    },
+    {
+      "title": "Missing pages, share of a day's requests",
+      "type": "stat",
+      "description": "404 and 410 answers in the last 24 hours, boards included. The pilot passes under 5% and stops over 15% (PLAN.md section 7). A normal week in November 2026: 1.3% to 3.5%.",
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 0,
+        "y": 88
+      },
+      "targets": [
+        {
+          "expr": "sum(increase(job_ingest_http_requests_total{app=\"ingest-worker\",code=~\"404|410\"}[24h])) / (sum(increase(job_ingest_http_requests_total{app=\"ingest-worker\"}[24h])) > 0)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 0.05
+              },
+              {
+                "color": "red",
+                "value": 0.15
+              }
+            ]
+          }
+        }
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      },
+      "id": 33
+    },
+    {
+      "title": "Sites that refused the crawler in the last day",
+      "type": "table",
+      "description": "403: not allowed. 429: too many requests. The pilot passes with 403 from under 5 sites and stops over 20, or when one site answers 429 two days running.",
+      "gridPos": {
+        "h": 8,
+        "w": 18,
+        "x": 6,
+        "y": 88
+      },
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "sortBy": [
+          {
+            "displayName": "Requests",
+            "desc": true
+          }
+        ]
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "host": 0,
+              "code": 1,
+              "Value": 2
+            },
+            "renameByName": {
+              "host": "Site",
+              "code": "Answer",
+              "Value": "Requests"
+            }
+          }
+        }
+      ],
+      "targets": [
+        {
+          "expr": "sum by (host, code) (increase(job_ingest_http_requests_total{app=\"ingest-worker\",code=~\"403|429\"}[24h])) >= 1",
+          "format": "table",
+          "instant": true
+        }
+      ],
+      "id": 34
     }
   ]
 }

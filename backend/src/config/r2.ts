@@ -1,5 +1,10 @@
 import { S3Client } from '@aws-sdk/client-s3';
+import { outsideAgent } from '../utils/egress-proxy';
 import { env } from './env';
+
+// The ingest worker reaches R2 through the crawler's proxy (its network rule
+// allows little else, utils/egress-proxy.ts); every other process directly.
+const agent = outsideAgent();
 
 // Cloudflare R2 Client (S3 Compatible)
 export const r2Client =
@@ -11,6 +16,7 @@ export const r2Client =
           accessKeyId: env.R2_ACCESS_KEY_ID,
           secretAccessKey: env.R2_SECRET_ACCESS_KEY,
         },
+        ...(agent ? { requestHandler: { httpsAgent: agent } } : {}),
       })
     : null;
 

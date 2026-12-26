@@ -1,5 +1,6 @@
 import type { UploadApiOptions, UploadApiResponse } from 'cloudinary';
 import { v2 as cloudinary } from 'cloudinary';
+import { outsideAgent } from '../utils/egress-proxy';
 import { env } from './env';
 
 // Configure Cloudinary
@@ -57,6 +58,12 @@ export const uploadOptions = {
   } as UploadApiOptions,
 };
 
+/** The ingest worker reaches Cloudinary through the crawler's proxy; the API directly. */
+const reach = (): { agent?: object } => {
+  const agent = outsideAgent();
+  return agent ? { agent } : {};
+};
+
 // Upload image from buffer or base64
 export const uploadImage = async (
   file: string | Buffer,
@@ -82,17 +89,18 @@ export const uploadImage = async (
 
     if (typeof file === 'string') {
       // Base64 or URL
-      cloudinary.uploader.upload(file, options, uploadCallback);
+      cloudinary.uploader.upload(file, { ...options, ...reach() }, uploadCallback);
     } else {
       // Buffer
-      cloudinary.uploader.upload_stream(options, uploadCallback).end(file);
+      cloudinary.uploader.upload_stream({ ...options, ...reach() }, uploadCallback).end(file);
     }
   });
 };
 
 // Delete image by public ID
 export const deleteImage = async (publicId: string): Promise<void> => {
-  await cloudinary.uploader.destroy(publicId);
+  // The library passes `agent` on here too; its types leave it out
+  await cloudinary.uploader.destroy(publicId, reach() as { type?: 'upload' });
 };
 
 /**

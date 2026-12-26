@@ -86,6 +86,7 @@ import {
   Route,
   Rss,
   ScanSearch,
+  ScrollText,
   Bot,
   Search,
   Send,
@@ -1257,6 +1258,13 @@ function adminConsoleStructure(role: string | undefined): NavStructure {
             icon: Activity,
             requiresPermission: PERM.EXTERNAL_JOBS_RUNS_VIEW,
             counters: ['xjSuspectRuns'],
+          },
+          {
+            // What HireAddaBot asked of other sites, for when one asks us about it
+            label: 'Crawler Log',
+            href: ROUTES.SUPER_ADMIN.XJ_REQUESTS,
+            icon: ScrollText,
+            requiresPermission: PERM.EXTERNAL_JOBS_RUNS_VIEW,
           },
           {
             label: 'Warehouse',

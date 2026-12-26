@@ -36,8 +36,8 @@ jest.mock('../../analytics/job-visits', () => ({
     return Promise.resolve(1);
   },
 }));
-jest.mock('../../services/bigquery.service', () => ({
-  bigqueryService: { insertEvent: (...args: unknown[]) => Promise.resolve(mockEvents(...args)) },
+jest.mock('../../kafka/producer', () => ({
+  publishEvent: (...args: unknown[]) => Promise.resolve(mockEvents(...args)),
 }));
 jest.mock('../../config/redis', () => ({ redis: {} }));
 jest.mock('../../config/logger', () => ({
@@ -81,9 +81,16 @@ beforeEach(() => {
 it('counts the visits once the day’s rows are there, and copies them on', async () => {
   await expect(rollupDailyStats(new Date('2026-12-24T06:00:00Z'))).resolves.toBe(1);
   expect(mockSteps).toEqual(['row', 'count', 'read']);
+  // By Kafka, whose consumer in the API writes them to BigQuery: the worker can't reach it
   expect(mockEvents).toHaveBeenCalledWith(
-    'ingest_source_daily',
-    expect.objectContaining({ day: '2026-12-24', sourceKey: 'boards', detailViews: 7 })
+    'ingest.source_daily',
+    's1:2026-12-24',
+    expect.objectContaining({
+      day: '2026-12-24',
+      sourceId: 's1',
+      sourceKey: 'boards',
+      detailViews: 7,
+    })
   );
 });
 

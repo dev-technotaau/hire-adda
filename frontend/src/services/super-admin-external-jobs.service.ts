@@ -34,6 +34,7 @@ import type {
   CompanyRow,
   ConnectorKind,
   Counts,
+  CrawlRequests,
   DiscoverySeed,
   EditableField,
   EngineState,
@@ -191,6 +192,9 @@ export const xjService = {
     post<{ state: EngineState; codeSwitchOn: boolean }>('/engine', { action, reason }),
   hideAll: (active: boolean) =>
     post<{ active: boolean; changed: number }>('/engine/hide-all', { active }),
+  /** Crawler Log: the requests made to a site between two moments */
+  crawlRequests: (f: { site?: string; from: string; to: string; limit?: number }) =>
+    get<CrawlRequests>('/crawl-requests', f),
 
   // ── Routes ──
   routes: () => get<RouteListItem[]>('/routes'),

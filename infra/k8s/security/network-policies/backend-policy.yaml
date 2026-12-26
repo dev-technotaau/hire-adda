@@ -3,7 +3,7 @@
 # Allows: ingress from Envoy Gateway (the front door),
 #         the nginx reverse proxy and the frontend (BFF)
 # Allows: egress to postgres, pgbouncer, redis, opensearch, OTel, Loki, DNS,
-# external APIs
+# the crawler's proxy, external APIs
 # ============================================================
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -118,6 +118,15 @@ spec:
         - port: 53
           protocol: UDP
         - port: 53
+          protocol: TCP
+    # The crawler's proxy: what staff ask of other sites from the API (Test
+    # connection, a link's preview) leaves by it too, never from this server.
+    # Its address: see ingest-worker-policy.yaml.
+    - to:
+        - ipBlock:
+            cidr: 13.234.174.166/32
+      ports:
+        - port: 3129
           protocol: TCP
     # External APIs + Cloud data services
     - to:

@@ -5,6 +5,7 @@ import { prisma } from '../../config/prisma';
 import logger from '../../config/logger';
 import { AppError } from '../../middleware/error';
 import { ingestHttp } from '../http/client';
+import { isHeld } from '../http/held';
 import { notifyAdmins } from '../notify/admin';
 
 /**
@@ -229,7 +230,8 @@ export async function checkWatch(id: string): Promise<{ status: string; newLinks
 
 /**
  * Every enabled watch, every few hours (housekeeping). `keepGoing` is asked
- * before each page (the engine switch, 23 Nov 2026): a stop ends the round.
+ * before each page (the engine switch, 23 Nov 2026): a stop ends the round, as
+ * a page the engine held back does.
  */
 export async function runGovWatches(
   opts: { keepGoing?: () => Promise<boolean> } = {}
@@ -253,6 +255,7 @@ export async function runGovWatches(
     try {
       newLinks += (await checkWatch(w.id)).newLinks;
     } catch (err) {
+      if (isHeld(err)) return { checked: checked - 1, newLinks, stopped: true };
       logger.warn('Government notice watch failed', {
         watchId: w.id,
         err: err instanceof Error ? err.message : err,

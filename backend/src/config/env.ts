@@ -441,6 +441,17 @@ const envSchema = z
     INGEST_METRICS_PORT: z.string().optional(), // the ingest worker's metrics/health port (default 9464)
     INGEST_HEAP_PROFILE_DIR: z.string().optional(), // where the ingest worker keeps its heap profile
     INGEST_WORK_DIR: z.string().optional(), // scratch space for downloaded feeds (default os.tmpdir()/ingest)
+    // The crawler's way out (utils/egress-proxy.ts; infra/crawler-proxy): every
+    // request HireAddaBot makes leaves by this proxy, https://user:password@address:port.
+    // Unset in production, nothing leaves at all; unset elsewhere, requests go direct.
+    INGEST_EGRESS_PROXY_URL: blankAsUnset(z.string().optional()),
+    // Its certificate, base64 of the PEM: the only one trusted for that connection
+    INGEST_EGRESS_PROXY_CERT: blankAsUnset(z.string().optional()),
+    // Its server's monthly traffic, in GB (1.5 TB is 1536), for the alert at 70%
+    INGEST_EGRESS_PROXY_MONTHLY_GB: blankAsUnset(z.string().optional()),
+    // 'true' in the ingest worker: R2, Cloudinary and IndexNow through the proxy
+    // too, since its network rule lets little else out (utils/egress-proxy.ts)
+    EGRESS_THROUGH_PROXY: z.enum(['true', 'false']).optional(),
     // Google Indexing API for job pages (task 2.9): a service account that is an
     // owner of the Search Console property; off when unset.
     INGEST_INDEXING_SERVICE_ACCOUNT: z.string().optional(),

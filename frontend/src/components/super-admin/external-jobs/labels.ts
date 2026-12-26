@@ -43,6 +43,20 @@ export const PUBLISH_MODE_HINT: Record<PublishMode, string> = {
     'Nothing runs on a schedule; operations run by hand and records are published from the warehouse.',
 };
 
+/** What the crawler asked for (backend/src/ingest/http/crawl-context.ts) */
+export const CRAWL_PURPOSE_LABEL: Record<string, string> = {
+  board: "A board's run",
+  discovery: 'Discovery',
+  'link-check': 'Link check',
+  government: 'Government page',
+  logo: 'Logo',
+  recheck: 'Job read again',
+  connect: 'Connect your ATS',
+  test: 'Test or dry run',
+  preview: 'Link preview',
+  other: 'Other',
+};
+
 export const CATEGORY_LABEL: Record<SourceCategory, string> = {
   ATS_PUBLIC: 'ATS public API',
   ATS_PARTNER: 'ATS partner feed',

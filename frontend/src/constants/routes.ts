@@ -261,6 +261,7 @@ export const ROUTES = {
     XJ_SCHEDULES: '/super-admin/external-jobs/schedules',
     XJ_RUNS: '/super-admin/external-jobs/runs',
     XJ_RUN: (id: string) => `/super-admin/external-jobs/runs/${id}`,
+    XJ_REQUESTS: '/super-admin/external-jobs/requests',
     XJ_WAREHOUSE: '/super-admin/external-jobs/warehouse',
     XJ_RECORD: (id: string) => `/super-admin/external-jobs/warehouse/${id}`,
     XJ_REVIEW: '/super-admin/external-jobs/review',

@@ -12,6 +12,7 @@
  */
 import logger from '../config/logger';
 import { env } from '../config/env';
+import { outsideFetch } from '../utils/egress-proxy';
 
 const FRONTEND_BASE = env.NEXT_PUBLIC_APP_URL || 'https://hireadda.in';
 
@@ -60,7 +61,7 @@ export async function pingIndexNow(
   await Promise.all(
     (opts.endpoints ?? ENDPOINTS).map(async (endpoint) => {
       try {
-        const res = await fetch(endpoint, {
+        const res = await outsideFetch(endpoint, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json; charset=utf-8',

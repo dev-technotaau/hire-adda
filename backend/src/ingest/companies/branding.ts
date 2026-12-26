@@ -5,9 +5,12 @@ import logger from '../../config/logger';
 import { AppError } from '../../middleware/error';
 import { SEARCH_TAGS, bumpTags, companySlugTag } from '../../services/cache-tags';
 import { acquireLock, releaseLock } from '../../utils/distributed-lock';
+import { outsideFetch } from '../../utils/egress-proxy';
 import { detectJobBoard } from '../discovery/ats-fingerprints';
 import { extractJobPostingNodes } from '../extract/jobposting-jsonld';
 import { ingestHttp } from '../http/client';
+import { crawlAs, crawlContext } from '../http/crawl-context';
+import { isHeld } from '../http/held';
 import type { NormalisedJob } from '../types';
 import {
   afterCareersLogo,
@@ -45,7 +48,9 @@ import {
  * then the site's icons. Same licence gate, same client, and each image is tried
  * out first, since a home page can offer a white logo that wouldn't show on our
  * white cards. Existing companies without a logo are looked up the same way by
- * the hourly upkeep; a logo in place is never put at risk by any of this.
+ * the hourly upkeep; a logo in place is never put at risk by any of this. A look
+ * the engine holds back (a stop, a daily limit) changes nothing: the company
+ * stays due.
  *
  * The cover is never copied: it is drawn here from the logo's colours, or
  * from the company name when there is no logo.
@@ -732,6 +737,7 @@ async function logoFromCandidates(
       if (lookup.found) return { found: lookup.found, allowed, careersLogo, website };
       careersLogo ??= lookup.careersLogo;
     } catch (err) {
+      if (isHeld(err)) throw err;
       logger.debug('Logo lookup failed', {
         recordId: candidate.id,
         err: err instanceof Error ? err.message : err,
@@ -859,7 +865,7 @@ async function tryOutLogo(
   const size = { width: trial.width ?? 0, height: trial.height ?? 0 };
   try {
     if (!bigEnough(size.width, size.height, true)) return { look: 'too-small', ...size };
-    const res = await fetch(trial.secure_url, { signal: AbortSignal.timeout(20_000) });
+    const res = await outsideFetch(trial.secure_url, { signal: AbortSignal.timeout(20_000) });
     // Cloudinary not answering says nothing about the logo.
     if (!res.ok) return { look: 'ok', ...size };
     const sharp = (await import('sharp')).default;
@@ -985,6 +991,7 @@ async function logoFromWebsite(
       const uploaded = await uploadLogo(company.id, image.bytes, image.kind, { wideOk: true });
       if (uploaded) return found(attempt, image, uploaded, false);
     } catch (err) {
+      if (isHeld(err)) throw err;
       // A broken image: Cloudinary refuses it. The next one may be fine.
       failure = err;
       logger.debug('Website logo attempt failed', {
@@ -1011,11 +1018,19 @@ async function logoFromWebsite(
  * missing website, and its generated cover. `force` re-uploads a logo even
  * when the employer's image hasn't changed. `candidates` are the records to
  * look in when the company has none yet (the one that created it), and
- * `logoAllowed` the licence decision of the run that has them.
+ * `logoAllowed` the licence decision of the run that has them. Throws a
+ * CrawlHeldError, with nothing saved, when the engine holds a request back.
  */
-export async function brandCompany(
+export function brandCompany(
   companyId: string,
   opts: { force?: boolean; candidates?: Candidate[]; logoAllowed?: boolean } = {}
+): Promise<BrandingResult> {
+  return crawlAs({ ...crawlContext(), purpose: 'logo' }, () => brand(companyId, opts));
+}
+
+async function brand(
+  companyId: string,
+  opts: { force?: boolean; candidates?: Candidate[]; logoAllowed?: boolean }
 ): Promise<BrandingResult> {
   const result: BrandingResult = {
     companyId,
@@ -1201,6 +1216,7 @@ export async function brandCompany(
             ? 'cover-only'
             : 'no-logo';
     } catch (err) {
+      if (isHeld(err)) throw err;
       const message = err instanceof Error ? err.message : String(err);
       state.lastError = message.slice(0, 300);
       state.lastOutcome = 'error';
@@ -1238,12 +1254,14 @@ export async function brandNewCompany(
   const work = brandCompany(companyId, {
     candidates: [candidate],
     logoAllowed: opts.logoAllowed,
-  }).catch((err) =>
+  }).catch((err) => {
+    // Held back: the hourly upkeep looks again
+    if (isHeld(err)) return;
     logger.warn('New company branding failed', {
       companyId,
       err: err instanceof Error ? err.message : err,
-    })
-  );
+    });
+  });
   let timer: NodeJS.Timeout | undefined;
   await Promise.race([
     work,
@@ -1258,13 +1276,15 @@ export async function brandNewCompany(
  * Upkeep (hourly): unclaimed companies never branded, or due a check, and any company
  * without a logo that has never had a look at its website. That last one is what
  * brings the companies from before the website step in, at the upkeep's pace, covers
- * and all, whenever their next check would have been.
+ * and all, whenever their next check would have been. The first one the engine
+ * holds back ends the round: it, and those after it, stay due.
  */
 export async function brandDueCompanies(batch = BRANDING_BATCH): Promise<{
   checked: number;
   branded: number;
   covers: number;
   errors: number;
+  held?: string;
 }> {
   const now = new Date().toISOString();
   const due = await prisma.companyProfile.findMany({
@@ -1289,7 +1309,13 @@ export async function brandDueCompanies(batch = BRANDING_BATCH): Promise<{
   for (const { id } of due) {
     // Slow websites shouldn't hold a housekeeping slot for an hour: the rest stay due.
     if (Date.now() > stopAt) break;
-    const r = await brandCompany(id);
+    let r: BrandingResult;
+    try {
+      r = await brandCompany(id);
+    } catch (err) {
+      if (!isHeld(err)) throw err;
+      return { ...out, held: err.message };
+    }
     out.checked++;
     if (r.logo) out.branded++;
     if (r.cover) out.covers++;
@@ -1383,11 +1409,18 @@ export async function refetchCompanyBranding(companyId: string) {
     data: { externalBranding: state as unknown as Prisma.InputJsonValue },
   });
   // A slow website can take longer than a browser request waits: the look carries on.
-  const work = brandCompany(companyId, { force: true }).catch((err): BrandingResult => {
-    logger.warn('Company branding failed', {
-      companyId,
-      err: err instanceof Error ? err.message : err,
-    });
+  // Someone pressed the button, so it goes whatever the engine's state.
+  let held: string | null = null;
+  const work = crawlAs({ purpose: 'logo', person: true }, () =>
+    brandCompany(companyId, { force: true })
+  ).catch((err): BrandingResult => {
+    if (isHeld(err)) held = err.message;
+    else {
+      logger.warn('Company branding failed', {
+        companyId,
+        err: err instanceof Error ? err.message : err,
+      });
+    }
     return { companyId, outcome: 'error', logo: false, cover: false, website: false };
   });
   let timer: NodeJS.Timeout | undefined;
@@ -1399,6 +1432,7 @@ export async function refetchCompanyBranding(companyId: string) {
   });
   const result = await Promise.race([work, waiting]);
   clearTimeout(timer);
+  if (held) throw new AppError(held, 409, 'CRAWL_HELD');
   if (result.outcome === 'busy') {
     throw new AppError('The company is being branded right now; try again in a minute', 409);
   }

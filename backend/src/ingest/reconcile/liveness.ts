@@ -1,9 +1,20 @@
 import type { Prisma } from '@prisma/client';
-import { ExternalJobState, JobSourceCategory, JobSourceKind, LivenessStatus } from '@prisma/client';
+import {
+  ExternalJobState,
+  IngestTrigger,
+  JobSourceCategory,
+  JobSourceKind,
+  LivenessStatus,
+} from '@prisma/client';
 import { prisma } from '../../config/prisma';
 import { redis } from '../../config/redis';
 import logger from '../../config/logger';
+import { AppError } from '../../middleware/error';
+import { runAllowed } from '../engine';
 import { ingestHttp } from '../http/client';
+import { isHeld } from '../http/held';
+import { istDay } from '../ist';
+import { linkChecksKey } from '../limits';
 import { extractJobPostingNodes } from '../extract/jobposting-jsonld';
 import { jobFromPageText } from '../extract/job-page-text';
 import { roleStillListed } from '../extract/job-roles-inline';
@@ -43,6 +54,8 @@ function tracksClicks(source: {
  * decides: there means open, gone means closed. Two GONE results at
  * least an hour apart close the job (LINK_GONE). Paid tracking links are
  * never checked (they would count as clicks). A daily budget caps the checks.
+ * A check the engine holds back (a stop, its proxy) leaves the job as it was:
+ * its next check finds it due.
  *
  * The daily dead-link sampler measures each source's rate on jobs clicked in
  * the last week; above 5% for two days it alerts and drops the source's
@@ -118,22 +131,23 @@ function probeLink(
   });
 }
 const RECHECK_AFTER_MS = 60 * 60_000;
-const BUDGET_KEY = (day: string) => `ingest:liveness:budget:${day}`;
-
-function istDay(): string {
-  return new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
-}
 
 /** Take one check from today's budget. */
 async function takeBudget(): Promise<boolean> {
   const settings = await getGlobalSettings();
+  const key = linkChecksKey(istDay());
   try {
-    const used = await redis.incr(BUDGET_KEY(istDay()));
-    if (used === 1) await redis.expire(BUDGET_KEY(istDay()), 2 * 86_400);
+    const used = await redis.incr(key);
+    if (used === 1) await redis.expire(key, 2 * 86_400);
     return used <= settings.livenessBudgetPerDay;
   } catch {
     return true;
   }
+}
+
+/** The check taken for wasn't made: the engine held it back. */
+async function returnBudget(): Promise<void> {
+  await redis.decr(linkChecksKey(istDay())).catch(() => 0);
 }
 
 export type LivenessResult = 'LIVE' | 'GONE' | 'UNKNOWN';
@@ -222,6 +236,12 @@ export async function checkLink(linkId: string): Promise<LivenessResult | null> 
   try {
     outcome = await probeLink(link, link.source, link.board);
   } catch (err) {
+    if (isHeld(err)) {
+      await returnBudget();
+      // Seen gone once: the check that confirms it is asked again, or the job would stay hidden
+      if (link.livenessGoneAt) await queueLivenessCheck(link.id, 'confirm', RECHECK_AFTER_MS);
+      return null;
+    }
     outcome = { result: 'UNKNOWN', detail: err instanceof Error ? err.message : String(err) };
   }
   livenessChecksTotal.inc({ result: outcome.result });
@@ -318,6 +338,19 @@ export async function queueLivenessCheck(
     .catch(() => {});
 }
 
+/** A check staff ask for. Refused, with why, while no link can be checked. */
+export async function queueStaffCheck(linkId: string): Promise<void> {
+  const allowed = await runAllowed(IngestTrigger.SCHEDULE, false);
+  if (!allowed.ok) {
+    throw new AppError(
+      `Links can't be checked now: ${allowed.reason ?? 'the engine is held back'}`,
+      409,
+      'CHECKS_HELD'
+    );
+  }
+  await queueLivenessCheck(linkId, 'admin');
+}
+
 /**
  * Queue the checks a source is due (master §6.4): jobs clicked in the last
  * 7 days not checked for a day, and jobs over 30 days old not checked for
@@ -406,9 +439,11 @@ export async function sampleDeadLinks(
       });
       if (!link) continue;
       // Checked as the liveness check does, so the rate counts the same jobs dead
-      const { result } = await probeLink(link, source).catch(() => ({
-        result: 'UNKNOWN' as LivenessResult,
-      }));
+      const { result } = await probeLink(link, source).catch((err: unknown) => {
+        if (isHeld(err)) stopped = true;
+        return { result: 'UNKNOWN' as LivenessResult };
+      });
+      if (stopped) break;
       if (result === 'UNKNOWN') continue;
       sampled++;
       if (result === 'GONE') {

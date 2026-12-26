@@ -9,13 +9,14 @@ import { redis } from '../../config/redis';
  * ingest worker and the API pods (connection tests, liveness re-checks) pace
  * together. A bucket is one platform for shared APIs (api.lever.co serves
  * every Lever board) and the registrable domain otherwise. The algorithm is
- * GCRA: a steady interval with a small burst (default 1 request a second,
- * burst 2), and a host's robots.txt Crawl-delay or a super-admin's lower rate
- * only ever slows it down.
+ * GCRA: a steady interval, at most one request a second and never two at once
+ * (owner decision, 23 Dec 2026: what AWS, where the crawler's address is, asks
+ * of anyone sending automated requests to many sites). A host's robots.txt
+ * Crawl-delay or a super-admin's lower rate only ever slows it down.
  */
 
 const DEFAULT_INTERVAL_MS = 1000;
-const DEFAULT_BURST = 2;
+const DEFAULT_BURST = 1;
 
 /**
  * Shared hosts with their own bucket and pace, and for some a longer first
@@ -24,15 +25,15 @@ const DEFAULT_BURST = 2;
 const PLATFORM_BUCKETS: Array<[RegExp, string, number, number?]> = [
   [/^api\.lever\.co$/, 'lever-api', 1000],
   [/^jobs(\.eu)?\.lever\.co$/, 'lever-jobs', 1000],
-  [/^boards-api\.greenhouse\.io$/, 'greenhouse-api', 500],
+  [/^boards-api\.greenhouse\.io$/, 'greenhouse-api', 1000],
   [/^(job-)?boards\.greenhouse\.io$/, 'greenhouse-boards', 1000],
-  [/^api\.ashbyhq\.com$/, 'ashby-api', 500],
+  [/^api\.ashbyhq\.com$/, 'ashby-api', 1000],
   [/^jobs\.ashbyhq\.com$/, 'ashby-jobs', 1000],
   [/^(apply|www)\.workable\.com$/, 'workable', 1000],
   [/^api\.smartrecruiters\.com$/, 'smartrecruiters-api', 1000],
   [/^jobs\.smartrecruiters\.com$/, 'smartrecruiters-jobs', 1000],
-  [/\.jobs\.personio\.(de|com)$/, 'personio', 500],
-  [/\.breezy\.hr$/, 'breezy', 500],
+  [/\.jobs\.personio\.(de|com)$/, 'personio', 1000],
+  [/\.breezy\.hr$/, 'breezy', 1000],
   [/\.bamboohr\.com$/, 'bamboohr', 1000],
   [/\.teamtailor\.com$/, 'teamtailor', 1000],
   // Workday answers 429 quickly (census), and from 16 Nov 2026 it answered every
@@ -49,6 +50,15 @@ export interface BucketInfo {
   /** A platform that keeps refusing after a challenge: the first pause is this long */
   challengePauseMs?: number;
 }
+
+/** The shared platform a host belongs to, or null for a site of its own. */
+export function platformOf(host: string): string | null {
+  const lower = host.toLowerCase();
+  return PLATFORM_BUCKETS.find(([re]) => re.test(lower))?.[1] ?? null;
+}
+
+/** Every shared platform's name (known-websites.ts). */
+export const platformNames = (): string[] => PLATFORM_BUCKETS.map(([, name]) => name);
 
 /** The bucket a host's requests wait in, with its default interval. */
 export function bucketFor(host: string): BucketInfo {

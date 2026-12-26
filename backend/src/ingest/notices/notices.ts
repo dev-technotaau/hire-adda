@@ -18,6 +18,7 @@ import { env } from '../../config/env';
 import { AppError } from '../../middleware/error';
 import { SEARCH_TAGS, bumpTags, companySlugTag } from '../../services/cache-tags';
 import { companyUrl } from '../../services/indexnow.service';
+import { noticesLeft, returnNotice, takeNotice } from '../limits';
 import { ingestItemsQueue, ingestNoticeQueue } from '../queues';
 import { ExternalCloseReason, applyToLiveJob, purgeRecords } from '../persist/lifecycle';
 import type { BounceReport } from './bounce-report';
@@ -48,6 +49,11 @@ import { notifyAdmins } from '../notify/admin';
  * is hidden and its domain is blocked across every source. Consent switches
  * the board to EMPLOYER_CONSENT: full descriptions and JobPosting markup.
  * Every step is an EmployerNoticeEvent.
+ *
+ * At most 20 notices go in a day (Settings; ingest/limits.ts), oldest first,
+ * and 6 a minute; the rest wait for the next day. Half their addresses are
+ * guessed (careers@), and on 30 Oct 2026, 444 went out in ten minutes and 219
+ * bounced: that is how a mail server gets a bad name.
  */
 
 export type NoticeChannel = 'EMAIL_LINK' | 'BOT_FORM' | 'TAKEDOWN_MAILBOX' | 'CONSOLE' | 'SYSTEM';
@@ -91,7 +97,11 @@ export async function addEvent(args: {
   });
 }
 
-/** Create a notice for a board (its earlier ones are superseded) and queue the send. */
+/**
+ * Create a notice for a board (its earlier ones are superseded). One that
+ * someone sends from the console is queued at once; the engine's own go oldest
+ * first, as many as the day allows (processNoticePeriods).
+ */
 export async function createNotice(boardId: string, actorId: string | null): Promise<string> {
   const board = await prisma.jobSourceBoard.findUnique({
     where: { id: boardId },
@@ -139,7 +149,9 @@ export async function createNotice(boardId: string, actorId: string | null): Pro
     channel: actorId ? 'CONSOLE' : 'SYSTEM',
     actorId,
   });
-  await ingestNoticeQueue.add('send', { noticeId: notice.id }, { jobId: `notice-${notice.id}` });
+  if (actorId) {
+    await ingestNoticeQueue.add('send', { noticeId: notice.id }, { jobId: `notice-${notice.id}` });
+  }
   return notice.id;
 }
 
@@ -298,6 +310,12 @@ export async function sendNotice(noticeId: string): Promise<void> {
   const { sendRawEmail } = await import('../../services/email.service');
   const sender = await getDefaultSender();
   if (!sender) throw new Error('No email sender is configured');
+  // The day's notices are used up: it stays pending, and goes another day
+  if (!(await takeNotice())) {
+    logger.info(`Notice ${noticeId} waits: today's employer notices have all gone`);
+    return;
+  }
+  let handedOver = false;
   try {
     const result = await sendRawEmail({
       fromName: sender.fromName,
@@ -309,6 +327,7 @@ export async function sendNotice(noticeId: string): Promise<void> {
       text: rendered.text,
       headers: { 'X-HA-Notice': notice.id },
     });
+    handedOver = true;
     const log = await prisma.emailSendLog.create({
       data: {
         toEmail: notice.recipient,
@@ -361,6 +380,7 @@ export async function sendNotice(noticeId: string): Promise<void> {
       reason: accepted ? `Template v${approved.version}` : result.response.slice(0, 300),
     });
   } catch (err) {
+    if (!handedOver) await returnNotice();
     await prisma.employerNotice.update({
       where: { id: notice.id },
       data: { status: EmployerNoticeStatus.FAILED },
@@ -489,7 +509,8 @@ async function alertNoticeBounces(): Promise<number> {
  * Every 15 minutes: boards with job records learn their company; notices accepted
  * 48 hours ago without a bounce count as delivered; boards whose notice period ended
  * (and whose notice didn't bounce) go ACTIVE; pending notices that can now go are
- * sent; and any new bounces bring one alert.
+ * sent, oldest first, as many as the day has left; and any new bounces bring one
+ * alert.
  */
 export async function processNoticePeriods(): Promise<{
   linked: number;
@@ -551,7 +572,8 @@ export async function processNoticePeriods(): Promise<{
     'active'
   );
   const draining = Object.values(backlog).some((n) => n > 0);
-  if (!draining && (await approvedNoticeVersion())) {
+  const left = draining ? 0 : await noticesLeft(now);
+  if (left > 0 && (await approvedNoticeVersion())) {
     const pending = await prisma.employerNotice.findMany({
       where: {
         status: EmployerNoticeStatus.PENDING,
@@ -567,7 +589,7 @@ export async function processNoticePeriods(): Promise<{
       },
       orderBy: { createdAt: 'asc' },
       select: { id: true },
-      take: 500,
+      take: Math.min(left, 500),
     });
     for (const n of pending) {
       await ingestNoticeQueue.add(

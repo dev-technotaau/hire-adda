@@ -49,6 +49,7 @@ import {
   suspectBulkSchema,
   suspectDecisionSchema,
 } from '../ingest/admin/runs';
+import { crawlRequestFilterSchema } from '../ingest/admin/crawl-requests';
 import {
   recordActionSchema,
   recordEditSchema,
@@ -503,6 +504,13 @@ router.delete(
 // ── Runs ────────────────────────────────────────────────────────────────
 router.get('/runs', P('runs.view'), validate({ query: runFilterSchema }), ctrl.listRuns);
 router.get('/runs/issue-codes', P('runs.view'), ctrl.issueCodes);
+// Crawler Log: the requests made to other sites, by site and time
+router.get(
+  '/crawl-requests',
+  P('runs.view'),
+  validate({ query: crawlRequestFilterSchema }),
+  ctrl.listCrawlRequests
+);
 router.get(
   '/runs/:id',
   P('runs.view'),

@@ -1,12 +1,13 @@
 /**
  * Websites whose careers page the check used to miss (19 Nov 2026): one that
- * answers only at its www host or over http, a parked domain, a navigation
- * built by script (Adobe Edge Delivery: asianpaints.com), a careers host of its
- * own, and a site that sends every unknown address to its home page.
+ * answers only at its www host, a parked domain, a navigation built by script
+ * (Adobe Edge Delivery: asianpaints.com), and a site that sends unknown
+ * addresses to its home page. And the addresses it must never ask for again:
+ * guessed ones, and plain http (owner decision, 23 Nov 2026).
  */
 import type { IngestHttpClient } from '../../http/client';
 import {
-  alternateAddresses,
+  alternateAddress,
   careersUrlsInText,
   fingerprintWebsite,
   jobEndpointsIn,
@@ -42,22 +43,15 @@ function http(answers: Record<string, Answer>) {
 const ok = (body: string, url?: string): Answer => ({ outcome: 'ok', status: 200, body, url });
 const html = (body: string) => `<html><head><title>Acme</title></head><body>${body}</body></html>`;
 
-describe('alternateAddresses', () => {
-  it('tries the www (or bare) host, then plain http', () => {
-    expect(alternateAddresses('https://acme.in/', false)).toEqual([
-      'https://www.acme.in/',
-      'http://acme.in/',
-      'http://www.acme.in/',
-    ]);
-    expect(alternateAddresses('https://www.acme.in/', false)).toEqual([
-      'https://acme.in/',
-      'http://www.acme.in/',
-      'http://acme.in/',
-    ]);
+describe('alternateAddress', () => {
+  it('is the www host, or the bare one, over https', () => {
+    expect(alternateAddress('https://acme.in/')).toBe('https://www.acme.in/');
+    expect(alternateAddress('https://www.acme.in/')).toBe('https://acme.in/');
+    expect(alternateAddress('http://acme.in/home?a=1')).toBe('https://www.acme.in/home?a=1');
   });
 
-  it('tries only the other host when the name did not resolve', () => {
-    expect(alternateAddresses('https://acme.in/', true)).toEqual(['https://www.acme.in/']);
+  it('is none for what is no address', () => {
+    expect(alternateAddress('not an address')).toBeNull();
   });
 });
 
@@ -143,16 +137,38 @@ describe('fingerprintWebsite', () => {
     ).toEqual(['https://jobs.acme.in/', 'https://www.acme.in/careers']);
   });
 
-  it('tries a careers host of its own when nothing links to one', async () => {
+  it('takes no careers page from a link that comes back to the home page', async () => {
     const { client } = http({
-      'https://www.acme.in/': ok(html('<a href="/about">About</a>')),
+      'https://www.acme.in/': ok(html('<a href="/careers">Careers</a>')),
       'https://www.acme.in/careers': ok(html('Home page again'), 'https://www.acme.in/'),
-      'https://www.acme.in/jobs': { outcome: 'http_error', status: 404 },
-      'https://careers.acme.in/': ok(html('<a href="/jobs/123-sales">Sales</a>')),
     });
     const result = await fingerprintWebsite(client, 'https://www.acme.in/');
-    // /careers came back to the home page: no careers page there
-    expect(result.careersUrl).toBe('https://careers.acme.in/');
+    expect(result.status).toBe('ok');
+    expect(result.careersUrl).toBeUndefined();
+  });
+});
+
+/** On 19 Nov 2026 guesses made 129,830 requests for pages that don't exist. */
+describe('fingerprintWebsite asks only for what the site itself gives', () => {
+  it('guesses no address when nothing on the home page leads to a careers page', async () => {
+    const { client, requested } = http({
+      'https://www.acme.in/': ok(html('<a href="/about">About</a><a href="/contact">Contact</a>')),
+      // They are there, and would have been found by guessing
+      'https://www.acme.in/careers': ok(html('Careers')),
+      'https://www.acme.in/jobs': ok(html('Jobs')),
+      'https://careers.acme.in/': ok(html('Careers')),
+      'https://jobs.acme.in/': ok(html('Jobs')),
+    });
+    const result = await fingerprintWebsite(client, 'https://www.acme.in/');
+    expect(result).toMatchObject({ status: 'ok', ats: [] });
+    expect(requested).toEqual(['https://www.acme.in/']);
+  });
+
+  it('never asks over plain http, however the website is written down or fails', async () => {
+    const { client, requested } = http({});
+    const result = await fingerprintWebsite(client, 'http://acme.in/');
+    expect(result.status).toBe('unreachable');
+    expect(requested).toEqual(['https://acme.in/', 'https://www.acme.in/']);
   });
 });
 

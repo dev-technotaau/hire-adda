@@ -15,7 +15,7 @@ import {
 import { REQUIREMENTS_RULES_VERSION } from '../pipeline/requirements';
 import { ExternalCloseReason, closeRecord, purgeRecords } from '../persist/lifecycle';
 import { fieldPolicyPatchSchema } from '../policy/field-policy';
-import { queueLivenessCheck } from '../reconcile/liveness';
+import { queueStaffCheck } from '../reconcile/liveness';
 import { loadSource, policiesFor } from '../runner/context';
 import {
   holdRecord,
@@ -312,7 +312,7 @@ export async function recordAction(
     case 'purge':
       return { purged: await purgeRecords({ id }, ExternalCloseReason.PURGED, actorId) };
     case 'recheck':
-      await queueLivenessCheck(id, 'admin');
+      await queueStaffCheck(id);
       return { queued: true };
     case 'remoderate':
       return reprocessRecords([id], actorId);

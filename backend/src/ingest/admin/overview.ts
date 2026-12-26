@@ -13,7 +13,10 @@ import {
 import { prisma } from '../../config/prisma';
 import logger from '../../config/logger';
 import { AppError } from '../../middleware/error';
+import { WEBSITE_CHECKS, takenToday } from '../discovery/pace';
 import { codeMasterOn, setEngineState } from '../engine';
+import { lastProxyState } from '../http/proxy-watch';
+import { discoveryHeld, limitUse } from '../limits';
 import {
   getGlobalSettings,
   updateGlobalSettings,
@@ -169,6 +172,21 @@ export async function healthBoard() {
   });
 }
 
+/**
+ * How the crawler reaches other sites today: its proxy, the day's limits, and
+ * whether discovery waits for tomorrow. A part that can't be read is left out
+ * rather than failing the page.
+ */
+async function crawlToday() {
+  const [proxy, limits, checked, held] = await Promise.all([
+    lastProxyState(),
+    limitUse().catch(() => null),
+    takenToday(WEBSITE_CHECKS).catch(() => null),
+    discoveryHeld({ websites: true }).catch(() => null),
+  ]);
+  return { proxy, limits, websitesChecked: checked, discoveryHeld: held };
+}
+
 /** Everything the Overview page shows. */
 export async function overview() {
   const today = istDayStart();
@@ -194,6 +212,7 @@ export async function overview() {
     health,
     recentRuns,
     pageOne,
+    crawl,
   ] = await Promise.all([
     getGlobalSettings({ fresh: true }),
     codeMasterOn(),
@@ -235,6 +254,7 @@ export async function overview() {
       },
     }),
     lastPageOneAudit().catch(() => null),
+    crawlToday(),
   ]);
   const byState = countsBy(states, 'state');
   const live = byState[ExternalJobState.ACTIVE] ?? 0;
@@ -259,6 +279,11 @@ export async function overview() {
       counselCleared: settings.counselCleared,
       publishSharePct: settings.publishSharePct,
       globalMaxActive: settings.globalMaxActive,
+    },
+    crawl: {
+      ...crawl,
+      websitesPerDay: settings.discoveryWebsitesPerDay,
+      nameProbesPerDay: settings.discoveryNameProbesPerDay,
     },
     kpis: {
       live,
@@ -338,6 +363,20 @@ export async function engineAction(
       409,
       'ENGINE_STATE'
     );
+  }
+  if (t.to === 'RUNNING') {
+    // Nothing leaves without the crawler's proxy: an engine started without it would only
+    // cancel its runs, one after another
+    const proxy = await lastProxyState();
+    if (!proxy?.up) {
+      throw new AppError(
+        proxy?.problem
+          ? `The crawler's proxy can't be used, so the engine can't ${action}: ${proxy.problem}`
+          : `The crawler's proxy wasn't checked in the last minutes, so the engine can't ${action}. Is the ingest worker running?`,
+        409,
+        'ENGINE_NO_PROXY'
+      );
+    }
   }
   const next = await setEngineState(t.to, actorId, reason ?? null);
   return { state: next.state, codeSwitchOn: await codeMasterOn() };
