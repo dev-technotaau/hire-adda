@@ -315,7 +315,7 @@ export default function UsersPage() {
               <p className="flex items-center gap-1 text-xs font-normal text-[var(--text-muted)]">
                 {user.companyProfile.companyName}
                 {user.companyProfile.isVerified && (
-                  <Tooltip content="Verified company">
+                  <Tooltip inline content="Verified company">
                     <span aria-label="Verified company">
                       <BadgeCheck className="h-3.5 w-3.5 text-[var(--primary)]" />
                     </span>

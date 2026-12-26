@@ -36,6 +36,7 @@ import {
   HOLD_REASON,
   addCaseEvent,
   applyHoldEffects,
+  caseOfPair,
   clearReviewHold,
   liftRestriction,
   newCaseReference,
@@ -43,7 +44,9 @@ import {
   signalsOf,
   tellHeldForReview,
 } from './company-integrity.service';
-import { likeNameKey, strictNameKey } from './company-identity.service';
+import { companiesToCompare, likeNameKey, reasonsBetween } from './company-identity.service';
+import { CONFIRMED_ACCOUNT, connected, mainFirst } from './company-integrity-groups';
+import { getIntegritySettings } from './company-integrity-settings.service';
 import {
   cachedGstinLookup,
   registryConfigured,
@@ -56,8 +59,9 @@ import {
  * ═══════════════════════════════════════════════════════════════════════
  *
  *   overview            open cases by severity, held companies, open matches
- *   cases               list / detail (both companies side by side, evidence,
- *                       timeline, related cases) / manual case
+ *   cases               list (one row a group of companies) / detail (both
+ *                       companies side by side, evidence, timeline, related
+ *                       cases) / manual case
  *   decisions           dismiss, resolve, severity, note
  *   after-bypass        hold for review, clear the hold, restrict, lift,
  *                       suspend the owner, merge an unclaimed page, block
@@ -94,9 +98,10 @@ export async function integrityOverview() {
         _count: { _all: true },
       }),
       prisma.companyIdentityCase.groupBy({ by: ['status'], _count: { _all: true } }),
+      // Not a sign-up that never confirmed its email: it has no case until it does
       prisma.companyProfile.groupBy({
         by: ['integrityStatus'],
-        where: { integrityStatus: { not: CompanyIntegrityStatus.CLEAR } },
+        where: { integrityStatus: { not: CompanyIntegrityStatus.CLEAR }, ...CONFIRMED_ACCOUNT },
         _count: { _all: true },
       }),
       prisma.companyRegistrationMatch.count({ where: { status: CompanyMatchStatus.OPEN } }),
@@ -139,8 +144,24 @@ const CASE_COMPANY = {
   claimStatus: true,
 } satisfies Prisma.CompanyProfileSelect;
 
+const CASE_ROW = {
+  id: true,
+  reference: true,
+  kind: true,
+  status: true,
+  severity: true,
+  source: true,
+  reasonCodes: true,
+  ownerResponse: true,
+  resolution: true,
+  createdAt: true,
+  updatedAt: true,
+  subject: { select: CASE_COMPANY },
+  matched: { select: CASE_COMPANY },
+} satisfies Prisma.CompanyIdentityCaseSelect;
+
 /** `columnSort`: a column picked in the table header; it wins over `q.sort`. */
-export async function listCases(q: ListCasesQuery, columnSort?: ListSort) {
+function casesQuery(q: ListCasesQuery, columnSort?: ListSort) {
   const where: Prisma.CompanyIdentityCaseWhereInput = {
     ...(q.status?.length ? { status: { in: q.status } } : { status: S.OPEN }),
     ...(q.severity?.length ? { severity: { in: q.severity } } : {}),
@@ -182,31 +203,90 @@ export async function listCases(q: ListCasesQuery, columnSort?: ListSort) {
     usual,
     (o) => ({ id: o })
   );
+  return { where, orderBy };
+}
+
+/** One row a case: the console before 26 Dec 2026, still open in someone's tab. */
+export async function listCases(q: ListCasesQuery, columnSort?: ListSort) {
+  const { where, orderBy } = casesQuery(q, columnSort);
   const [rows, total] = await Promise.all([
     prisma.companyIdentityCase.findMany({
       where,
       orderBy,
       skip: (q.page - 1) * q.limit,
       take: q.limit,
-      select: {
-        id: true,
-        reference: true,
-        kind: true,
-        status: true,
-        severity: true,
-        source: true,
-        reasonCodes: true,
-        ownerResponse: true,
-        resolution: true,
-        createdAt: true,
-        updatedAt: true,
-        subject: { select: CASE_COMPANY },
-        matched: { select: CASE_COMPANY },
-      },
+      select: CASE_ROW,
     }),
     prisma.companyIdentityCase.count({ where }),
   ]);
   return { items: rows, total, page: q.page, limit: q.limit, pages: Math.ceil(total / q.limit) };
+}
+
+/** How many cases one list groups: far more than wait at once; the closed ones may pass it in time. */
+const GROUPED_CASES = 5_000;
+/** How many of a group's cases its row lists; the rest are found by the company's name. */
+const CASES_A_GROUP = 50;
+
+/**
+ * The same cases, one row a group: those about the same companies, directly
+ * or through one another ("Kavi Pvt Ltd" signed up four times is one row, not
+ * six). Groups come in the order their first case would, and pages count them.
+ */
+export async function listCaseGroups(q: ListCasesQuery, columnSort?: ListSort) {
+  const { where, orderBy } = casesQuery(q, columnSort);
+  const [light, cases] = await Promise.all([
+    prisma.companyIdentityCase.findMany({
+      where,
+      orderBy,
+      take: GROUPED_CASES,
+      select: { id: true, subjectCompanyId: true, matchedCompanyId: true },
+    }),
+    prisma.companyIdentityCase.count({ where }),
+  ]);
+  const companiesOf = (c: (typeof light)[number]) =>
+    [c.subjectCompanyId, c.matchedCompanyId].filter((x): x is string => Boolean(x));
+  const groups = connected(light, companiesOf);
+  const shown = groups.slice((q.page - 1) * q.limit, q.page * q.limit);
+  const rows = await prisma.companyIdentityCase.findMany({
+    where: { id: { in: shown.flatMap((g) => g.slice(0, CASES_A_GROUP).map((c) => c.id)) } },
+    select: {
+      ...CASE_ROW,
+      subject: { select: { ...CASE_COMPANY, createdAt: true } },
+      matched: { select: { ...CASE_COMPANY, createdAt: true } },
+    },
+  });
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  return {
+    items: shown.flatMap((group) => {
+      const of = group.flatMap((c) => byId.get(c.id) ?? []);
+      if (!of.length) return []; // Deleted between the two queries
+      const [main] = of
+        .flatMap((c) => (c.matched ? [c.subject, c.matched] : [c.subject]))
+        .map((company) => ({
+          ...company,
+          trusted:
+            company.isVerified && company.integrityStatus !== CompanyIntegrityStatus.RESTRICTED,
+        }))
+        .sort(mainFirst);
+      return [
+        {
+          id: of[0].id,
+          /** The one the others are compared with: verified, else the oldest */
+          main,
+          companies: new Set(group.flatMap(companiesOf)).size,
+          total: group.length,
+          cases: of,
+        },
+      ];
+    }),
+    total: groups.length,
+    /** Every case that matches; more than were grouped when `partial` */
+    cases,
+    partial: cases > light.length,
+    page: q.page,
+    limit: q.limit,
+    pages: Math.ceil(groups.length / q.limit),
+  };
 }
 
 const SUMMARY_SELECT = {
@@ -318,31 +398,20 @@ async function companySummary(id: string | null) {
   };
 }
 
-/** What both companies share, recomputed now (the case keeps what was seen then). */
-function sharedNow(
-  a: NonNullable<Awaited<ReturnType<typeof companySummary>>>,
-  b: NonNullable<Awaited<ReturnType<typeof companySummary>>> | null
-): string[] {
-  if (!b) return [];
-  const out: string[] = [];
-  const ga = normalizeGstin(a.gstNumber);
-  if (ga && ga === normalizeGstin(b.gstNumber)) out.push('GSTIN');
-  if (
-    normalizeLegalCode(a.cinNumber) &&
-    normalizeLegalCode(a.cinNumber) === normalizeLegalCode(b.cinNumber)
-  ) {
-    out.push('CIN');
-  }
-  if (
-    normalizeLlpin(a.llpinNumber) &&
-    normalizeLlpin(a.llpinNumber) === normalizeLlpin(b.llpinNumber)
-  ) {
-    out.push('LLPIN');
-  }
-  if (a.domain && a.domain === b.domain) out.push('DOMAIN');
-  if (strictNameKey(a.companyName) === strictNameKey(b.companyName)) out.push('NAME_EXACT');
-  else if (likeNameKey(a.companyName) === likeNameKey(b.companyName)) out.push('NAME_LIKE');
-  return out;
+/**
+ * What both companies share, recomputed now (the case keeps what was seen
+ * then), as the nightly check sees it. PANs included: until 26 Dec 2026 a
+ * case about one never said the two had since become different.
+ */
+async function sharedNow(oneId: string, otherId: string | null): Promise<string[]> {
+  if (!otherId) return [];
+  const [companies, settings] = await Promise.all([
+    companiesToCompare([oneId, otherId]),
+    getIntegritySettings(),
+  ]);
+  const one = companies.find((c) => c.id === oneId);
+  const other = companies.find((c) => c.id === otherId);
+  return one && other ? reasonsBetween(one, other, settings.matching.similarNameThreshold) : [];
 }
 
 export async function getCase(id: string) {
@@ -351,9 +420,10 @@ export async function getCase(id: string) {
     include: { events: { orderBy: { createdAt: 'asc' } } },
   });
   if (!row) throw new AppError('Case not found', 404);
-  const [subject, matched, related, unclaimedMatches] = await Promise.all([
+  const [subject, matched, shared, related, unclaimedMatches] = await Promise.all([
     companySummary(row.subjectCompanyId),
     companySummary(row.matchedCompanyId),
+    sharedNow(row.subjectCompanyId, row.matchedCompanyId),
     prisma.companyIdentityCase.findMany({
       where: {
         id: { not: row.id },
@@ -408,7 +478,7 @@ export async function getCase(id: string) {
     },
     subject,
     matched,
-    sharedNow: sharedNow(subject, matched),
+    sharedNow: shared,
     events: events.map((e) => ({
       ...e,
       actorName: e.actorId ? (names[e.actorId] ?? 'Admin') : null,
@@ -431,11 +501,12 @@ export async function createManualCase(
   if (input.matchedCompanyId === input.subjectCompanyId) {
     throw new AppError('Pick two different companies', 400);
   }
-  const pairKey = `${input.subjectCompanyId}:${input.matchedCompanyId ?? '-'}:${input.kind}`;
-  const existing = await prisma.companyIdentityCase.findUnique({
-    where: { pairKey },
-    select: { id: true, status: true },
-  });
+  // One case a pair: the one there is takes the note, whichever company it names first
+  const existing = await caseOfPair(
+    input.subjectCompanyId,
+    input.matchedCompanyId ?? null,
+    input.kind
+  );
   if (existing) {
     await prisma.$transaction(async (tx) => {
       if (existing.status !== S.OPEN) {
@@ -460,7 +531,7 @@ export async function createManualCase(
         source: CompanyIdentityCaseSource.ADMIN,
         subjectCompanyId: input.subjectCompanyId,
         matchedCompanyId: input.matchedCompanyId ?? null,
-        pairKey,
+        pairKey: `${input.subjectCompanyId}:${input.matchedCompanyId ?? '-'}:${input.kind}`,
         signals: [
           {
             code: 'ADMIN',

@@ -11,7 +11,7 @@ import { PERM } from '@/constants/permissions';
 import { ROUTES } from '@/constants/routes';
 import { usePermissions } from '@/hooks/use-permissions';
 import { factsLine, postNumber } from '@/lib/community/format';
-import { IMAGE_SIZES } from '@/lib/community/media';
+import { IMAGE_SIZES, rowCanvas } from '@/lib/community/media';
 import { cn } from '@/lib/utils';
 import type { BatchItem } from '@/types/community-bulk';
 import { LISTS } from '../BackToList';
@@ -134,7 +134,8 @@ export default function ItemCard({
               <PostThumb
                 post={post}
                 sizes={IMAGE_SIZES.thumb}
-                className="h-16 w-16 shrink-0 rounded-lg"
+                className="shrink-0 rounded-lg [--thumb-h:4rem] [--thumb-w:4rem]"
+                style={rowCanvas(post.media[0])}
               />
             )}
           </div>

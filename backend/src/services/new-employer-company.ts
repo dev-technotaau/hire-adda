@@ -11,8 +11,11 @@ import type { IdentityVerdict } from './company-identity.service';
  *      confirming, or that resembles others, answers the 409 the forms show
  *      (IdentityConflictDialog) until confirmed.
  *   2. createNewEmployerCompany: the company profile with that name, held for
- *      review when the check says so, cases for what it resembles, and the
- *      unclaimed pages with its name flagged for the super admin.
+ *      review when the check says so, and the unclaimed pages with its name
+ *      flagged for the super admin. The cases for what it resembles open once
+ *      its email is confirmed (company-integrity.service
+ *      afterEmployerEmailVerified): a sign-up nobody can use yet, and may never
+ *      be, is no one's duplicate.
  *   3. grantStarterPlan: the free employer plan every new employer starts on.
  *
  * The rest of the company (account type, PAN, details) is the employer's own
@@ -55,8 +58,6 @@ export async function createNewEmployerCompany(args: {
   identity: IdentityVerdict | null;
   /** Unclaimed pages they said are theirs (sign-up only) */
   linkUnclaimedIds?: string[] | null;
-  /** Who made it: sign-up, or staff */
-  source: 'REGISTRATION' | 'ADMIN';
 }): Promise<{ id: string; companyName: string } | null> {
   const { userId, companyName, identity } = args;
   const hold = identity?.holdOnProceed ?? false;
@@ -87,19 +88,6 @@ export async function createNewEmployerCompany(args: {
 
   void (async () => {
     try {
-      if (identity && identity.decision !== 'ALLOW') {
-        const { openCasesFromVerdict } = await import('./company-integrity.service');
-        // Verified owners hear once this email is confirmed
-        await openCasesFromVerdict({
-          subjectCompanyId: company.id,
-          subjectName: companyName,
-          verdict: identity,
-          source: args.source,
-          confirmed: identity.decision === 'CONFIRM',
-          linkedCompanyIds: args.linkUnclaimedIds ?? null,
-          alertNow: false,
-        });
-      }
       // Unclaimed pages with the same name or domain go to the super admin
       const { flagRegistrationMatch } = await import('../ingest/companies/registration-match');
       await flagRegistrationMatch({ userId, companyId: company.id, companyName, website: null });

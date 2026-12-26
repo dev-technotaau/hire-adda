@@ -889,6 +889,38 @@ class NotificationService {
   }
 
   /**
+   * A sign-in with Google or LinkedIn confirmed an address nobody had
+   * confirmed, so the password the account was made with was removed
+   * (unconfirmed-account.ts). No WhatsApp: its numbers have just become
+   * unconfirmed, and may be a stranger's.
+   */
+  async notifyOldSignInRemoved(userId: string, provider: string | null): Promise<void> {
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { email: true, role: true, mobileNumber: true },
+    });
+    if (!user) return;
+    const settings = settingsLinkForRole(user.role);
+    const { oldSignInRemoved } = await import('../templates/email/security');
+    const tmpl = oldSignInRemoved({
+      provider,
+      mobile: user.mobileNumber ? `••••••${user.mobileNumber.slice(-4)}` : null,
+      settingsUrl: `${process.env.FRONTEND_URL || 'https://hireadda.in'}${settings}`,
+    });
+    await this.send({
+      userId,
+      title: 'Your old password was removed',
+      message: `You signed in${provider ? ` with ${provider}` : ''}, which confirmed your email. A password set before that no longer works, in case it wasn't yours. Please check the details on your account.`,
+      type: NotificationType.WARNING,
+      category: 'security',
+      link: settings,
+      channels: ['in_app', 'fcm', 'web_push', 'email'],
+      emailOptions: { to: user.email, subject: tmpl.subject, html: tmpl.html, text: tmpl.text },
+      isEssential: true, // Security alert - always send
+    });
+  }
+
+  /**
    * Notify user that their account was suspended
    */
   async notifyUserSuspended(userId: string, reason?: string): Promise<void> {

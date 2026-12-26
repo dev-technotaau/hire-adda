@@ -6,7 +6,7 @@ import PublisherAvatar from '@/components/community/PublisherAvatar';
 import Checkbox from '@/components/ui/Checkbox';
 import Tag from '@/components/ui/Tag';
 import { factsLine, postNumber } from '@/lib/community/format';
-import { IMAGE_SIZES } from '@/lib/community/media';
+import { IMAGE_SIZES, rowCanvas } from '@/lib/community/media';
 import { cn } from '@/lib/utils';
 import type { StaffRow } from '@/types/community-admin';
 import { CountsRow } from './Counts';
@@ -83,7 +83,8 @@ export default function StaffPostCard({
         <PostThumb
           post={post}
           sizes={IMAGE_SIZES.thumb}
-          className="h-20 w-20 shrink-0 rounded-lg @[28rem]:h-24 @[28rem]:w-28"
+          className="shrink-0 rounded-lg [--thumb-h:5rem] [--thumb-w:5rem] @[28rem]:[--thumb-h:6rem] @[28rem]:[--thumb-w:7rem]"
+          style={rowCanvas(post.media[0])}
         />
       </div>
 

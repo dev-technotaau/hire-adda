@@ -13,7 +13,8 @@
  *  - the account-wide creative optimisation choices, and each template's own
  *    (creative choices, maximum price, delivery lifetime);
  *  - the max-price agreement and Meta's reach estimate;
- *  - routing: which sends go to the marketing endpoint (dispatchOutbound asks);
+ *  - routing: which sends go to the marketing endpoint (dispatchOutbound asks,
+ *    and jobs/whatsapp.worker for the messages Hire Adda sends itself);
  *  - link clicks and landing-page views from the `messages` webhook, and the
  *    metrics read back from Meta.
  */
@@ -27,6 +28,7 @@ import { AppError } from '../middleware/error';
 import { graphRequest } from './whatsapp-graph';
 import { templateWaba, wabaAccess } from './whatsapp-waba';
 import { getWaSettings } from './whatsapp-settings.service';
+import { assertNotPlatformTemplate } from '../templates/whatsapp/platform-templates';
 import { emitWa } from '../utils/whatsapp-realtime';
 import { templateClickCount } from '../utils/wa-template-analytics';
 
@@ -59,8 +61,16 @@ export const MAX_PRICE_BID_STRATEGY = 'LOWEST_COST_WITH_BID_CAP';
 export const MAX_PRICE_COUNTRY_OVERRIDES_MAX = 240;
 export const MM_REACH_INTERVALS = ['L1D', 'L7D', 'L14D', 'L28D'] as const;
 
+/** Meta's refusal once an account blocks marketing on the ordinary endpoint */
+const MARKETING_BLOCKED_CODE = '131063';
 /** Meta's send errors that mean "use the other endpoint" */
-export const MM_ROUTE_TO_MARKETING_CODES = new Set(['131063', '131061']);
+export const MM_ROUTE_TO_MARKETING_CODES = new Set([MARKETING_BLOCKED_CODE, '131061']);
+/**
+ * And the other way round: the marketing endpoint takes MARKETING templates
+ * only, so one Meta re-filed as utility since we last synced belongs on
+ * `/messages`
+ */
+const MM_ROUTE_TO_CLOUD_CODES = new Set(['134100', '131055']);
 
 const METRICS_CACHE_TTL_S = 1800;
 
@@ -211,11 +221,30 @@ export async function getMarketingMessagesStatus(
   };
 }
 
-/** Block (or allow) marketing templates on the ordinary `/messages` endpoint. */
+/**
+ * Block (or allow) marketing templates on the ordinary `/messages` endpoint.
+ *
+ * Only an onboarded account can block them. With the block on, the marketing
+ * endpoint is the one way out, and it turns an account away that never accepted
+ * Meta's terms: campaigns would stop, and so would the job alerts and welcome
+ * messages Hire Adda sends itself.
+ */
 export async function setCloudApiMarketingDisabled(
   channelId: string | undefined,
   disabled: boolean
 ): Promise<WaMarketingMessagesStatus> {
+  if (disabled) {
+    const { onboardingStatus } = await getMarketingMessagesStatus(channelId);
+    if (onboardingStatus !== 'ONBOARDED') {
+      throw new AppError(
+        onboardingStatus
+          ? 'This account is not onboarded to the Marketing Messages API yet, so blocking the ordinary endpoint would stop every marketing message'
+          : 'Meta did not say whether this account is onboarded, so nothing was changed. Try again in a moment.',
+        409,
+        'WA_MM_NOT_ONBOARDED'
+      );
+    }
+  }
   const { wabaId, token } = await wabaAccess(channelId);
   await graphRequest({
     method: 'POST',
@@ -298,7 +327,7 @@ export async function handleMarketingAccountUpdate(value: any): Promise<void> {
   emitWa('wa:channel', { wabaId, marketingMessages: true });
 }
 
-// ── Routing (asked by dispatchOutbound) ─────────────────────────────────────
+// ── Routing (asked by dispatchOutbound and the notice worker) ───────────────
 
 export interface MarketingSendOptions {
   productPolicy: MmProductPolicy;
@@ -357,7 +386,7 @@ export async function marketingSendOptions(
   return null;
 }
 
-/** Options for re-sending through the marketing endpoint after Meta refused `/messages`. */
+/** Options for a send that has to use the marketing endpoint: `/messages` won't take it. */
 export async function marketingRetryOptions(): Promise<MarketingSendOptions> {
   const s = await routingSettings();
   return { productPolicy: s.productPolicy, activitySharing: s.activitySharing };
@@ -371,43 +400,99 @@ export interface RoutedSend<R> {
   fellBack: boolean;
 }
 
+/** What a send through either endpoint answers */
+interface SendOutcome {
+  ok: boolean;
+  error?: { code?: unknown } | null;
+}
+
 /**
- * Send one message through the right endpoint.
- *
- * A MARKETING template goes through the Marketing Messages API when the
- * operator chose it, or when the account blocks marketing on the ordinary
- * endpoint. When Meta refuses a template on `/messages` with a code that means
- * "use the marketing endpoint" (marketing switched off there, a template with a
- * maximum price, or one Meta re-categorised as marketing since we last synced),
- * it is sent once more through the marketing endpoint.
+ * Send through the endpoint chosen, and once more through the other one when
+ * Meta refuses the template with a code that means "not here": marketing
+ * switched off on `/messages`, a template with a maximum price, or one Meta
+ * re-categorised, either way, since we last synced. Such a refusal is final, so
+ * nobody can get the message twice.
  *
  * `send` performs the actual Graph call with the options it is handed (null for
  * the ordinary endpoint); taking it as a parameter keeps the decision testable
  * without Graph.
  */
-export async function sendWithMarketingRouting<
-  R extends { ok: boolean; error?: { code?: unknown } | null },
->(
-  input: { isTemplate: boolean; isMarketingTemplate: boolean; senderPhoneId: string | null },
+async function sendOnRoute<R extends SendOutcome>(
+  route: {
+    isTemplate: boolean;
+    senderPhoneId: string | null;
+    marketing: MarketingSendOptions | null;
+  },
   send: (marketing: MarketingSendOptions | null) => Promise<R>
 ): Promise<RoutedSend<R>> {
-  const marketing = input.isMarketingTemplate
-    ? await marketingSendOptions(input.senderPhoneId).catch(() => null)
-    : null;
+  const { isTemplate, senderPhoneId, marketing } = route;
   const result = await send(marketing);
-  if (
-    !result.ok &&
-    !marketing &&
-    input.isTemplate &&
-    MM_ROUTE_TO_MARKETING_CODES.has(String(result.error?.code ?? ''))
-  ) {
+  const code = !result.ok && isTemplate ? String(result.error?.code ?? '') : '';
+  if (!marketing && MM_ROUTE_TO_MARKETING_CODES.has(code)) {
+    // Blocked at Meta before our own record of it caught up: the next minute's
+    // marketing goes straight to the other endpoint
+    if (code === MARKETING_BLOCKED_CODE && senderPhoneId) {
+      blockedOnCloud.set(senderPhoneId, { at: Date.now(), blocked: true });
+    }
     return {
       result: await send(await marketingRetryOptions()),
       endpoint: 'marketing_messages',
       fellBack: true,
     };
   }
+  if (marketing && MM_ROUTE_TO_CLOUD_CODES.has(code)) {
+    return { result: await send(null), endpoint: 'cloud_api', fellBack: false };
+  }
   return { result, endpoint: marketing ? 'marketing_messages' : 'cloud_api', fellBack: false };
+}
+
+/**
+ * Send one message through the right endpoint.
+ *
+ * A MARKETING template goes through the Marketing Messages API when the
+ * operator chose it, or when the account blocks marketing on the ordinary
+ * endpoint; see sendOnRoute for what happens when Meta disagrees.
+ */
+export async function sendWithMarketingRouting<R extends SendOutcome>(
+  input: { isTemplate: boolean; isMarketingTemplate: boolean; senderPhoneId: string | null },
+  send: (marketing: MarketingSendOptions | null) => Promise<R>
+): Promise<RoutedSend<R>> {
+  const marketing = input.isMarketingTemplate
+    ? await marketingSendOptions(input.senderPhoneId).catch(() => null)
+    : null;
+  return sendOnRoute({ ...input, marketing }, send);
+}
+
+/**
+ * The same for a message Hire Adda sends itself (a code, an alert, a notice;
+ * jobs/whatsapp.worker), 26 Dec 2026. These only ever went to `/messages`, so
+ * blocking marketing there for the campaigns would have stopped the ones Meta
+ * files as MARKETING (11 of the 73 that day: job alerts, the welcome message,
+ * renewal reminders).
+ *
+ * They stay on the ordinary endpoint whatever the operator chose for campaigns,
+ * and take the marketing one only when the account leaves no other way. Meta
+ * ends marketing on `/messages` for good on 13 October 2027.
+ */
+export async function sendNoticeWithRouting<R extends SendOutcome>(
+  notice: { templateName: string; languageCode: string; senderPhoneId: string | null },
+  send: (marketing: MarketingSendOptions | null) => Promise<R>
+): Promise<RoutedSend<R>> {
+  const marketing = await noticeSendOptions(notice).catch(() => null);
+  return sendOnRoute({ isTemplate: true, senderPhoneId: notice.senderPhoneId, marketing }, send);
+}
+
+async function noticeSendOptions(notice: {
+  templateName: string;
+  languageCode: string;
+  senderPhoneId: string | null;
+}): Promise<MarketingSendOptions | null> {
+  if (!(await isMarketingBlockedOnCloud(notice.senderPhoneId))) return null;
+  const tpl = await prisma.waTemplate.findUnique({
+    where: { name_language: { name: notice.templateName, language: notice.languageCode } },
+    select: { category: true },
+  });
+  return tpl?.category === 'MARKETING' ? marketingRetryOptions() : null;
 }
 
 // ── A template's own optimisation settings ──────────────────────────────────
@@ -505,13 +590,15 @@ export interface TemplateOptimizationInput {
  * Change a MARKETING template's creative choices, maximum price or delivery
  * lifetime. None of these is a content edit, so the template is not re-reviewed.
  * A return to rate-card pricing must be sent on its own (Meta allows no other
- * field beside it), so it goes as its own request.
+ * field beside it), so it goes as its own request. The templates Hire Adda sends
+ * itself are refused: these settings change what Meta delivers, and at what price.
  */
 export async function updateTemplateOptimization(
   templateId: string,
   input: TemplateOptimizationInput
 ): Promise<WaTemplateOptimization> {
   const tpl = await templateRow(templateId);
+  assertNotPlatformTemplate(tpl, 'edited');
   if (tpl.category !== 'MARKETING') {
     throw new AppError(
       'Creative optimisation, maximum price and a delivery lifetime over 12 hours apply to marketing templates only',

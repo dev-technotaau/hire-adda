@@ -43,6 +43,7 @@ jest.mock('@/components/ui/Toast', () => ({
 jest.mock('next/dynamic', () => ({ __esModule: true, default: () => () => null }));
 jest.mock('../media/MediaItem', () => ({
   __esModule: true,
+  LoadingCopy: () => null,
   default: ({ media, active }: { media: PostMedia; active: boolean }) => (
     <p>{active ? `${media.id} showing` : media.id}</p>
   ),
@@ -451,6 +452,36 @@ describe('several photos', () => {
     expect(screen.getByText('1/3')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Show Photo 2 of 3: two caption' }));
     expect(screen.getByText('2/3')).toBeInTheDocument();
+  });
+
+  it('aren’t each shown on the way to a later one, until a finger takes over', () => {
+    jest.spyOn(window, 'requestAnimationFrame').mockImplementation((run) => {
+      run(0);
+      return 0;
+    });
+    const { container } = render(
+      <MediaSlider media={[photo('one'), photo('two'), photo('three')]} />,
+    );
+    const track = container.querySelector('[aria-roledescription="slide"]')!.parentElement!;
+    Object.defineProperty(track, 'clientWidth', { value: 400 });
+    const slideTo = (left: number) => {
+      track.scrollLeft = left;
+      fireEvent.scroll(track);
+    };
+
+    fireEvent.click(screen.getByRole('button', { name: /Show Photo 3/ }));
+    // Past the second: the slider would change its shape for it and back
+    slideTo(180);
+    slideTo(420);
+    expect(screen.getByText('3/3')).toBeInTheDocument();
+    slideTo(800);
+    expect(screen.getByText('3/3')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Show Photo 1/ }));
+    fireEvent.pointerDown(track);
+    slideTo(420);
+    expect(screen.getByText('2/3')).toBeInTheDocument();
+    jest.restoreAllMocks();
   });
 
   it('keep the ones that aren’t showing away from the keyboard', () => {

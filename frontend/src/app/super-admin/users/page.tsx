@@ -645,7 +645,7 @@ export default function SuperAdminUsersPage() {
               <p className="flex items-center gap-1 text-xs font-normal text-[var(--text-muted)]">
                 {user.companyProfile.companyName}
                 {user.companyProfile.isVerified && (
-                  <Tooltip content="Verified company">
+                  <Tooltip inline content="Verified company">
                     <span aria-label="Verified company">
                       <BadgeCheck className="h-3.5 w-3.5 text-[var(--primary)]" />
                     </span>
@@ -1547,7 +1547,7 @@ export default function SuperAdminUsersPage() {
                   {resendTimer > 0 ? (
                     <span className="text-[var(--text-secondary)]">Resend in {resendTimer}s</span>
                   ) : (
-                    <Tooltip content="Resend verification code">
+                    <Tooltip inline content="Resend verification code">
                       <button
                         type="button"
                         onClick={handleResendResetOtp}

@@ -55,6 +55,7 @@ import {
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import LockBanner from '@/components/admin/LockBanner';
+import UserIdLine from '@/components/admin/UserIdLine';
 import { useResourceLock } from '@/hooks/use-resource-lock';
 import { PERM } from '@/constants/permissions';
 import BrandIcon from '@/components/common/BrandIcon';
@@ -2530,9 +2531,10 @@ export default function SuperAdminUserDetailPage() {
           </div>
         ) : user ? (
           <>
-            {/* Profile Header */}
+            {/* Profile Header. The buttons stand beside the details only where
+                there is room for both: narrower, they squeezed the text */}
             <Card>
-              <div className="flex flex-col gap-6 sm:flex-row sm:items-start sm:justify-between">
+              <div className="flex flex-col gap-6 xl:flex-row xl:items-start xl:justify-between">
                 <div className="flex items-start gap-4">
                   {/* Avatar with upload */}
                   <div className="group relative">
@@ -2585,13 +2587,16 @@ export default function SuperAdminUserDetailPage() {
                       onChange={handleAvatarChange}
                     />
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <h1 className="text-xl font-bold text-[var(--text)]">
                       {user.firstName && user.lastName
                         ? `${user.firstName} ${user.lastName}`
                         : user.firstName || 'N/A'}
                     </h1>
-                    <p className="mt-0.5 text-sm text-[var(--text-muted)]">{user.email}</p>
+                    <p className="mt-0.5 text-sm wrap-anywhere text-[var(--text-muted)]">
+                      {user.email}
+                    </p>
+                    <UserIdLine id={user.id} />
                     <AuditHistoryLink
                       kind="person"
                       id={userId}
@@ -4274,7 +4279,7 @@ export default function SuperAdminUserDetailPage() {
                   {resendTimer > 0 ? (
                     <span className="text-[var(--text-secondary)]">Resend in {resendTimer}s</span>
                   ) : (
-                    <Tooltip content="Resend verification code">
+                    <Tooltip inline content="Resend verification code">
                       <button
                         type="button"
                         onClick={handleResendResetOtp}

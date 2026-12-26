@@ -25,9 +25,10 @@ jest.mock('../company-identity.service', () => ({
       decision: opts.choose ? 'CHOOSE' : v.decision,
     }),
 }));
+const openCasesFromVerdict = jest.fn(async () => undefined);
 jest.mock('../company-integrity.service', () => ({
   holdReasonFor: () => 'Shares its name with a verified company',
-  openCasesFromVerdict: jest.fn(async () => undefined),
+  openCasesFromVerdict: () => openCasesFromVerdict(),
 }));
 jest.mock('../../ingest/companies/registration-match', () => ({
   flagRegistrationMatch: jest.fn(async () => undefined),
@@ -115,7 +116,6 @@ describe('createNewEmployerCompany', () => {
       userId: 'u-2',
       companyName: 'Beta',
       identity: verdict('ALLOW'),
-      source: 'ADMIN',
     });
     expect(company).toEqual({ id: 'co-2', companyName: 'Beta' });
     expect(create.mock.calls[0][0].data).toEqual({ userId: 'u-2', companyName: 'Beta' });
@@ -127,7 +127,6 @@ describe('createNewEmployerCompany', () => {
       userId: 'u-1',
       companyName: 'Acme',
       identity: verdict('CONFIRM'),
-      source: 'ADMIN',
     });
     expect(create.mock.calls[0][0].data).toMatchObject({
       userId: 'u-1',
@@ -138,6 +137,19 @@ describe('createNewEmployerCompany', () => {
     });
   });
 
+  it('opens no case yet: those wait until the email is confirmed', async () => {
+    create.mockResolvedValue({ id: 'co-4', companyName: 'Acme' });
+    for (const decision of ['FLAG', 'CONFIRM'] as const) {
+      await createNewEmployerCompany({
+        userId: 'u-4',
+        companyName: 'Acme',
+        identity: verdict(decision, { matches: aMatch }),
+      });
+    }
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(openCasesFromVerdict).not.toHaveBeenCalled();
+  });
+
   it("answers null when the company can't be made", async () => {
     create.mockRejectedValue(new Error('database unavailable'));
     await expect(
@@ -145,7 +157,6 @@ describe('createNewEmployerCompany', () => {
         userId: 'u-3',
         companyName: 'Gamma',
         identity: null,
-        source: 'REGISTRATION',
       })
     ).resolves.toBeNull();
   });

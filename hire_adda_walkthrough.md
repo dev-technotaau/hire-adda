@@ -1362,7 +1362,7 @@ All periodic work is registered as a **repeatable job on the single `scheduler-q
 | `cleanup-tokens`                   | `0 3 * * *`       | Delete expired refresh/verification tokens                                                                     |
 | `send-billing-reminders`           | `30 3 * * *`      | Upcoming-charge and dunning notices                                                                            |
 | `wa-prune-retention`               | `30 3 * * *`      | Prune WhatsApp events past retention                                                                           |
-| `company-integrity-sweep`          | `40 3 * * *`      | Company integrity: duplicates the checks missed; lapse join requests                                           |
+| `company-integrity-sweep`          | `40 3 * * *`      | Company integrity: duplicates the checks missed; close spent cases; lapse join requests                        |
 | `email-prune-retention`            | `45 3 * * *`      | Prune email events, logs and inbound past retention                                                            |
 | `email-deliverability-verify`      | `15 4 * * *`      | Verify default sender SPF/DKIM/DMARC                                                                           |
 | `backup-cleanup`                   | retired           | retired 18 Dec 2026 with `db-backup`                                                                           |
@@ -3292,8 +3292,8 @@ export const registerSchema = z.object({
     .object({
       email: z.string().email('Invalid email address'),
       password: z.string().min(8).max(128),
-      firstName: z.string().min(1).max(50),
-      lastName: z.string().min(1).max(50),
+      firstName: personName('First name'),
+      lastName: personName('Last name'),
       role: z.enum([Role.CANDIDATE, Role.EMPLOYER]).default(Role.CANDIDATE),
       mobileNumber: e164PhoneOptional,
       companyName: z.string().min(1).max(200).optional(),
@@ -3308,6 +3308,14 @@ export const registerSchema = z.object({
     }),
 });
 ```
+
+`personName` (`schemas/name.schema.ts`, 26 Dec 2026) is the one rule for a person's name wherever an
+account gets one: here, the profile page, staff creating or editing a user, and company claims.
+Letters, spaces, hyphens and apostrophes, at most 50 characters, as the website's `nameSchema` asks (a
+test holds the two together). Our emails greet people by it, and at sign-up nobody has confirmed the
+address yet, so it can't be someone else's message ("Visit example.com"). A name from Google, LinkedIn
+or Firebase can't be refused, so `providerName` (`utils/person-name.ts`) keeps its letters, of any
+script, and drops the rest.
 
 **What `register()` in `auth.service.ts` does, in order:**
 
@@ -3837,7 +3845,8 @@ runs the verify callback, which requires an email on the profile and then upsert
 email — updating `googleId`, `avatar` and `isEmailVerified: true` for an existing account, or
 creating one with `firstName`/`lastName` from `profile.name`, the requested role, and
 `isEmailVerified: true`. The state value is re-matched against the allow-list defensively; anything
-unexpected falls back to `CANDIDATE`.
+unexpected falls back to `CANDIDATE`. An existing account that had never confirmed its email is taken
+over instead of linked (§3.10.6).
 
 Callback URL comes from `GOOGLE_CALLBACK_URL` (default `/api/auth/google/callback`).
 
@@ -3882,13 +3891,39 @@ cleared; a new one is created from `decodedToken` (`name` split into first/last,
 `email_verified` copied into `isEmailVerified`, `uid` stored in `googleId`) with the requested role,
 defaulting to `CANDIDATE`. Kafka `USER_REGISTERED`/`USER_LOGIN` and GA4 `sign_up`/`login` carry
 `method: 'firebase'`. Tokens go into cookies via `setTokenCookies`; the response includes `isNewUser`.
-If Firebase Admin is not configured the endpoint answers `503`.
+If Firebase Admin is not configured the endpoint answers `503`. An existing account that had never
+confirmed its email is taken over first (§3.10.6).
 
 `GET /api/v1/auth/firebase-token` (protected) returns
 `firebaseAuth.createCustomToken(req.user.id)` so the browser can sign into Firebase Auth for
 Realtime-Database presence writes; without Firebase configured it answers `503 FIREBASE_UNAVAILABLE`.
 `backend/src/middleware/firebase-auth.ts` provides the inbound counterpart, verifying a Firebase ID
 token from the `Authorization` header and attaching the matching DB user.
+
+#### 3.10.6 An account nobody had confirmed
+
+Anyone can sign up with anyone's address (26 Dec 2026, `services/unconfirmed-account.ts`). They can't
+use the account, but the password they set waited on it, and so did a mobile number of theirs, which
+they could confirm and then reset the password by text. So once someone proves the address is theirs
+**without the password set with it**, nothing set before counts:
+
+- **A sign-in with Google, LinkedIn or Firebase** (`takeOverUnconfirmed`): in one transaction, only
+  while the email is still unconfirmed, the account loses every way in (`WAYS_IN_CLOSED`: password,
+  provider links, two-factor, waiting reset codes, confirmed numbers) and its passkeys, trusted and
+  known devices and push (`forgetDevices`), and its email is confirmed. Sessions end, and
+  `emailConfirmed` runs as it does for the code: the welcome, a team invitation's seat, the company
+  checks (§5.2a), guest quotes. The owner hears by email and in the bell (`notifyOldSignInRemoved`),
+  and the audit entry `AUTH_EMAIL_VERIFY` says `via` and what was `removed`. An account with
+  two-factor on is left alone: its code is asked for first.
+- **A new password set with a code or link sent to the address** (`resetPassword`), or by staff with
+  the code the person reads out (`adminResetPassword`): the numbers become unconfirmed and the devices
+  go; the new password and two-factor stay. A reset by text changes neither.
+
+Entering the code that confirms a new sign-up changes nothing: that says the sign-up was theirs, which
+is why the email asks anyone who wasn't expecting it not to use the code. The name and the numbers
+stay as typed, and the owner is asked to check them. A company claim (which hands a whole account over)
+closes the same lists; `unconfirmed-account.test.ts` fails when `User` gets a column that looks like a
+way in and isn't in them.
 
 ---
 
@@ -4154,9 +4189,8 @@ asking Verify about the number saved on the account (`sentTo`), never one typed 
 - **Verify can't be reached** (a timeout or a Twilio fault): the app makes its own code and sends it
   by plain SMS through the Messaging Service, the path above. This is the backup.
 - **Verify refuses the number** (invalid or a landline, blocked by Fraud Guard or geo permissions,
-  too many codes): nothing is sent. Signed-in steps answer `PHONE_CODE_REFUSED` (400); the steps
-  anyone can use (`resend-mobile-otp`, `forgot-password`) say nothing, as for a number with no
-  account.
+  too many codes): nothing is sent. Signed-in steps answer `PHONE_CODE_REFUSED` (400); the one
+  anyone can use (`forgot-password`) says nothing, as for a number with no account.
 - **Checking:** tries are counted as for any code, and Verify's answer becomes `wrong`, `expired`
   (nothing waiting for the number) or `spent` (its own guess limit). When Verify can't be asked, the
   try is given back, and signed-in steps answer `CODE_CHECK_UNAVAILABLE` (400: the website reads a
@@ -4195,20 +4229,26 @@ registered as DLT templates, and the Twilio number (`TWILIO_PHONE_NUMBER`) can g
 
 #### 3.15.1 Mobile verification
 
-| Method | Path                             | Auth   | Notes                                                |
-| ------ | -------------------------------- | ------ | ---------------------------------------------------- |
-| `POST` | `/api/v1/auth/verify-mobile`     | public | `{ mobileNumber (E.164), otp (6 digits) }`           |
-| `POST` | `/api/v1/auth/resend-mobile-otp` | public | `{ mobileNumber }`; silent no-op for unknown numbers |
+| Method | Path                             | Auth      | Notes                                      |
+| ------ | -------------------------------- | --------- | ------------------------------------------ |
+| `POST` | `/api/v1/auth/verify-mobile`     | protected | `{ mobileNumber (E.164), otp (6 digits) }` |
+| `POST` | `/api/v1/auth/resend-mobile-otp` | protected | `{ mobileNumber }`; no-op once verified    |
 
-`verifyMobile` finds the account by its number, then checks its code (purpose `verify-mobile`, for
-that account and number; §3.16.4). Every failure gets the same answer, `400 CODE_REFUSED`. Then it
-sets `isMobileVerified: true`, clears the code, its expiry and the resend counters, and resets the
-send limit.
+Both are for the number on the **signed-in** account, and `mobileNumber` says which one its page
+shows: any other answers `400 NOT_YOUR_NUMBER` (`withOwnNumber`). Until 26 Dec 2026 they were public
+and found the account by the number. A verified number can reset the password by text, so whoever held
+the phone could get into the account it was on: a number mistyped at sign-up, or a stranger's on an
+account made with someone else's email (§3.10.6). A number is otherwise confirmed only at a sign-in,
+after the password (§3.5). `number-routes-need-sign-in.test.ts` keeps every such route behind sign-in.
 
-`resendMobileOtp` returns silently for an unknown number (no enumeration), rejects an
-already-verified number with 400, applies `checkOtpAttempts` + `enforceResendLimits`, then stores a
-new code's hash with a `getOtpExpiryMinutes()` window and enqueues the SMS. Outside production the
-plaintext OTP is logged so local testing does not need a live SMS gateway.
+`verifyMobile` checks the code (purpose `verify-mobile`, for that account and number; §3.16.4) and says
+what's wrong with it (`CODE_WRONG`, `CODE_EXPIRED`, `CODE_TRIES_USED`). Then it sets
+`isMobileVerified: true`, clears the code, its expiry and the resend counters, and resets the send
+limit.
+
+`resendMobileOtp` applies `checkOtpAttempts` + `enforceResendLimits`, then stores a new code's hash
+with a `getOtpExpiryMinutes()` window and enqueues the SMS. Outside production the plaintext OTP is
+logged so local testing does not need a live SMS gateway.
 
 #### 3.15.2 WhatsApp verification
 
@@ -4371,7 +4411,9 @@ one of the code's tries. Then `accountToReset()` finds the account:
 It then checks HIBP (a breached password is logged, not blocked), hashes with bcrypt cost 12, clears
 the reset fields and any pending MFA recovery code, stamps `passwordResetAt` (MFA recovery waits 24
 hours after it), **revokes every refresh token and session**, resets the send limit, tracks GA4
-`password_reset`, and sends the `notifyPasswordChanged` security alert.
+`password_reset`, and sends the `notifyPasswordChanged` security alert. On an account whose email had
+never been confirmed, a code or link sent to its address also makes its numbers unconfirmed and forgets
+its devices (§3.10.6).
 
 #### 3.16.3 Change password while signed in
 
@@ -4820,8 +4862,8 @@ backoff from a 5-second delay, and each wrapped in a 60-second `Promise.race` ti
 | `GET`    | `/auth/mfa/backup-codes/count`    | `protect`                                                | Remaining backup codes                                                      |
 | `POST`   | `/auth/mfa/recovery/request`      | `authLimiter`, `validate`                                | Email + WhatsApp recovery OTP (silent for unknown accounts)                 |
 | `POST`   | `/auth/mfa/recovery/verify`       | `authLimiter`, `validate`                                | Disable MFA and sign in                                                     |
-| `POST`   | `/auth/verify-mobile`             | `authLimiter`, `validate`                                | Confirm mobile OTP                                                          |
-| `POST`   | `/auth/resend-mobile-otp`         | `authLimiter`, `validate`                                | Resend mobile OTP                                                           |
+| `POST`   | `/auth/verify-mobile`             | `authLimiter`, `protect`, `validate`                     | Confirm the account's mobile number with its code                           |
+| `POST`   | `/auth/resend-mobile-otp`         | `authLimiter`, `protect`, `validate`                     | Send that code again                                                        |
 | `POST`   | `/auth/verify-whatsapp`           | `protect`, `validate`                                    | Send WhatsApp OTP; stages the number in Redis                               |
 | `POST`   | `/auth/verify-whatsapp-otp`       | `protect`, `validate`                                    | Confirm and persist                                                         |
 | `POST`   | `/auth/change-whatsapp-number`    | `protect`, `validate`                                    | Password-gated change; old number stays live during the window              |
@@ -6496,9 +6538,18 @@ Enforcement points:
 
 #### After something gets through
 
-Cases (`CompanyIdentityCase`, one per company pair and kind, with a `CompanyIdentityCaseEvent` timeline) come from the checks, the nightly sweep (`company-integrity-sweep`, 03:40 UTC: shared legal IDs, domains, names among all companies, plus near-names of verified ones; decided pairs reopen only on evidence they haven't seen), verified owners and public reports. Super Admin → Company Integrity (`/super-admin/company-integrity`, permissions `company_integrity.view|decide|restrict|blocklist|settings`) can:
+Cases (`CompanyIdentityCase`, with a `CompanyIdentityCaseEvent` timeline) come from the checks, the nightly sweep (`company-integrity-sweep`, 03:40 UTC: shared legal IDs, domains, names among all companies, plus near-names of verified ones), verified owners and public reports.
 
-- dismiss (not a duplicate) or resolve; change severity; add notes; open a case by hand;
+**One company, one case** (26 Dec 2026, `company-integrity-groups.ts`; four sign-ups as one company used to make six open cases and a notice each):
+
+- Companies that share a name (however it is written), a domain or a legal number are a group, and each is compared with the group's **main** company only: the verified one, else the oldest (`againstMain`, `mainFirst`). One more company is one more case and one notice; its evidence says how many others there are. Registration, saves and the sweep follow the same rule.
+- Two companies are one case whichever is asked about, and whether they share a number or the name (`caseOfPair`: the open one, else what a person decided, else one that closed itself). An impersonation, against a verified company, is a case of its own. Decided pairs reopen only on evidence they haven't seen.
+- A new employer's cases open when the email is **confirmed** (`afterEmployerEmailVerified`: the code, its link, or a sign-in with Google or LinkedIn), not at sign-up. An account that never confirmed isn't compared by name or domain, only by a legal number. A company held at sign-up always ends up with a case (`openCaseForHold`), since the hold is cleared from it.
+- The sweep also **closes** open LOW and MEDIUM cases nothing supports any more (`closeSpentCases`), with the reason as the `resolution` and in the timeline: `NO_LONGER_MATCHES` (a PAN corrected, a company renamed, merged or deleted), `COVERED` (another open case asks the same), `NEVER_CONFIRMED`. Never a HIGH or CRITICAL case, a report, one about a held company, or one a reviewer or a verified owner has touched. It reopens by itself, with a notice, if what matched comes back.
+
+Super Admin → Company Integrity (`/super-admin/company-integrity`, permissions `company_integrity.view|decide|restrict|blocklist|settings`) lists cases about the same companies as **one row** that unfolds to each (`GET …/cases?grouped=1`, `listCaseGroups`; pages count rows; without `grouped` the API still lists case by case). The case page says what the two share now and, for a case the sweep closed, why. Reviewers can:
+
+- dismiss (not a duplicate) or resolve; change severity; add notes; open a case by hand (a note on the pair's case, if it has one);
 - hold for review (open jobs pause, the company is hidden), or clear the hold (they come back); the employer gets WhatsApp `company_under_review`, then `company_cleared`;
 - **restrict**: open native jobs → `PAUSED` (only a hold or a restriction pauses native jobs, so lifting reopens exactly those that haven't expired), hidden from search and the directory (`publicSearchable` restored on lift), no publishing or verification, pending join requests cancelled, optionally the badge revoked; the employer is emailed and sent WhatsApp `company_restricted` (`company_cleared` when it's lifted);
 - suspend the owner's account (also needs `users.employers.account.suspend`);
@@ -13184,15 +13235,16 @@ Two distinct paths share the same connected business number:
 
 1. **Transactional notifications.** The platform itself messages candidates and employers —
    OTPs, job alerts, application updates, billing receipts, security alerts. These use a
-   fixed registry of 45 pre-approved Meta templates, enqueued on the `whatsapp-queue` BullMQ
+   fixed registry of 73 pre-approved Meta templates, enqueued on the `whatsapp-queue` BullMQ
    queue and sent by `jobs/whatsapp.worker.ts`. No human is involved.
 2. **The business messaging console** at `/super-admin/whatsapp` — inbox, contacts,
    templates, campaigns, platform users, analytics, settings — operated by staff
    (`SUPER_ADMIN` / `ADMIN`) behind MFA and a fine-grained permission map.
 
-Both paths converge on one sender (`sendWhatsappRaw`) and one webhook receiver
-(`POST /api/v1/webhooks/whatsapp`), so there is exactly one place where messages leave the
-system and exactly one place where Meta's callbacks enter it.
+Both send from `services/whatsapp.service.ts` (`sendWhatsAppMessage` for the platform's
+notices, `sendWhatsappRaw` for the console) and share one webhook receiver
+(`POST /api/v1/webhooks/whatsapp`), so there is one file where messages leave the system and
+exactly one place where Meta's callbacks enter it.
 
 ---
 
@@ -13893,6 +13945,42 @@ two on 16 Nov for the profile and set-up reminders (`profile_last_updated`,
 candidate, `connect_request_accepted` to the employer on an accept)).
 All are English (`code: "en"` — explicitly not `en_US`/`en_GB`), and none uses a header,
 header media or footer.
+
+**The console can't change them (26 Dec 2026).** These 73 and the templates staff make share one
+WhatsApp account, so the Templates page listed them together, each with Edit and Delete: one
+wrong click could have stopped the sign-in code for everyone (a deleted name can't be used again
+for 30 days). `templates/whatsapp/platform-templates.ts` names all 73.
+
+- `GET /templates?kind=platform|other` returns one of the two lists, with `counts` for both under
+  the same filters; without `kind` it returns every template, as the pickers need. Each template
+  carries `platform`.
+- `editTemplate`, `deleteTemplate` and `updateTemplateOptimization` refuse one of the 73 that is
+  at Meta (409, `WA_TEMPLATE_PLATFORM`) before Meta is asked anything. The page hides the
+  buttons, but the refusal is what protects the template.
+- At Meta a template is its name and its language, and the platform sends only `en`. So a Hindi
+  copy of `job_alert` made for a campaign is staff's own and stays editable, and so does a draft
+  that never reached Meta.
+- `WhatsappTemplate.templateName` takes only a name from that list: a new notice doesn't compile
+  until it is there, and a test fails when a name stays after its message is gone.
+
+To change one of the 73, edit it in WhatsApp Manager together with its function in the registry.
+
+**Which endpoint they take (26 Dec 2026).** Meta has two: `/messages`, and `/marketing_messages`
+for MARKETING templates only. WhatsApp settings → Marketing Messages can block marketing on the
+first. The platform's notices only ever went there, so blocking it for campaigns would have
+stopped the 11 that Meta files as MARKETING (job alerts, the welcome message, renewal reminders),
+though the dialog said they would be re-routed.
+
+- `jobs/whatsapp.worker` now asks `sendNoticeWithRouting`: a notice goes to `/messages`, unless
+  the account blocks marketing there and the template is MARKETING. The campaigns' own switch
+  ("Send marketing templates through the Marketing Messages API") doesn't move them.
+- A refusal that means "not here" is sent once more through the other endpoint: 131063 and 131061
+  to `/marketing_messages`, 134100 and 131055 (Meta has since filed the template as utility) back
+  to `/messages`. The refusal is final, so nobody gets the message twice. Campaigns share this.
+- The block can be turned on only for an ONBOARDED account (409, `WA_MM_NOT_ONBOARDED`): without
+  it nothing would send marketing at all. Turning it off is always allowed.
+- **Meta closes `/messages` to marketing on 13 October 2027** (its blog, 21 Oct 2026). Turn the
+  block on before then; the notices follow by themselves.
 
 **One template per event, with the event in the fixed wording.** Meta picks the category from
 the wording, and when a variable carries the event itself it can't tell what the template is
@@ -18329,7 +18417,7 @@ The context (`audit/context.ts`) is an `AsyncLocalStorage` scope: `auditContext(
 
 #### 12.8.2 `audit(action, entity, opts)` middleware
 
-`middleware/audit.ts` is placed before a route's handler and writes on `finish`/`close`, so it can name a create's new record and mark failures. Options: `failuresOnly` (the service writes the success with its details), `anonymous` (written with no one signed in: sign-in, registration, public forms), `actorFromResponse` (the account a registration or sign-in returns), `redact` (more body keys), `idParam`. A handler can set `res.locals.auditEntityId`, `auditOutcome` (FAILED, or INCOMPLETE for a sign-in waiting for its second factor), `auditReason`, `auditActorId`, `auditChanges` and `auditDetails`. The body is redacted (`audit/redact.ts`: credentials anywhere, free text in bodies) and capped at 8,000 characters; secrets in the URL (`token`, `otp`, `code`, `state`…) are replaced.
+`middleware/audit.ts` is placed before a route's handler and writes on `finish`/`close`, so it can name a create's new record and mark failures. Options: `failuresOnly` (the service writes the success with its details), `anonymous` (written with no one signed in: sign-in, registration, public forms), `actorFromResponse` (the account a registration or sign-in returns), `redact` (more body keys), `idParam`. A handler can set `res.locals.auditEntityId`, `auditOutcome` (FAILED, or INCOMPLETE for a sign-in waiting for its second factor), `auditReason`, `auditActorId`, `auditChanges` and `auditDetails`. The body is redacted (`audit/redact.ts`: credentials anywhere, free text in bodies) and capped at 8,000 characters. Every entry's details and changes also keep only the last four characters of an ID number (`ID_NUMBER_KEYS`: PAN, passport, Aadhaar; a PAN by its shape under any other key too, since 26 Dec 2026; a GSTIN is public and stays). Entries written before that date keep the full number: they are sealed and chained; secrets in the URL (`token`, `otp`, `code`, `state`…) are replaced.
 
 Coverage is enforced: `audit/__tests__/routes.test.ts` fails on a POST/PUT/PATCH/DELETE route without `audit()` that isn't in `audit/route-exemptions.ts` (40 entries, each with its reason), and `audit/__tests__/registry.test.ts` fails on an action the code writes that isn't registered, including actions built from maps, prefixes and helper arguments (`audit/code-scan.ts`).
 
@@ -23077,7 +23165,7 @@ Hire Adda keeps **two** separate records of admin behaviour, and the distinction
 
 #### `audit.ts`, `backend/src/audit` — the compliance record
 
-Described in full in §12.8 (rebuilt 6 Nov 2026): one entry shape for every writer, sealed with an HMAC and chained, redaction of credentials everywhere and of free text in request bodies (`audit/redact.ts`), the `audit()` middleware written once the response is sent (outcome, reason, the record a create made), every data-changing route covered or exempt with a reason, staff reads of personal data logged, and a database lock against edits and deletes. Operations: `infra/AUDIT-RUNBOOK.md`.
+Described in full in §12.8 (rebuilt 6 Nov 2026): one entry shape for every writer, sealed with an HMAC and chained, redaction of credentials everywhere and of free text in request bodies, ID numbers (PAN, passport, Aadhaar) cut to their last four characters since 26 Dec 2026 (`audit/redact.ts`), the `audit()` middleware written once the response is sent (outcome, reason, the record a create made), every data-changing route covered or exempt with a reason, staff reads of personal data logged, and a database lock against edits and deletes. Operations: `infra/AUDIT-RUNBOOK.md`.
 
 #### `admin-activity.ts` — the live operations feed
 
@@ -24491,7 +24579,7 @@ Note on time zones: cron patterns are evaluated in the container's clock (UTC in
 | 60  | `support-survey-dispatch`          | `5-55/10 * * * *` | `handleSupportSurveyDispatch`                                 | Send resolution surveys that are due                                                                |
 | 61  | `support-auto-close`               | `35 * * * *`      | `handleSupportAutoClose`                                      | Close resolved tickets after N days; remind, then close, waiting tickets                            |
 | 62  | `hiring-enquiry-followups`         | `*/15 * * * *`    | `handleHiringEnquiryFollowUps`                                | Follow-ups due and enquiries nobody contacted in time                                               |
-| 63  | `company-integrity-sweep`          | `40 3 * * *`      | `handleCompanyIntegritySweep` (`company-integrity.worker.ts`) | Cases for duplicates the checks missed (§5.2a); lapse join requests; reapply holds and restrictions |
+| 63  | `company-integrity-sweep`          | `40 3 * * *`      | `handleCompanyIntegritySweep` (`company-integrity.worker.ts`) | Cases for duplicates the checks missed, and those nothing supports any more closed (§5.2a); lapse join requests; reapply holds and restrictions |
 | 64  | `vendor-hire-followup`             | `30 4 * * *`      | `handleVendorHireFollowUp` (`vendor-lead-expiry.worker.ts`)   | 10:00 IST: "Did you hire through them?" a month after a vendor accepts (§13.1.10)                   |
 | 65  | `community-publish-due`            | `* * * * *`       | `publishDuePosts` (`community/schedule.ts`)                   | Publish scheduled community posts; hold failed and late ones (§13.6.9)                              |
 | 66  | `community-save-counts`            | `* * * * *`       | `saveCounts` (`community/counts.ts`)                          | Save the community feed's views and clicks                                                          |
@@ -25490,8 +25578,8 @@ Every change of a contact channel is a two-step initiate/confirm pair with an OT
 
 | Method | Path                                     | Auth                                 | Validation                      | Controller                |
 | ------ | ---------------------------------------- | ------------------------------------ | ------------------------------- | ------------------------- |
-| POST   | `/api/v1/auth/verify-mobile`             | none                                 | `verifyMobileSchema`            | `verifyMobile`            |
-| POST   | `/api/v1/auth/resend-mobile-otp`         | none                                 | `resendMobileOtpSchema`         | `resendMobileOtp`         |
+| POST   | `/api/v1/auth/verify-mobile`             | `protect`                            | `verifyMobileSchema`            | `verifyMobile`            |
+| POST   | `/api/v1/auth/resend-mobile-otp`         | `protect`                            | `resendMobileOtpSchema`         | `resendMobileOtp`         |
 | POST   | `/api/v1/auth/verify-whatsapp`           | `protect`                            | `verifyWhatsappSchema`          | `verifyWhatsapp`          |
 | POST   | `/api/v1/auth/verify-whatsapp-otp`       | `protect`                            | `verifyWhatsappOtpSchema`       | `confirmWhatsappOtp`      |
 | POST   | `/api/v1/auth/resend-email-verification` | none (accepts `{ email }` pre-login) | `resendEmailVerificationSchema` | `resendEmailVerification` |
@@ -35813,13 +35901,13 @@ The last block in the file implements the transparent-header-over-hero treatment
 - **First paint.** A public page can be a copy kept for up to an hour (`lib/page-cache`), so the server sends the clock empty. `LAUNCH_HEAD_SCRIPT`, first in `<head>`, writes each digit into a CSS variable on `<html>`, and `.launch-digit:empty::before` (`globals.css`) shows it until React fills the digit. The phase the server drew comes down through `LaunchProvider`, so taking over the page never mismatches.
 - **Closing.** The × keeps the phase it was closed in (`ha_launch_bar_closed` in local storage). The same script sets `data-launch-bar="off"` on `<html>`, so a closed bar never flashes. Closing the countdown doesn't close "live": it shows once more, on the next visit.
 - **New Year's night.** The bar is dressed as a winter New Year's night in India (`components/launch/NewYear.tsx` and its CSS module): a skyline of landmarks with lights in the windows, fireworks, snow in three depths that settles along the lower edge and on the button, the logo's robot with a muffler and a sparkler, and 2027 in the snow; confetti joins in once it is live. Nothing in it is Christmas. It loads after the bar itself (8 KB compressed), into room already kept for it, and not at all for someone who saves data; a bar without it is whole. All of it moves by `transform` and `opacity` on boxes of its own, and on one beat of 20 small steps a second: once a page has a lazy picture or an `IntersectionObserver`, Chrome runs its main thread for every frame in which anything moves (60 to 165 a second), and on the beat it doesn't. It stands still off screen (`usePauseOffscreen`), for `prefers-reduced-motion` and on a phone with 2 GB of memory or less.
-- **The header.** The bar scrolls away and has no `z-index` (windows cover it). While it is there, the header under it stays clear until the bar has scrolled off, gives up its room for a notch, and its mobile menu leaves the bar's height free (`globals.css`, `Header.tsx`).
+- **It stays at the top** with the header (26 Dec 2026; before, it scrolled away). The two are one sticky block, `.public-top` in `PublicLayout`, which the page's windows cover. Whatever keeps clear of the header adds `--launch-bar-h` (4rem while the bar is up, nothing without it): the side columns of the job and company lists and of the community feed, its "new posts" button, toasts, and the header's mobile menu. Jump links, `scrollIntoView` and keyboard focus get the same from `scroll-padding-top` on `<html>`. While the page is scrolled (`usePageScrolled`, which also ends the header's clear state), the bar's drawings rest where they are (`data-resting`) and only its clock runs: moving for a whole visit they took up to 160 ms of every second. On a screen 480 px high or lower (a phone held sideways) the bar scrolls away as before, and the header stays. The header gives up its room for a notch while the bar is above it.
 - **Clicks** are counted as `launch_bar_signup`, `launch_bar_dashboard` and `launch_bar_close`, in the place "launch bar".
 - **To remove it and the winter below:** delete `lib/launch.ts`, `components/launch`, `public/icons/logo-winter*.svg` and `public/images/og-l*.jpg`, and the lines that name them (`git grep -l "components/launch\|lib/launch\|launch-bar\|logo-winter\|data-still-season"`). The logo and the robot stay: `SeasonLogo` is then just `Logo`, and without `winter` the robot has its everyday clothes.
 
 **The winter (same dates).** Until the bar goes, whether or not a visitor closed it, the public pages and the sign-in and sign-up pages wear a winter (`components/launch/Winter.tsx`; the dates come from `season.tsx`, the drawings from the same file as the bar's):
 
-- **Snow** (`PageSnow`) falls over the top of each page for 20 seconds, in pale blue so that it shows on white, and melts. Its button, "Turn off the animations", stops everything of the season that moves, for good (`ha_season_still` in local storage, `html[data-still-season]`). It takes no taps, lies under the header, and on the sign-in pages it falls behind the form.
+- **Snow** (`PageSnow`) falls over the top of each page for 20 seconds, in pale blue so that it shows on white, and melts. Its round button stays when the snow has gone: "Turn off the animations" stops everything of the season that moves and the logo's robot, on later visits too (`ha_season_still` in local storage, `html[data-still-season]`, `hooks/use-still.ts`); it then says "Turn on the animations", and brings all of it back, the snow over the page included (26 Dec 2026; before, there was no way back). The snow takes no taps, lies under the header, and on the sign-in pages it falls behind the form.
 - **Header:** the logo's robot wears a muffler and snow (`SeasonLogo`, `icons/logo-winter.svg`), and snow lies on its buttons (`WinterCap`). In the headers and on the plain sign-in pages the robot walks and calls out while the snow falls.
 - **Above the footer** (`WinterMorning`): a winter morning in India with kites, the skyline in snow, the robot and "Happy New Year 2027". Its height is there from the start. The plain sign-in pages have the same morning along their lower edge, behind the card (`WinterBackdrop`).
 - **The New Year** (`NewYearMoment`, `celebrate.ts`, `canvas-confetti`): eight seconds of fireworks over the whole page for whoever is on it as 1 January 2027 begins in India, and a short burst of confetti on a later first visit in January. Once for each browser (`ha_new_year_2027`), and only in a tab someone is looking at. Also on candidates' and employers' dashboards.
@@ -35845,9 +35933,16 @@ The last block in the file implements the transparent-header-over-hero treatment
 
 `src/app/manifest.ts` is a server route producing `/manifest.webmanifest`. Identity: `id: '/'` (stable, never changed post-launch), `name: 'Hire Adda — Job Portal & Recruitment Platform'`, `short_name: 'Hire Adda'`, `lang: 'en-IN'`, `dir: 'ltr'`, `categories: ['business','productivity','lifestyle','jobs']`.
 
+**Screenshots (26 Dec 2026).** What a phone or computer shows before it installs the app: eight pictures
+for a computer (1920 × 1080) and eight for a phone (780 × 1688), the site's real pages with invented
+people, jobs and companies. One list, `constants/app-screenshots.ts`, feeds the manifest and the
+`screenshot` of the site's `WebApplication` structured data; a test checks that each file is there, is
+as large as it says and keeps Chrome's rules. Until then all four were the logo of the project's first
+name. How to take them again: `frontend/PWA_ASSETS_GUIDE.md`.
+
 Launch: `start_url: '/?utm_source=pwa&utm_medium=app'`, `scope: '/'`, `display: 'standalone'`, `display_override: ['window-controls-overlay','standalone','minimal-ui','browser']`, `orientation: 'portrait-primary'`, `background_color: '#ffffff'`, `theme_color: '#1E5CAF'`.
 
-Ten icons: eight `purpose: 'any'` PNGs at 72/96/128/144/152/192/384/512 px, plus two `purpose: 'maskable'` at 192 and 512. Four screenshots: three `narrow` (390×844) for home, jobs and profile, one `wide` (1920×1080) for desktop, each with a descriptive `label`.
+Ten icons: eight `purpose: 'any'` PNGs at 72/96/128/144/152/192/384/512 px, plus two `purpose: 'maskable'` at 192 and 512. Sixteen screenshots, each with a descriptive `label` (below).
 
 Six home-screen shortcuts, each carrying UTM parameters: **Search Jobs** (`/jobs`), **Browse Companies** (`/companies`), **My Jobs** (`/candidate/jobs`), **My Profile** (`/candidate/profile`), **Applications** (`/candidate/jobs/applied`), **Post a Job** (`/employer/jobs/new`).
 
@@ -37497,7 +37592,7 @@ Our own version of Cloudflare's "Search for Agents" and "Markdown for Agents", a
 
 **2. Every page as Markdown.** A `GET`/`HEAD` for a page whose `Accept` names `text/markdown` itself (a wildcard never does) and weighs it at least as high as HTML (`lib/agent/accept.ts`) is answered by `answerAsMarkdown` (`lib/agent/markdown-page.ts`) before any sign-in redirect:
 
-- The page is rendered by the process for no one in particular — an HTTP request to `127.0.0.1:$PORT` with no cookies, `Accept: text/html` (so it can't loop) and the agent's address as `X-Real-IP`, so `request-guard.cjs` charges the agent, not the 127.0.0.1 budget the page cache's fills share. It carries `x-agent-markdown-render` (a digest of `BFF_SECRET`), which the request metrics count as `route_class="markdown_render"`.
+- The page is rendered by the process for no one in particular — an HTTP request to `127.0.0.1:$PORT` with no cookies, `Accept: text/html` (so it can't loop) and the agent's address as `X-Real-IP`, so `request-guard.cjs` charges the agent, not 127.0.0.1. It carries `x-agent-markdown-render` (a digest of `BFF_SECRET`), which the request metrics count as `route_class="markdown_render"`.
 - The HTML is read by our own small parser (`lib/agent/html/parse.ts`: implied end tags, raw text, entities, React's streamed Suspense content moved where `$RC`/`$RR`/`$RS` would put it) and written as Markdown (`html/to-markdown.ts`): YAML front matter (`title`, `description`, `image`, `url`, `language`, and the `agent:` block), the page's `<main>` without navigation, buttons, forms, controls' labels, hidden parts or anything marked `data-agent-skip` (the job and company filter sidebars), then the body's JSON-LD in one fenced block. The home page's copy also has the head's JSON-LD first: the site's Organization, WebSite and WebApplication (`headJsonLd`, 11 Dec 2026). Cloudflare keeps them on every page; here they would nearly double each copy (about 1,260 tokens), so only the home page has them, where an agent looks for who runs the site. Every Markdown answer and note, search answer, MCP reply, the MCP server card and the `/.well-known` files made by code carry `AGENT_ANSWER_CSP` (`lib/agent/site.ts`: `default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; sandbox`, 11 Dec 2026). They load nothing, so nothing is allowed. Cloudflare keeps the page's own CSP; the HTML pages keep theirs, with a nonce. An FAQ's question button (`aria-expanded` + `aria-controls`) is kept as a bold line; chips laid side by side read "a · b · c".
 - Answers carry `Content-Type: text/markdown; charset=utf-8`, `Vary: Accept`, a weak `ETag` (`If-None-Match` answers 304), `x-markdown-tokens` and `Content-Signal`, and are `private, no-cache`.
 - **The page's own indexing rules** (`lib/agent/robots.ts`, 8 Dec 2026). Its robots meta tags (`robots`, `googlebot`, `bingbot`, found anywhere in the page) and the `X-Robots-Tag` values its response had are merged as search engines read them: the most restrictive wins, and one crawler's rule counts for every crawler. They go out as `X-Robots-Tag`, which Next writes after `next.config.ts`'s site-wide `index, follow`, so it wins. A page kept out of search engines also gets `Content-Signal: ai-train=no, search=no, ai-input=no` and a `robots:` line in its front matter. `Link: <canonical>; rel="canonical"` names the page's canonical address. Kept copies and 304s carry the same. Before this fix, the Markdown copy of a noindex page (a job whose source doesn't allow indexing, a thin landing page, a sign-in page) went out with only the site-wide `index, follow`. Our own notes (a redirect, a busy pod) say `noindex`. Copies are kept in memory (Buffers) for the page cache's time for the page's group, else 120 s, 32 MB in all, 2 MB a page; never a free-text search's page or one that set a cookie. A redirect stays a redirect, an error page keeps its status, the guard's 429/503 pass on. At most 4 renders at once per pod; past that, or on a timeout, a page over 6 MiB or anything that isn't HTML, the HTML page goes out instead.
@@ -44054,9 +44149,9 @@ colleague is present.
 **Header.** Avatar with hover controls — a camera button opening a file picker limited to
 `image/jpeg,image/png,image/webp` and rejecting anything over 5 MB
 (`POST /super-admin/users/:id/avatar`, multipart), and an X to remove
-(`DELETE /super-admin/users/:id/avatar`). Beside it the display name, email, role badge,
-status badge and up to three verification badges (Email Verified, Mobile Verified, WhatsApp
-Verified). The action row offers Unsuspend, Reactivate, Suspend, Deactivate, Change Role,
+(`DELETE /super-admin/users/:id/avatar`). Beside it the display name, email, the user ID with a
+copy button (`admin/UserIdLine`, 26 Dec 2026), role badge, status badge and up to three
+verification badges (Email Verified, Mobile Verified, WhatsApp Verified). The action row offers Unsuspend, Reactivate, Suspend, Deactivate, Change Role,
 Reset Password, Revoke Sessions and Delete — again state-aware, and Delete routes back to
 `/super-admin/users` on success.
 
@@ -45801,7 +45896,13 @@ category chips, the BODY preview, a status pill across all eight states (`APPROV
 `IN_APPEAL`, `DRAFT`, `LOCAL`, `REJECTED`, `DISABLED`, `PAUSED`), a quality dot (`GREEN`,
 `YELLOW`, `RED`, `UNKNOWN`) and — for rejected templates — Meta's rejection reason in a tooltip.
 **Sync** calls `POST /super-admin/whatsapp/templates/sync` and reports how many templates came
-back from Meta. Filters are free-text search and category; 20 per page.
+back from Meta. Filters are free-text search, category and status; 20 per page.
+
+**Two tabs** (26 Dec 2026, `?tab=platform`): **Campaigns & other**, open first, and **Platform**,
+the 73 messages Hire Adda sends itself. The Platform tab has no Edit, Optimise or Delete, and
+says why; Preview, New language, Refresh status and Analytics stay (§9.6). Each tab shows how many
+templates match the filters, and an empty result offers the other tab when the matches are there.
+Saving a template opens the tab it belongs to.
 
 **Template analytics** opens a modal on `GET …/templates/:id/analytics` with sent / delivered /
 read / failed tiles plus delivery-rate and read-rate bars.
@@ -46725,8 +46826,8 @@ is nothing to hold — but two admins landing on the same account at the same ti
 want to know about.
 
 A `Breadcrumb` (Dashboard → Users → name), then a header card with avatar (or initial), name, email,
-role badge, status badge, and `Email Verified` / `Mobile Verified` / `WhatsApp Verified` chips, plus
-the action row: Unsuspend, Reactivate, Suspend, Change Role (super-admin only), Delete — each behind
+the user ID with a copy button (`admin/UserIdLine`, shared with §28.5), role badge, status badge, and
+`Email Verified` / `Mobile Verified` / `WhatsApp Verified` chips, plus the action row: Unsuspend, Reactivate, Suspend, Change Role (super-admin only), Delete — each behind
 the same subject-scoped key as the list page.
 
 Five tabs, with the active one mirrored into `?tab=` via `window.history.replaceState` so a tab is
@@ -54234,7 +54335,7 @@ Two operational facts about this ConfigMap an operator must know:
 ### 32.6 The frontend Argo Rollout
 
 `infra/k8s/apps/frontend/deployment.yaml` is the Next.js 16 standalone build, also released as
-a canary Rollout, with an identical step ladder but a different analysis wiring:
+a canary Rollout, with one step more than the backend and a different analysis wiring:
 
 ```yaml
 spec:
@@ -54248,9 +54349,11 @@ spec:
       maxSurge: 1
       maxUnavailable: 1
       scaleDownDelaySeconds: 30
-      trafficRouting:
-        nginx:
-          stableIngress: frontend-ingress
+      trafficRouting: # Envoy Gateway's routes, since 7 Dec 2026
+        plugins:
+          argoproj-labs/gatewayAPI:
+            namespace: hire-adda
+            httpRoutes: [{ name: website }, { name: mta-sts }]
       steps:
         - setWeight: 20
         - pause: { duration: 60s }
@@ -54258,6 +54361,7 @@ spec:
             templates:
               - templateName: frontend-success-rate
               - templateName: frontend-canary-comparison
+        - setCanaryScale: { weight: 100 }
         - setWeight: 50
         - pause: { duration: 120s }
         - analysis:
@@ -54267,9 +54371,22 @@ spec:
         - setWeight: 100
 ```
 
-Both gates run **two** templates in parallel here, because the frontend exposes no
-application-level metrics — its health is measured entirely from the ingress controller's
-counters, so absolute thresholds are supplemented by a direct canary-vs-stable comparison.
+Both gates run **two** templates in parallel: absolute limits, and a direct canary-vs-stable
+comparison. Both read the website's own request metrics (`lib/request-metrics.ts`, since 7 Dec 2026).
+
+`setCanaryScale: { weight: 100 }` (26 Dec 2026) gives the new version as many copies as the old one
+before they share the visitors half and half. Until then one new copy answered as many requests as two
+old ones. On 25 Dec a crawler asked for up to 41 company pages in one second; the new copy had to say
+"busy" to 1.6 to 3.1% of requests, the comparison took that for a fault of the new version, and the
+rollout stopped, though nothing was wrong with it. The other half of that fix is in the request guard.
+
+**The request guard** (`frontend/request-guard.cjs`, preloaded before the Next server) keeps a pod from
+taking on more than it can hold: 16 pages, 48 API calls and 24 image resizes at once, then 503 with
+`Retry-After` ("busy"); and 3 pages a second for one address, 30 at once, then 429. A page is counted
+once: when it isn't in the page cache, the pod fetches it from itself (`x-page-cache-fill`), and until
+26 Dec 2026 that request took a second place, so "busy" began at eight such pages. Those requests now
+have a ceiling of their own (16) and no per-address rate. Files, the kubelet's probes and, for the
+rate, the pod's own sitemap refresh are exempt.
 
 The pod runs as uid/gid 1001, non-root, `seccompProfile: RuntimeDefault`, with a 128 Mi `/tmp`
 emptyDir (Velero-excluded via the same pod annotation) and `terminationGracePeriodSeconds: 15`.

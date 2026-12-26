@@ -47,6 +47,7 @@ import DashboardLayout from '@/components/layout/DashboardLayout';
 import { PERM } from '@/constants/permissions';
 import { usePermissions } from '@/hooks/use-permissions';
 import LockBanner from '@/components/admin/LockBanner';
+import UserIdLine from '@/components/admin/UserIdLine';
 import UserSessionsCard from '@/components/admin/UserSessionsCard';
 import { useResourceLock } from '@/hooks/use-resource-lock';
 import BrandIcon from '@/components/common/BrandIcon';
@@ -489,7 +490,7 @@ export default function AdminUserDetailPage() {
           <>
             {/* User Header Card */}
             <Card>
-              <div className="flex flex-col gap-6 sm:flex-row sm:items-start sm:justify-between">
+              <div className="flex flex-col gap-6 md:flex-row md:items-start md:justify-between">
                 <div className="flex items-start gap-4">
                   {/* Avatar */}
                   {/* The account's own picture, else a candidate's profile
@@ -509,13 +510,16 @@ export default function AdminUserDetailPage() {
                       (user.firstName?.[0] || user.email[0]).toUpperCase()
                     )}
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <h1 className="text-xl font-bold text-[var(--text)]">
                       {user.firstName && user.lastName
                         ? `${user.firstName} ${user.lastName}`
                         : user.firstName || 'N/A'}
                     </h1>
-                    <p className="mt-0.5 text-sm text-[var(--text-muted)]">{user.email}</p>
+                    <p className="mt-0.5 text-sm wrap-anywhere text-[var(--text-muted)]">
+                      {user.email}
+                    </p>
+                    <UserIdLine id={user.id} />
                     <AuditHistoryLink
                       kind="person"
                       id={userId}

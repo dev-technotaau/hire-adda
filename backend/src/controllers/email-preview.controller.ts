@@ -303,6 +303,19 @@ export const TEMPLATE_REGISTRY: Record<
     sampleArgs: () => ['16 Feb 2026, 3:45 pm IST'],
     description: 'Password change confirmation',
   },
+  'security.oldSignInRemoved': {
+    module: '../templates/email/security',
+    export: 'oldSignInRemoved',
+    sampleArgs: () => [
+      {
+        provider: 'Google',
+        mobile: '••••••3210',
+        settingsUrl: 'https://hireadda.in/candidate/settings',
+      },
+    ],
+    description:
+      'A sign-in with Google or LinkedIn confirmed the email, so the password set before it was removed',
+  },
   'security.emailChanged': {
     module: '../templates/email/security',
     export: 'emailChanged',

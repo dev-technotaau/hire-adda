@@ -11,6 +11,7 @@ import { normaliseCompanyName } from '../ingest/pipeline/dedupe-keys';
 import { companyDomainOf, nameSimilarity } from '../ingest/companies/resolve';
 import { emailDomainOf, officialDomainOf } from '../utils/email-domain';
 import { normalizeGstin, normalizeLegalCode, normalizeLlpin } from '../utils/legal-identity';
+import { accountConfirmed } from './company-integrity-groups';
 import { getIntegritySettings, type IntegritySettings } from './company-integrity-settings.service';
 
 /**
@@ -37,7 +38,9 @@ import { getIntegritySettings, type IntegritySettings } from './company-integrit
  * team, claim its page, contact support). CONFIRM lets it through once the
  * person says it's a different business, with the company held for review:
  * nothing goes live until a reviewer clears it or the company is verified.
- * FLAG lets it through and opens a case for the integrity reviewers.
+ * FLAG lets it through and opens a case for the integrity reviewers. Of several
+ * companies that share a name, only the main one gets a case
+ * (company-integrity-groups.ts).
  *
  * The person is shown only what is already public about the other company
  * (its name, page and badge), never its owner or contact details, and
@@ -185,7 +188,15 @@ const CANDIDATE_SELECT = {
   cinNumber: true,
   llpinNumber: true,
   createdAt: true,
-  user: { select: { role: true, isActive: true, isSuspended: true } },
+  user: {
+    select: {
+      role: true,
+      isActive: true,
+      isSuspended: true,
+      isEmailVerified: true,
+      lastLoginAt: true,
+    },
+  },
   aliases: {
     where: { kind: { in: ['DOMAIN', 'NAME'] } },
     select: { kind: true, value: true },
@@ -194,6 +205,17 @@ const CANDIDATE_SELECT = {
 } satisfies Prisma.CompanyProfileSelect;
 
 export type CandidateCompany = Prisma.CompanyProfileGetPayload<{ select: typeof CANDIDATE_SELECT }>;
+
+/** The companies with these ids, ready for reasonsBetween: the nightly sweep and the case page. */
+export async function companiesToCompare(ids: string[]) {
+  return prisma.companyProfile.findMany({
+    where: { id: { in: ids } },
+    select: {
+      ...CANDIDATE_SELECT,
+      user: { select: { ...CANDIDATE_SELECT.user.select, email: true } },
+    },
+  });
+}
 
 /**
  * The distinctive words of a name to find candidates by: the generic-free key
@@ -320,6 +342,27 @@ export function reasonsFor(
     }
   }
   return { reasons: [...reasons], nameScore };
+}
+
+type ComparableCompany = Awaited<ReturnType<typeof companiesToCompare>>[number];
+
+/** What two companies share as they are today, whichever of them is asked about. */
+export function reasonsBetween(
+  a: ComparableCompany,
+  b: ComparableCompany,
+  similarThreshold: number
+): MatchReason[] {
+  const seenFrom = (one: ComparableCompany, other: ComparableCompany) =>
+    reasonsFor(
+      normaliseIdentity({
+        ...one,
+        website: one.website ?? one.primaryDomain,
+        email: one.user?.email ?? null,
+      }),
+      other,
+      similarThreshold
+    ).reasons;
+  return [...new Set([...seenFrom(a, b), ...seenFrom(b, a)])];
 }
 
 // ── Decisions ───────────────────────────────────────────────────────────
@@ -647,7 +690,13 @@ export async function evaluateIdentity(
 
   const matches: IdentityMatch[] = [];
   for (const c of candidates) {
-    const { reasons, nameScore } = reasonsFor(id, c, settings.matching.similarNameThreshold);
+    const found = reasonsFor(id, c, settings.matching.similarNameThreshold);
+    const { nameScore } = found;
+    // A sign-up that never confirmed its email counts by its legal numbers
+    // only (staff can fill those in), never by its name or domain
+    const reasons = accountConfirmed(c)
+      ? found.reasons
+      : found.reasons.filter((r) => LEGAL_REASONS.includes(r));
     if (reasons.length === 0) continue;
     const d = decide(id, c, reasons, settings, enforce);
     if (!d) continue;

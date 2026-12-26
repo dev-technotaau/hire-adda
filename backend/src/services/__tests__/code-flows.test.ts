@@ -505,21 +505,21 @@ describe('a phone number', () => {
   beforeEach(() => put(account()));
 
   it('is confirmed only with the code sent to it', async () => {
-    await auth.resendMobileOtp('+919800000001');
+    await auth.resendMobileOtp(ID, '+919800000001');
     const code = codeIn(texts[0].body);
-    await expect(auth.verifyMobile('+919800000001', another(code))).rejects.toMatchObject({
-      code: 'CODE_REFUSED',
+    await expect(auth.verifyMobile(ID, '+919800000001', another(code))).rejects.toMatchObject({
+      code: 'CODE_WRONG',
     });
-    await expect(auth.verifyMobile('+919800000002', code)).rejects.toMatchObject({
-      code: 'CODE_REFUSED',
+    await expect(auth.verifyMobile(ID, '+919800000002', code)).rejects.toMatchObject({
+      code: 'NOT_YOUR_NUMBER',
     });
     // Changed meanwhile: the code proved the old one
     row().mobileNumber = '+919800000003';
-    await expect(auth.verifyMobile('+919800000003', code)).rejects.toMatchObject({
-      code: 'CODE_REFUSED',
+    await expect(auth.verifyMobile(ID, '+919800000003', code)).rejects.toMatchObject({
+      code: 'CODE_WRONG',
     });
     row().mobileNumber = '+919800000001';
-    await auth.verifyMobile('+919800000001', code);
+    await auth.verifyMobile(ID, '+919800000001', code);
     expect(row().isMobileVerified).toBe(true);
   });
 
@@ -530,8 +530,8 @@ describe('a phone number', () => {
     });
     const code = codeIn(texts[0].body);
     // It isn't proof of the number they have now
-    await expect(auth.verifyMobile('+919800000001', code)).rejects.toMatchObject({
-      code: 'CODE_REFUSED',
+    await expect(auth.verifyMobile(ID, '+919800000001', code)).rejects.toMatchObject({
+      code: 'CODE_WRONG',
     });
     await auth.confirmChangeMobile(ID, code);
     expect(row()).toMatchObject({ mobileNumber: '+919800000009', isMobileVerified: true });
@@ -591,7 +591,7 @@ describe('what is stored', () => {
     await auth.resendEmailVerification('ravi@example.com');
     await auth.forgotPassword({ email: 'asha@example.com' });
     await auth.initiateChangeEmail(ID, { newEmail: 'new@example.com', password: 'old-password' });
-    await auth.resendMobileOtp('+919800000001');
+    await auth.resendMobileOtp(ID, '+919800000001');
     await auth.verifyWhatsapp(ID, '+919800000001');
     const stored = [
       row(OTHER_ID).emailVerificationToken,

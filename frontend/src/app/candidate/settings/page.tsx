@@ -279,7 +279,7 @@ function ChangeEmailSection() {
               {resendTimer > 0 ? (
                 <span className="text-[var(--text-secondary)]">Resend in {resendTimer}s</span>
               ) : (
-                <Tooltip content="Resend verification code to your email">
+                <Tooltip inline content="Resend verification code to your email">
                   <button
                     type="button"
                     onClick={handleResend}
@@ -588,7 +588,7 @@ function WhatsAppVerificationSection() {
               {resendTimer > 0 ? (
                 <span className="text-[var(--text-secondary)]">Resend in {resendTimer}s</span>
               ) : (
-                <Tooltip content="Resend verification code to WhatsApp">
+                <Tooltip inline content="Resend verification code to WhatsApp">
                   <button
                     type="button"
                     onClick={handleResend}
@@ -843,7 +843,7 @@ function ChangePasswordSection() {
               {resendTimer > 0 ? (
                 <span className="text-[var(--text-secondary)]">Resend in {resendTimer}s</span>
               ) : (
-                <Tooltip content="Resend verification code to your email">
+                <Tooltip inline content="Resend verification code to your email">
                   <button
                     type="button"
                     onClick={handleResend}

@@ -18,11 +18,12 @@ export const listTemplates = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    const { status, category, q, page, limit } = req.query;
+    const { status, category, q, kind, page, limit } = req.query;
     const result = await templateService.listTemplates({
       status: (status as WaTemplateStatus) || undefined,
       category: (category as WaTemplateCategory) || undefined,
       q: (q as string) || undefined,
+      kind: kind === 'platform' || kind === 'other' ? kind : undefined,
       page: page ? parseInt(page as string, 10) : undefined,
       limit: limit ? parseInt(limit as string, 10) : undefined,
     });
@@ -40,7 +41,7 @@ export const getTemplate = async (
   try {
     const tpl = await templateService.getTemplate(String(req.params.id));
     if (!tpl) throw new AppError('Template not found', 404, 'WA_TEMPLATE_NOT_FOUND');
-    res.json({ success: true, data: tpl });
+    res.json({ success: true, data: templateService.withPlatformFlag(tpl) });
   } catch (e) {
     next(e);
   }
@@ -63,7 +64,7 @@ export const createTemplate = async (
       creativeFeatures: req.body.creativeFeatures,
       createdBy: req.user!.id,
     });
-    res.status(201).json({ success: true, data: tpl });
+    res.status(201).json({ success: true, data: templateService.withPlatformFlag(tpl) });
   } catch (e) {
     next(e);
   }
@@ -85,7 +86,7 @@ export const saveDraft = async (req: Request, res: Response, next: NextFunction)
       variableSample: req.body.variableSample,
       createdBy: req.user!.id,
     });
-    res.status(201).json({ success: true, data: tpl });
+    res.status(201).json({ success: true, data: templateService.withPlatformFlag(tpl) });
   } catch (e) {
     next(e);
   }
@@ -106,7 +107,7 @@ export const submitDraft = async (
     const tpl = await templateService.submitDraftTemplate(String(req.params.id), {
       createdBy: req.user!.id,
     });
-    res.json({ success: true, data: tpl });
+    res.json({ success: true, data: templateService.withPlatformFlag(tpl) });
   } catch (e) {
     next(e);
   }
@@ -154,7 +155,7 @@ export const createFromLibrary = async (
       buttonInputs: req.body.buttonInputs,
       createdBy: req.user!.id,
     });
-    res.status(201).json({ success: true, data: tpl });
+    res.status(201).json({ success: true, data: templateService.withPlatformFlag(tpl) });
   } catch (e) {
     next(e);
   }
@@ -248,7 +249,7 @@ export const syncTemplates = async (
 export const refresh = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     const tpl = await templateService.refreshTemplateFromMeta(String(req.params.id));
-    res.json({ success: true, data: tpl });
+    res.json({ success: true, data: templateService.withPlatformFlag(tpl) });
   } catch (e) {
     next(e);
   }
@@ -302,7 +303,7 @@ export const update = async (req: Request, res: Response, next: NextFunction): P
       parameterFormat: req.body.parameterFormat,
       messageSendTtlSeconds: req.body.messageSendTtlSeconds,
     });
-    res.json({ success: true, data: tpl });
+    res.json({ success: true, data: templateService.withPlatformFlag(tpl) });
   } catch (e) {
     next(e);
   }

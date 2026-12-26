@@ -10,6 +10,28 @@ import {
 // fallback for the single-number installs that have always run off it.
 import { getChannelAccessToken } from './whatsapp-channel.service';
 
+/** Meta's refusal of a send: the HTTP status, and the code that says why */
+export class WhatsappApiError extends Error {
+  readonly code: string | null;
+
+  constructor(
+    readonly status: number,
+    body: any
+  ) {
+    super(`WhatsApp API ${status}: ${JSON.stringify(body)}`);
+    this.name = 'WhatsappApiError';
+    this.code = body?.error?.code != null ? String(body.error.code) : null;
+  }
+}
+
+/** The fields only `/marketing_messages` takes */
+const marketingFields = (marketing: MarketingMessagesSendOptions) => ({
+  product_policy: marketing.productPolicy,
+  ...(marketing.activitySharing !== null
+    ? { message_activity_sharing: marketing.activitySharing }
+    : {}),
+});
+
 // Meta WhatsApp Cloud API
 // https://developers.facebook.com/docs/whatsapp/cloud-api/reference/messages
 
@@ -22,7 +44,9 @@ export const sendWhatsAppMessage = async (
    * Our tag for this send, which Meta echoes on each of its delivery callbacks
    * as `biz_opaque_callback_data` (utils/whatsapp-notice-tag; 6 Dec 2026)
    */
-  opaqueId?: string | null
+  opaqueId?: string | null,
+  /** Send through the Marketing Messages API (marketing templates only) */
+  marketing?: MarketingMessagesSendOptions | null
 ): Promise<boolean> => {
   if (!(await isFeatureEnabled('enableWhatsApp'))) {
     logger.debug('WhatsApp disabled via feature flag — skipping');
@@ -37,7 +61,9 @@ export const sendWhatsAppMessage = async (
     return false;
   }
 
-  const url = `https://graph.facebook.com/${graphVersion()}/${phoneId}/messages`;
+  const url = `https://graph.facebook.com/${graphVersion()}/${phoneId}/${
+    marketing ? 'marketing_messages' : 'messages'
+  }`;
 
   // Meta API requires digits only without '+' prefix (e.g., 919876543210)
   const normalizedTo = to.replace(/[^\d]/g, '');
@@ -47,6 +73,7 @@ export const sendWhatsAppMessage = async (
     to: normalizedTo,
     type: 'template',
     ...(opaqueId ? { biz_opaque_callback_data: opaqueId } : {}),
+    ...(marketing ? { recipient_type: 'individual', ...marketingFields(marketing) } : {}),
     template: {
       name: templateName,
       language: { code: languageCode },
@@ -64,8 +91,7 @@ export const sendWhatsAppMessage = async (
   });
 
   if (!response.ok) {
-    const data = await response.json().catch(() => ({}));
-    throw new Error(`WhatsApp API ${response.status}: ${JSON.stringify(data)}`);
+    throw new WhatsappApiError(response.status, await response.json().catch(() => ({})));
   }
 
   logger.info(`WhatsApp message sent to ${to}`);
@@ -263,14 +289,7 @@ export async function sendWhatsappRaw(
     recipient_type: 'individual',
     ...(opaqueId ? { biz_opaque_callback_data: opaqueId } : {}),
     ...message,
-    ...(marketing
-      ? {
-          product_policy: marketing.productPolicy,
-          ...(marketing.activitySharing !== null
-            ? { message_activity_sharing: marketing.activitySharing }
-            : {}),
-        }
-      : {}),
+    ...(marketing ? marketingFields(marketing) : {}),
   };
 
   // Bound the request with an AbortController so a hung Graph call can't stall

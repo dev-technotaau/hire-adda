@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   RefreshCw,
   Plus,
@@ -16,6 +16,7 @@ import {
   ExternalLink,
   Eye,
   Languages,
+  Lock,
   Send,
   BookOpen,
   SlidersHorizontal,
@@ -25,11 +26,12 @@ import DialogShell from '@/components/ui/DialogShell';
 import Input from '@/components/ui/Input';
 import Button from '@/components/ui/Button';
 import Select from '@/components/ui/Select';
+import Tabs from '@/components/ui/Tabs';
 import { showToast } from '@/components/ui/Toast';
 import { confirmDialog } from '@/components/ui/dialog-service';
 import { errorMessage } from '@/lib/api';
 import Tooltip from '@/components/ui/Tooltip';
-import { cn } from '@/lib/utils';
+import { cn, formatNumber } from '@/lib/utils';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
 import { useUrlNumber, useUrlPageSize, useUrlParam, useUrlSearch } from '@/hooks/use-url-state';
 import Pagination from '@/components/ui/Pagination';
@@ -42,9 +44,22 @@ import { analyzeTemplate, templateExamples } from '@/lib/whatsapp-template-vars'
 import type {
   WaTemplate,
   WaTemplateAnalytics,
+  WaTemplateKind,
   WaTemplateQuality,
   WaTemplateStatus,
 } from '@/types/whatsapp';
+
+/**
+ * The page's two lists (?tab=). Hire Adda's own messages and the campaigns share
+ * one WhatsApp account, so Meta returns their templates mixed together. The ones
+ * staff work with open first; the ones Hire Adda sends itself are kept apart, to
+ * look at and not to edit or delete.
+ */
+const TABS: Array<{ key: WaTemplateKind; label: string }> = [
+  { key: 'other', label: 'Campaigns & other' },
+  { key: 'platform', label: 'Platform' },
+];
+const TAB_KEYS = TABS.map((t) => t.key);
 
 const CATEGORY_OPTIONS = [
   { value: 'UTILITY', label: 'Utility (transactional)' },
@@ -454,6 +469,9 @@ function TemplateRow({
   // A row that never reached Meta is a local draft: it can be continued and
   // submitted, but it has no Meta-side history to appeal or analyse.
   const isDraft = DRAFT_STATUSES.includes(t.status) && !t.metaId;
+  // Hire Adda sends this one itself, so an edit or a delete here would stop a
+  // code or a notice for everyone. The server refuses both as well.
+  const locked = !!t.platform && !isDraft;
   const bodyText =
     (Array.isArray(t.components)
       ? (t.components as Array<{ type?: string; text?: string }>).find(
@@ -463,8 +481,9 @@ function TemplateRow({
   return (
     <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 border-b border-[var(--border)] px-4 py-3">
       {/* Capped rather than free-growing: on a wide screen the body text ran all
-          the way to the action buttons, which reads as one unbroken line. */}
-      <div className="max-w-3xl min-w-0 flex-1">
+          the way to the action buttons, which reads as one unbroken line. And with
+          a width to keep: where the buttons leave less, they go below it. */}
+      <div className="max-w-3xl min-w-0 flex-1 basis-72">
         <div className="flex flex-wrap items-center gap-2">
           {/* Opens the preview: the row shows only the body text, so a media
               header, a footer or the buttons were invisible before sending. */}
@@ -508,7 +527,8 @@ function TemplateRow({
           </Tooltip>
         )}
       </div>
-      <div className="flex shrink-0 flex-col items-end gap-2">
+      {/* Never wider than the row: on a phone the last buttons ran off its edge */}
+      <div className="flex max-w-full shrink-0 flex-col items-start gap-2 sm:ml-auto sm:items-end">
         {/* Status and quality read as one line; they are labels, not actions. */}
         <div className="flex items-center gap-2">
           <span
@@ -525,19 +545,21 @@ function TemplateRow({
         </div>
         {/* Actions flow as a wrapping row. Stacked in a column they made every
             row as tall as the number of buttons it happened to have. */}
-        <div className="flex flex-wrap items-center justify-end gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5 sm:justify-end">
           <button
             onClick={() => onPreview(t)}
             className="flex items-center gap-1 rounded-md border border-[var(--border)] px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)]"
           >
             <Eye className="h-3.5 w-3.5" /> Preview
           </button>
-          <button
-            onClick={() => onEdit(t)}
-            className="flex items-center gap-1 rounded-md border border-[var(--border)] px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)]"
-          >
-            <Pencil className="h-3.5 w-3.5" /> {isDraft ? 'Continue' : 'Edit'}
-          </button>
+          {!locked && (
+            <button
+              onClick={() => onEdit(t)}
+              className="flex items-center gap-1 rounded-md border border-[var(--border)] px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)]"
+            >
+              <Pencil className="h-3.5 w-3.5" /> {isDraft ? 'Continue' : 'Edit'}
+            </button>
+          )}
           {/* A draft has never been submitted, so this is the call that spends the
             template name at Meta — it is deliberately its own action. */}
           {isDraft && (
@@ -589,7 +611,7 @@ function TemplateRow({
               <BarChart3 className="h-3.5 w-3.5" /> Analytics
             </button>
           )}
-          {!isDraft && t.category === 'MARKETING' && (
+          {!isDraft && !locked && t.category === 'MARKETING' && (
             <Tooltip
               content="Creative improvements, maximum price and delivery deadline (Marketing Messages API)"
               inline
@@ -623,13 +645,15 @@ function TemplateRow({
           )}
           {/* A template name is claimed permanently at Meta, so without a delete a
             typo'd or obsolete template sat in every picker forever. */}
-          <button
-            onClick={() => onDelete(t)}
-            disabled={deleting}
-            className="flex items-center gap-1 rounded-md border border-[var(--border)] px-2 py-1 text-[11px] font-medium text-red-600 transition-colors hover:bg-red-50 disabled:opacity-50"
-          >
-            <Trash2 className="h-3.5 w-3.5" /> Delete
-          </button>
+          {!locked && (
+            <button
+              onClick={() => onDelete(t)}
+              disabled={deleting}
+              className="flex items-center gap-1 rounded-md border border-[var(--border)] px-2 py-1 text-[11px] font-medium text-red-600 transition-colors hover:bg-red-50 disabled:opacity-50"
+            >
+              <Trash2 className="h-3.5 w-3.5" /> Delete
+            </button>
+          )}
         </div>
       </div>
     </div>
@@ -649,6 +673,7 @@ export default function SuperAdminWhatsappTemplatesPage() {
   // same body, header and buttons, blank language. Not an edit of the original.
   const [cloning, setCloning] = useState<WaTemplate | null>(null);
   const [libraryOpen, setLibraryOpen] = useState(false);
+  const [tab, setTab] = useUrlParam<WaTemplateKind>('tab', 'other', TAB_KEYS);
   // Search, filters and page live in the address, so a reload or coming back
   // finds the list as it was left. The query runs on the settled term (a
   // request per keystroke was a `contains` scan each, landing out of order),
@@ -666,20 +691,42 @@ export default function SuperAdminWhatsappTemplatesPage() {
   const [page, setPage] = useUrlNumber('page', 1);
   const [limit, setLimit] = useUrlPageSize('size', 20);
 
-  const { data, isLoading } = useQuery({
-    queryKey: ['wa-templates', debouncedSearch, categoryFilter, statusFilter, page, limit],
+  const {
+    data,
+    isLoading: firstLoad,
+    isPlaceholderData,
+    // With no rows to show: a refresh that fails behind them keeps them on screen
+    isLoadingError: failed,
+    refetch,
+  } = useQuery({
+    queryKey: ['wa-templates', tab, debouncedSearch, categoryFilter, statusFilter, page, limit],
     queryFn: () =>
       svc.listTemplates({
+        kind: tab,
         q: debouncedSearch || undefined,
         category: categoryFilter || undefined,
         status: statusFilter || undefined,
         page,
         limit,
       }),
+    // For the counts on the tabs, which stay while the next list loads. The rows
+    // don't: one list's rows must never stand under the other's tab.
+    placeholderData: keepPreviousData,
   });
+  const isLoading = firstLoad || isPlaceholderData;
   // Memoised because the family grouping below derives from it — a fresh []
   // on every render would regroup the whole page for nothing.
-  const templates = useMemo(() => data?.data?.items ?? [], [data]);
+  const templates = useMemo(
+    () => (isPlaceholderData ? [] : (data?.data?.items ?? [])),
+    [data, isPlaceholderData],
+  );
+  const counts = data?.data?.counts;
+  // A failed load is not an empty list: the platform's own would look deleted
+  const empty = !isLoading && !failed && templates.length === 0;
+  const filtered = !!(debouncedSearch || categoryFilter || statusFilter);
+  /** The list that isn't open: where a search may have its matches */
+  const otherTab = TABS.find((t) => t.key !== tab)!;
+  const elsewhere = counts?.[otherTab.key] ?? 0;
   /**
    * Rows grouped into template families (same name, different languages).
    *
@@ -709,6 +756,16 @@ export default function SuperAdminWhatsappTemplatesPage() {
   const wabaId = (channels.find((c) => c.isDefault) ?? channels[0])?.wabaId || null;
   const total = data?.data?.total ?? 0;
   const totalPages = data?.data?.totalPages ?? Math.ceil(total / limit);
+
+  const openTab = (next: WaTemplateKind) => {
+    setTab(next);
+    setPage(1);
+  };
+  /** Bring a template that was just saved on screen: open the list it is in */
+  const openListOf = (tpl: WaTemplate) => {
+    const list: WaTemplateKind = tpl.platform ? 'platform' : 'other';
+    if (list !== tab) openTab(list);
+  };
 
   const deleteMut = useMutation({
     mutationFn: (id: string) => svc.deleteTemplate(id),
@@ -811,8 +868,36 @@ export default function SuperAdminWhatsappTemplatesPage() {
           </div>
         </div>
 
+        <Tabs
+          ariaLabel="Templates"
+          tabs={TABS.map((t) =>
+            counts ? { ...t, label: `${t.label} (${formatNumber(counts[t.key])})` } : t,
+          )}
+          activeTab={tab}
+          onChange={(key) => openTab(key as WaTemplateKind)}
+        />
+
+        {tab === 'platform' && (
+          <div className="flex items-start gap-2.5 rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] p-3 text-sm text-[var(--text-secondary)]">
+            <Lock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <p>
+              Hire Adda sends these itself: sign-in codes, alerts and account notices. They can’t be
+              edited or deleted here. To change one, edit it in{' '}
+              <a
+                href={templateManagerUrl(wabaId)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-medium underline"
+              >
+                WhatsApp Manager
+              </a>{' '}
+              and update the app to match.
+            </p>
+          </div>
+        )}
+
         <div className="flex flex-wrap items-end gap-3">
-          <div className="relative max-w-sm flex-1">
+          <div className="relative w-full sm:w-auto sm:max-w-sm sm:flex-1">
             <Input
               leftIcon={<Search className="h-4 w-4" aria-hidden="true" />}
               value={search}
@@ -820,7 +905,7 @@ export default function SuperAdminWhatsappTemplatesPage() {
               placeholder="Search templates…"
             />
           </div>
-          <div className="w-48">
+          <div className="min-w-0 flex-1 sm:w-48 sm:flex-none">
             <Select
               value={categoryFilter}
               onChange={(v) => {
@@ -830,7 +915,7 @@ export default function SuperAdminWhatsappTemplatesPage() {
               options={[{ value: '', label: 'All categories' }, ...CATEGORY_OPTIONS]}
             />
           </div>
-          <div className="w-48">
+          <div className="min-w-0 flex-1 sm:w-48 sm:flex-none">
             <Select
               value={statusFilter}
               onChange={(v) => {
@@ -849,10 +934,28 @@ export default function SuperAdminWhatsappTemplatesPage() {
           {isLoading && (
             <p className="p-6 text-center text-sm text-[var(--text-muted)]">Loading…</p>
           )}
-          {!isLoading && templates.length === 0 && (
+          {failed && (
+            <div className="flex flex-col items-center gap-3 p-8 text-center text-sm text-[var(--text-muted)]">
+              <p>The templates couldn’t be loaded.</p>
+              <Button size="sm" variant="outline" onClick={() => void refetch()}>
+                Try again
+              </Button>
+            </div>
+          )}
+          {empty && filtered && (
+            <div className="flex flex-col items-center gap-3 p-8 text-center text-sm text-[var(--text-muted)]">
+              <p>No template here matches.</p>
+              {elsewhere > 0 && (
+                <Button size="sm" variant="outline" onClick={() => openTab(otherTab.key)}>
+                  See {formatNumber(elsewhere)} in {otherTab.label}
+                </Button>
+              )}
+            </div>
+          )}
+          {empty && !filtered && (
             <p className="p-8 text-center text-sm text-[var(--text-muted)]">
-              No templates yet. Click <strong>Sync from Meta</strong> to pull existing ones, or
-              create a new one.
+              No templates yet. Click <strong>Sync from Meta</strong> to pull existing ones
+              {tab === 'other' && ', or create a new one'}.
             </p>
           )}
           {families.map(([name, rows]) => (
@@ -923,10 +1026,20 @@ export default function SuperAdminWhatsappTemplatesPage() {
         <TemplateGroupsPanel />
       </div>
 
-      {creating && <TemplateBuilder onClose={() => setCreating(false)} />}
-      {editing && <TemplateBuilder template={editing} onClose={() => setEditing(null)} />}
-      {cloning && <TemplateBuilder cloneFrom={cloning} onClose={() => setCloning(null)} />}
-      {libraryOpen && <TemplateLibraryModal onClose={() => setLibraryOpen(false)} />}
+      {creating && <TemplateBuilder onSaved={openListOf} onClose={() => setCreating(false)} />}
+      {editing && (
+        <TemplateBuilder template={editing} onSaved={openListOf} onClose={() => setEditing(null)} />
+      )}
+      {cloning && (
+        <TemplateBuilder
+          cloneFrom={cloning}
+          onSaved={openListOf}
+          onClose={() => setCloning(null)}
+        />
+      )}
+      {libraryOpen && (
+        <TemplateLibraryModal onSaved={openListOf} onClose={() => setLibraryOpen(false)} />
+      )}
       {previewFor && (
         <TemplateDetailDrawer template={previewFor} onClose={() => setPreviewFor(null)} />
       )}

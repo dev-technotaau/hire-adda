@@ -476,9 +476,16 @@ interface TemplateBuilderProps {
    * upload included, with nothing keeping the five structures in sync.
    */
   cloneFrom?: WaTemplate | null;
+  /** The template as it was saved, so the page can open the list it is in */
+  onSaved?: (template: WaTemplate) => void;
 }
 
-export default function TemplateBuilder({ onClose, template, cloneFrom }: TemplateBuilderProps) {
+export default function TemplateBuilder({
+  onClose,
+  template,
+  cloneFrom,
+  onSaved,
+}: TemplateBuilderProps) {
   const qc = useQueryClient();
   /**
    * Only a template that actually reached Meta can be EDITED.
@@ -1657,13 +1664,14 @@ export default function TemplateBuilder({ onClose, template, cloneFrom }: Templa
               : {}),
           });
     },
-    onSuccess: () => {
+    onSuccess: (res) => {
       showToast.success(
         isEdit
           ? 'Template updated and resubmitted — Meta re-reviews every edit'
           : 'Template submitted to Meta for review',
       );
       qc.invalidateQueries({ queryKey: ['wa-templates'] });
+      if (res.data) onSaved?.(res.data);
       onClose();
     },
     onError: (e) => showToast.error(errorMessage(e, 'Failed to create template')),
@@ -1685,9 +1693,10 @@ export default function TemplateBuilder({ onClose, template, cloneFrom }: Templa
         category,
         components: isAuth ? buildAuthComponents() : draftComponents(),
       }),
-    onSuccess: () => {
+    onSuccess: (res) => {
       showToast.success('Draft saved — it is not submitted to Meta until you say so');
       qc.invalidateQueries({ queryKey: ['wa-templates'] });
+      if (res.data) onSaved?.(res.data);
       onClose();
     },
     onError: (e) => showToast.error(errorMessage(e, 'Failed to save draft')),

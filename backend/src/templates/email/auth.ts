@@ -75,12 +75,12 @@ export const verifyEmail = (
         ${smallText('Tap the code to select it, then copy.')}
         ${button('Verify My Email', link)}
         ${warningBox('This code expires in <strong>10 minutes</strong>. Do not share this code with anyone.')}
-        ${paragraph('If you did not create an account on Hire Adda, you can safely ignore this email.')}
+        ${paragraph("If you weren't expecting this, someone else may have typed your address. Don't use the code or the button: the account stays closed until you do. You can safely ignore this email.")}
         ${signature()}
     `,
       `Your Hire Adda verification code is ${otp}`
     ),
-    text: `Your Hire Adda email verification code is: ${otp}. Or verify directly: ${link}. This code is valid for 10 minutes. Do not share this code with anyone.`,
+    text: `Your Hire Adda email verification code is: ${otp}. Or verify directly: ${link}. This code is valid for 10 minutes. Do not share this code with anyone. If you weren't expecting this, someone else may have typed your address: don't use the code or the link, and the account stays closed.`,
   };
 };
 

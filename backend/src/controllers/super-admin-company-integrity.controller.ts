@@ -13,6 +13,7 @@ import {
   integrityOverview,
   liftFromCase,
   listBlocks,
+  listCaseGroups,
   listCases,
   listUnclaimedMatches,
   mergeFromCase,
@@ -52,10 +53,9 @@ export const overview = wrap(async (_req, res) => {
 });
 
 export const cases = wrap(async (req, res) => {
-  res.json({
-    success: true,
-    data: await listCases(req.query as unknown as ListCasesQuery, readListSort(req.query)),
-  });
+  const query = req.query as unknown as ListCasesQuery;
+  const list = query.grouped ? listCaseGroups : listCases;
+  res.json({ success: true, data: await list(query, readListSort(req.query)) });
 });
 
 export const caseDetail = wrap(async (req, res) => {

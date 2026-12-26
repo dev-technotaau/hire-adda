@@ -13,23 +13,32 @@ import {
 } from '@/lib/community/media';
 import type { PostMedia } from '@/lib/community/types';
 import { communityPhotoAlt, communityVideoAlt } from '@/lib/image-alt';
+import { cn } from '@/lib/utils';
 
 /**
  * One item in a post's slider or viewer (docs/community-feed/PLAN.md 5.5):
  * a photo, a GIF or a video, always shown whole.
  */
 
-/** A soft, blurred copy behind an item, so the space beside it isn't empty. */
-export function Backdrop({ media }: { media: PostMedia }) {
+/**
+ * What stands in an item's place until it has loaded: a photo's own tiny
+ * blurred copy, in the same shape. The photo then covers all of it.
+ */
+export function LoadingCopy({ media }: { media: PostMedia }) {
   return (
-    <div aria-hidden="true" className="absolute inset-0 overflow-hidden bg-slate-900">
+    <div
+      aria-hidden="true"
+      className={cn(
+        'absolute inset-0 overflow-hidden',
+        media.kind === 'VIDEO' ? 'bg-black' : 'bg-[var(--bg-tertiary)]',
+      )}
+    >
       {media.blur && (
         <div
-          className="absolute inset-0 scale-125 bg-cover bg-center opacity-60 blur-2xl"
+          className="absolute inset-0 scale-110 bg-cover bg-center blur-xl"
           style={{ backgroundImage: `url("${media.blur}")` }}
         />
       )}
-      <div className="absolute inset-0 bg-slate-900/30" />
     </div>
   );
 }
@@ -290,7 +299,6 @@ export default function MediaItem(props: ItemProps) {
   const { media } = props;
   return (
     <div className="relative h-full w-full overflow-hidden">
-      <Backdrop media={media} />
       {media.kind === 'VIDEO' ? (
         <Video {...props} />
       ) : media.kind === 'GIF' ? (

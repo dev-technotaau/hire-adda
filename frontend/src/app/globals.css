@@ -981,23 +981,38 @@ html[data-launch-bar='off'] .launch-bar {
 html[data-still-season] .launch-bar * {
   animation: none;
 }
+/* Scrolled down, the bar stays and its drawings rest where they are: for a
+   whole visit their movement took up to 160 ms of every second (26 Dec 2026).
+   The clock runs on. Its digits change without rolling: a paused roll would
+   leave a new one unseen. */
+.launch-bar[data-resting] * {
+  animation-play-state: paused !important;
+}
+.launch-bar[data-resting] .launch-digit * {
+  animation: none;
+}
 /* The bar has the status bar's room on a phone with a notch, so the header
-   right under it gives up its own (Header.tsx) and sticks below that strip,
-   which its background still covers. Its mobile menu leaves the bar's height
-   free, or its last rows would end below the screen. */
+   right under it gives up its own (Header.tsx). Its mobile menu leaves the
+   bar's height free, or its last rows would end below the screen. */
 html:not([data-launch-bar='off']) .launch-bar + header {
   --launch-bar-h: 4rem;
-  top: env(safe-area-inset-top);
   padding-top: 0;
 }
-html:not([data-launch-bar='off']) .launch-bar + header::before {
-  content: '';
-  position: absolute;
-  inset-inline: 0;
-  bottom: 100%;
-  height: env(safe-area-inset-top);
-  background: inherit;
-  pointer-events: none;
+/* The bar stays on the screen with the header (user, 26 Dec 2026). Whatever
+   keeps clear of the header adds `--launch-bar-h`; jump links, "scroll to" and
+   the keyboard's focus get it from the scroll padding. */
+@media (min-height: 481px) {
+  html:not([data-launch-bar='off']):has(.launch-bar) {
+    --launch-bar-h: 4rem;
+    scroll-padding-top: var(--launch-bar-h);
+  }
+}
+/* On a phone held sideways the two would take over a third of the screen:
+   there the bar scrolls away, and the header stays */
+@media (max-height: 480px) {
+  html:not([data-launch-bar='off']) .public-top:has(> .launch-bar) {
+    top: -4rem;
+  }
 }
 
 [data-public-chrome] .under-public-header::before {

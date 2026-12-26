@@ -360,8 +360,9 @@ export function Toaster() {
   return (
     <SonnerToaster
       position="top-right"
-      // Below the header (64–80px) on larger screens, so its menus stay in reach
-      offset={{ top: 84, right: 20 }}
+      // Below the header (64–80px) on larger screens, and below the launch bar
+      // above it, so its menus stay in reach
+      offset={{ top: 'calc(84px + var(--launch-bar-h, 0px))', right: 20 }}
       // Phones: across the top, clear of the notch
       mobileOffset={{ top: 'calc(env(safe-area-inset-top, 0px) + 10px)', left: 10, right: 10 }}
       gap={10}

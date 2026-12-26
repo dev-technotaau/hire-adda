@@ -7,6 +7,15 @@
 const mockSend = jest.fn();
 jest.mock('../../services/whatsapp.service', () => ({
   sendWhatsAppMessage: (...args: unknown[]) => mockSend(...args),
+  WhatsappApiError: class WhatsappApiError extends Error {},
+}));
+// Which endpoint a notice takes has its own test (whatsapp-notice-routing)
+jest.mock('../../services/whatsapp-marketing-messages.service', () => ({
+  sendNoticeWithRouting: async (_notice: unknown, send: (marketing: null) => unknown) => ({
+    result: await send(null),
+    endpoint: 'cloud_api',
+    fellBack: false,
+  }),
 }));
 const mockSends = { inc: jest.fn() };
 jest.mock('../../utils/whatsapp-metrics', () => ({ waNoticeSendsTotal: mockSends }));
@@ -23,7 +32,11 @@ jest.mock('../../utils/trace-propagation', () => ({
 }));
 jest.mock('../whatsapp.queue', () => ({ WHATSAPP_QUEUE_NAME: 'whatsapp-queue' }));
 
-type Processor = (job: { id: string; name: string; data: Record<string, unknown> }) => Promise<unknown>;
+type Processor = (job: {
+  id: string;
+  name: string;
+  data: Record<string, unknown>;
+}) => Promise<unknown>;
 let mockProcessor: Processor | undefined;
 jest.mock('../audited-worker', () => ({
   Worker: jest.fn().mockImplementation((_name: string, processor: Processor) => {
@@ -62,7 +75,8 @@ describe('a WhatsApp code or notice', () => {
       'auth_otp',
       'en',
       COMPONENTS,
-      `notice:v1:auth_otp:${USER}`
+      `notice:v1:auth_otp:${USER}`,
+      null
     );
     expect(mockSends.inc).toHaveBeenCalledWith({ template: 'auth_otp', result: 'sent' });
   });

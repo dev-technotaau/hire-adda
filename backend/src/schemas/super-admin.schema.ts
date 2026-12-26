@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { skillsList } from './list.schema';
+import { personName } from './name.schema';
 import { CompanyType, FundingStage } from '@prisma/client';
 
 /**
@@ -22,8 +23,8 @@ export const createAdminSchema = z.object({
     // In lower case, as sign-up keeps it and sign-in looks it up
     email: z.string().trim().email('Invalid email').toLowerCase(),
     password: z.string().min(8).max(128),
-    firstName: z.string().min(1).max(50),
-    lastName: z.string().min(1).max(50),
+    firstName: personName('First name'),
+    lastName: personName('Last name'),
     mobileNumber: e164Phone.optional(),
 
     /**
@@ -60,8 +61,8 @@ export const createUserSchema = z.object({
     .object({
       email: z.string().trim().email('Invalid email').toLowerCase(),
       password: z.string().min(8).max(128),
-      firstName: z.string().min(1).max(50),
-      lastName: z.string().min(1).max(50),
+      firstName: personName('First name'),
+      lastName: personName('Last name'),
       // `ADMIN` is accepted by the schema but refused at the service unless the
       // CALLER is a super-admin (see `denyAdminRoleBody` + createUser's actor
       // check) — `users.create` alone must never mint a peer admin.
@@ -97,8 +98,8 @@ export const createUserSchema = z.object({
 
 export const updateUserProfileSchema = z.object({
   body: z.object({
-    firstName: z.string().min(1).max(50).optional(),
-    lastName: z.string().min(1).max(50).optional(),
+    firstName: personName('First name').optional(),
+    lastName: personName('Last name').optional(),
     email: z.string().trim().email('Invalid email').toLowerCase().optional(),
     mobileNumber: e164Phone.nullable().optional(),
     whatsappNumber: e164Phone.nullable().optional(),

@@ -40,10 +40,12 @@ import {
   LEGAL_REASONS,
   NAME_REASONS,
   REASON_LABEL,
+  evaluateIdentity,
   type IdentityMatch,
   type IdentityVerdict,
   type MatchReason,
 } from './company-identity.service';
+import { againstMain, closedItself } from './company-integrity-groups';
 
 /**
  * Company integrity, part 2: cases, holds and what happens after
@@ -54,6 +56,11 @@ import {
  * all become a CompanyIdentityCase: one per pair of companies and kind, so
  * new evidence lands on the case already open, and a dismissed case reopens
  * only for evidence it hasn't seen. Every step is a CompanyIdentityCaseEvent.
+ *
+ * Of companies that share a name, each has a case against the main one only
+ * (company-integrity-groups.ts); one registered at sign-up has it once its
+ * email is confirmed (`afterEmployerEmailVerified`); and the nightly sweep
+ * closes the ones nothing supports any more.
  *
  * What a case can lead to, for the company under suspicion:
  *
@@ -133,6 +140,48 @@ export async function addCaseEvent(
 
 const OPEN = CompanyIdentityCaseStatus.OPEN;
 
+/**
+ * Two companies that look like one are the same case whichever of them came
+ * first, and whether it's a number or the name they share. An impersonation
+ * has a direction: one of them is the real one.
+ */
+const TWO_WAY: CompanyIdentityCaseKind[] = [
+  CompanyIdentityCaseKind.DUPLICATE,
+  CompanyIdentityCaseKind.SHARED_IDENTIFIER,
+];
+
+/**
+ * The case there already is for a pair: an open one (the most serious, then
+ * the oldest), else what a person decided last, else one that closed itself.
+ * "They look like one company" is answered by an impersonation case about the
+ * same two as well; an impersonation only by itself, as it is the graver one.
+ */
+export async function caseOfPair(
+  subjectCompanyId: string,
+  matchedCompanyId: string | null,
+  kind: CompanyIdentityCaseKind
+) {
+  const [one, other] = [subjectCompanyId, matchedCompanyId];
+  const keys =
+    other && TWO_WAY.includes(kind)
+      ? [...TWO_WAY, CompanyIdentityCaseKind.IMPERSONATION].flatMap((k) => [
+          `${one}:${other}:${k}`,
+          `${other}:${one}:${k}`,
+        ])
+      : [`${one}:${other ?? '-'}:${kind}`];
+  const rows = await prisma.companyIdentityCase.findMany({ where: { pairKey: { in: keys } } });
+  const standing = (c: (typeof rows)[number]) => (c.status === OPEN ? 0 : closedItself(c) ? 2 : 1);
+  const [first] = rows.sort(
+    (a, b) =>
+      standing(a) - standing(b) ||
+      (a.status === OPEN
+        ? SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity] ||
+          a.createdAt.getTime() - b.createdAt.getTime()
+        : (b.decidedAt?.getTime() ?? 0) - (a.decidedAt?.getTime() ?? 0))
+  );
+  return first ?? null;
+}
+
 export interface RecordedCase {
   id: string;
   reference: string;
@@ -164,8 +213,9 @@ function caseTitle(
 /**
  * Open a case, or add to the one already there for the pair: new reasons or
  * a higher severity update an open case and reopen a closed one; nothing new
- * leaves a decided case alone. Reviewers hear about new, reopened and
- * escalated cases.
+ * leaves a decided case alone, unless nobody decided it: one the sweep closed
+ * by itself opens again. Reviewers hear about new, reopened and escalated
+ * cases.
  */
 export async function recordCase(args: {
   subjectCompanyId: string;
@@ -190,7 +240,7 @@ export async function recordCase(args: {
   const codes = [...new Set(incoming.map((s) => s.code))];
 
   for (let attempt = 0; attempt < 3; attempt++) {
-    const existing = await prisma.companyIdentityCase.findUnique({ where: { pairKey } });
+    const existing = await caseOfPair(args.subjectCompanyId, args.matchedCompanyId, args.kind);
     if (!existing) {
       try {
         const created = await prisma.$transaction(async (tx) => {
@@ -238,7 +288,9 @@ export async function recordCase(args: {
     const severity = higher(existing.severity, args.severity);
     const escalated = severity !== existing.severity;
     const isReport = args.source === CompanyIdentityCaseSource.REPORT;
-    if (newCodes.length === 0 && !escalated && !isReport) {
+    const reopen = existing.status !== OPEN;
+    const cameBack = reopen && closedItself(existing);
+    if (newCodes.length === 0 && !escalated && !isReport && !cameBack) {
       return {
         id: existing.id,
         reference: existing.reference,
@@ -248,7 +300,6 @@ export async function recordCase(args: {
         severity: existing.severity,
       };
     }
-    const reopen = existing.status !== OPEN;
     const signals = [
       ...signalsOf(existing.signals),
       ...incoming.filter((s) => !seen.has(s.code) || isReport),
@@ -258,6 +309,10 @@ export async function recordCase(args: {
         where: { id: existing.id },
         data: {
           severity,
+          // A number they shared, and now the name too
+          ...(TWO_WAY.includes(existing.kind) && args.kind === CompanyIdentityCaseKind.DUPLICATE
+            ? { kind: args.kind }
+            : {}),
           signals: signals as unknown as Prisma.InputJsonValue,
           reasonCodes: [...seen, ...newCodes],
           ...(args.report
@@ -274,6 +329,7 @@ export async function recordCase(args: {
                 resolution: null,
                 decidedBy: null,
                 decidedAt: null,
+                ...(cameBack ? { decisionNote: null } : {}),
               }
             : {}),
         },
@@ -284,7 +340,7 @@ export async function recordCase(args: {
         reopen ? 'REOPENED' : isReport ? 'REPORTED' : escalated ? 'ESCALATED' : 'SIGNAL',
         {
           actorId: args.actorId,
-          message: args.message,
+          message: args.message ?? (cameBack ? 'What had closed it no longer holds.' : null),
           data: { source: args.source, newCodes, severity },
         }
       );
@@ -376,8 +432,10 @@ function kindFor(m: IdentityMatch): CompanyIdentityCaseKind {
 
 /**
  * Cases for what a save let through: a confirmed collision with a verified
- * company (HIGH), a protected name (HIGH), a flagged one (MEDIUM). Returns
- * the cases touched. Never throws: the save already happened.
+ * company (HIGH), a protected name (HIGH), a flagged one (MEDIUM). Of several
+ * companies with one name, only the main one gets a case, and its evidence
+ * says how many more there are (againstMain). Returns the cases touched.
+ * Never throws: the save already happened.
  */
 export async function openCasesFromVerdict(args: {
   subjectCompanyId: string;
@@ -393,9 +451,19 @@ export async function openCasesFromVerdict(args: {
 }): Promise<RecordedCase[]> {
   const out: RecordedCase[] = [];
   try {
-    for (const m of args.verdict.matches) {
-      if (m.decision !== 'CONFIRM' && m.decision !== 'FLAG') continue;
+    const found = args.verdict.matches.filter(
+      (m) => m.decision === 'CONFIRM' || m.decision === 'FLAG'
+    );
+    for (const m of againstMain(found)) {
       const signals = m.reasons.map((r) => signalFor(r, m, args.verdict, args.subjectName));
+      if (m.others > 0) {
+        signals[0].detail = [
+          signals[0].detail,
+          `${m.others} more ${m.others === 1 ? 'company has' : 'companies have'} it too`,
+        ]
+          .filter(Boolean)
+          .join('; ');
+      }
       if (m.decision === 'CONFIRM' && args.linkedCompanyIds?.includes(m.company.id)) {
         signals.push({
           code: 'SAYS_PAGE_IS_THEIRS',
@@ -1416,10 +1484,83 @@ export async function reportCompany(args: {
 // ── After the employer confirms their email ─────────────────────────────
 
 /**
+ * A held company always has a case, as the hold is cleared from it. One held
+ * at sign-up gets it from the check when its email is confirmed; this is for
+ * the one whose look-alike has been renamed, removed or unverified by then,
+ * or whose email was confirmed some other way (the nightly sweep looks).
+ */
+export async function openCaseForHold(company: {
+  id: string;
+  integrityStatus: CompanyIntegrityStatus;
+  integrityReason: string | null;
+  source: CompanyIdentityCaseSource;
+}): Promise<RecordedCase | null> {
+  if (company.integrityStatus !== CompanyIntegrityStatus.UNDER_REVIEW) return null;
+  const cases = await prisma.companyIdentityCase.count({ where: { subjectCompanyId: company.id } });
+  if (cases > 0) return null;
+  return recordCase({
+    subjectCompanyId: company.id,
+    matchedCompanyId: null,
+    kind: CompanyIdentityCaseKind.IMPERSONATION,
+    severity: IntegritySeverity.HIGH,
+    source: company.source,
+    signals: [
+      {
+        code: 'HELD_AT_SIGN_UP',
+        label: 'Held for review at sign-up',
+        detail: company.integrityReason,
+      },
+    ],
+  });
+}
+
+/**
+ * The cases a sign-up leads to, once its email is confirmed (26 Dec 2026):
+ * until then nobody can use the account, and three in twenty never do. The
+ * check runs again, on the company as it is now.
+ */
+async function openRegistrationCases(company: {
+  id: string;
+  companyName: string;
+  website: string | null;
+  gstNumber: string | null;
+  panNumber: string | null;
+  cinNumber: string | null;
+  llpinNumber: string | null;
+  integrityStatus: CompanyIntegrityStatus;
+  integrityReason: string | null;
+  user: { email: string } | null;
+}): Promise<void> {
+  const source = CompanyIdentityCaseSource.REGISTRATION;
+  const verdict = await evaluateIdentity(
+    { ...company, email: company.user?.email ?? null },
+    { excludeCompanyId: company.id, checkEmailDomain: true }
+  );
+  if (verdict.decision !== 'ALLOW') {
+    const linked = await prisma.companyRegistrationMatch.findMany({
+      where: { companyId: company.id, employerConfirmedAt: { not: null } },
+      select: { unclaimedCompanyId: true },
+    });
+    await openCasesFromVerdict({
+      subjectCompanyId: company.id,
+      subjectName: company.companyName,
+      verdict,
+      source,
+      // Held at sign-up: they went ahead, saying it is a different business
+      confirmed: company.integrityStatus === CompanyIntegrityStatus.UNDER_REVIEW,
+      linkedCompanyIds: linked.map((m) => m.unclaimedCompanyId),
+      alertNow: true,
+    });
+  }
+  await openCaseForHold({ ...company, source });
+}
+
+/**
  * Follow-ups held until a new employer confirmed their email: their request
- * to join a company reaches its owner, and verified owners hear about a
- * company registered under their name. (The team invitation they signed up
- * from is accepted before this, by auth.service verifyEmail.)
+ * to join a company reaches its owner, the cases about their own company open,
+ * and verified owners hear about one registered under their name. (The team
+ * invitation they signed up from is accepted before this, by auth.service
+ * verifyEmail.)
  */
 export async function afterEmployerEmailVerified(userId: string): Promise<void> {
   try {
@@ -1436,9 +1577,22 @@ export async function afterEmployerEmailVerified(userId: string): Promise<void> 
 
     const own = await prisma.companyProfile.findUnique({
       where: { userId },
-      select: { id: true, integrityStatus: true, integrityUpdatedBy: true },
+      select: {
+        id: true,
+        companyName: true,
+        website: true,
+        gstNumber: true,
+        panNumber: true,
+        cinNumber: true,
+        llpinNumber: true,
+        integrityStatus: true,
+        integrityReason: true,
+        integrityUpdatedBy: true,
+        user: { select: { email: true } },
+      },
     });
     if (!own) return;
+    await openRegistrationCases(own);
     // Held at registration (by the system): say so now that the address works
     if (own.integrityStatus === CompanyIntegrityStatus.UNDER_REVIEW && !own.integrityUpdatedBy) {
       await tellHeldForReview(own.id);

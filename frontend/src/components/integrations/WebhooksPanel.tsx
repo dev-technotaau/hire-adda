@@ -276,7 +276,7 @@ export default function WebhooksPanel({ mode = 'company' }: { mode?: WebhooksPan
                       <p className="mt-0.5 text-sm text-[var(--text-secondary)]">{e.description}</p>
                     )}
                     <p className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-[var(--text-muted)]">
-                      <Tooltip content={e.events.join(', ')}>
+                      <Tooltip inline content={e.events.join(', ')}>
                         <span>
                           {e.events.length} event{e.events.length === 1 ? '' : 's'}
                         </span>

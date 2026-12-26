@@ -19,6 +19,7 @@ import { hashToken, generateSecureToken } from '../utils/crypto';
 import { issueCode, requireCode, subjectOf } from '../utils/one-time-code';
 import { sendPhoneCode, smsCodeText } from './phone-code.service';
 import { signInRoleParam } from './sign-in-account';
+import { NUMBERS_UNCONFIRMED, forgetDevices } from './unconfirmed-account';
 import { recentResends } from '../utils/otp-rate-limit';
 import { emailQueue } from '../jobs/email.queue';
 import {
@@ -356,7 +357,6 @@ class SuperAdminService {
         userId: user.id,
         companyName,
         identity,
-        source: 'ADMIN',
       });
       grantStarterPlan(user.id, 'Auto-granted when staff created the employer account');
     }
@@ -641,12 +641,16 @@ class SuperAdminService {
         password: hashedPassword,
         emailVerificationToken: null,
         emailVerificationExpires: null,
+        // The code went to the address of an account nobody had confirmed: as
+        // for a reset of their own (unconfirmed-account.ts)
+        ...(user.isEmailVerified ? {} : NUMBERS_UNCONFIRMED),
       },
     });
 
     await revokeAllUserTokens(userId);
     await sessionService.revokeAllSessions(userId);
     void sessionService.announceEnded({ userId }, 'revoked');
+    if (!user.isEmailVerified) await forgetDevices(prisma, userId);
 
     await prisma.auditLog.create({
       data: sealAuditEntry({

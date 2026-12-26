@@ -432,3 +432,7 @@ html[data-still-season] .shine {
 html[data-still-season] .burst {
   opacity: 0.85;
 }
+/* While the bar rests (globals.css), no light stands still halfway across its button */
+[data-resting] .shine {
+  visibility: hidden;
+}

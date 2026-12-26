@@ -65,6 +65,7 @@ import {
   resetOtpAttempts,
 } from '../utils/otp-rate-limit';
 import { sendPhoneCode, smsCodeText } from './phone-code.service';
+import { EMAIL_CONFIRMED, NUMBERS_UNCONFIRMED, forgetDevices } from './unconfirmed-account';
 import {
   EMAIL_SIGN_IN_REFUSED,
   mayNameAccount,
@@ -589,7 +590,6 @@ export const register = async (
       companyName: data.companyName,
       identity,
       linkUnclaimedIds: data.linkUnclaimedIds,
-      source: 'REGISTRATION',
     });
   }
 
@@ -1161,20 +1161,16 @@ async function refreshWithUsedToken(
 // Verify Email
 // ===============================
 
-/** What a confirmed email changes on the account, wherever it was confirmed */
-const EMAIL_CONFIRMED = {
-  isEmailVerified: true,
-  emailVerificationToken: null,
-  emailVerificationExpires: null,
-  emailOtpResendCount: 0,
-  emailOtpLastSentAt: null,
-} satisfies Prisma.UserUpdateInput;
-
 /**
  * What follows a confirmed email, wherever it was confirmed: the verify-email
- * page or its link, or the sign-in that waited for it (6 Dec 2026)
+ * page or its link, the sign-in that waited for it (6 Dec 2026), or a sign-in
+ * with Google or LinkedIn, who vouch for it (unconfirmed-account.ts, 26 Dec 2026)
  */
-async function emailConfirmed(user: { id: string; email: string; role: Role }): Promise<void> {
+export async function emailConfirmed(user: {
+  id: string;
+  email: string;
+  role: Role;
+}): Promise<void> {
   // Reset OTP attempt counter after successful verification
   resetOtpAttempts(user.id).catch(() => {});
 
@@ -1472,7 +1468,13 @@ export const resetPassword = async (data: ResetPasswordInput): Promise<void> => 
   }
 
   // `token` is a link's token, or the code (older callers send it as `otp`)
-  const user = await accountToReset(otp || token, email, mobileNumber);
+  const proof = otp || token;
+  const user = await accountToReset(proof, email, mobileNumber);
+  // On an account nobody had confirmed, a code or link sent to its address
+  // proves whose address it is, not who signed up with it: a mobile number they
+  // confirmed could reset this new password again by text (unconfirmed-account.ts)
+  const byText = Boolean(mobileNumber) && !isLinkToken(proof);
+  const newOwner = !user.isEmailVerified && !byText;
 
   // Check for breach
   const breachCheck = await checkPasswordBreach(password);
@@ -1494,6 +1496,7 @@ export const resetPassword = async (data: ResetPasswordInput): Promise<void> => 
       passwordResetAt: new Date(),
       mfaRecoveryToken: null,
       mfaRecoveryExpires: null,
+      ...(newOwner ? NUMBERS_UNCONFIRMED : {}),
     },
   });
 
@@ -1501,6 +1504,7 @@ export const resetPassword = async (data: ResetPasswordInput): Promise<void> => 
   await revokeAllUserTokens(user.id);
   const ended = await sessionService.revokeAllSessions(user.id);
   void sessionService.announceEnded({ sessionIds: ended }, 'revoked');
+  if (newOwner) await forgetDevices(prisma, user.id);
 
   // Reset OTP attempt counter after successful reset
   resetOtpAttempts(user.id).catch(() => {});
@@ -1750,20 +1754,42 @@ async function sendEmailConfirmationCode(
 // ===============================
 // Verify Mobile
 // ===============================
-export const verifyMobile = async (mobileNumber: string, otp: string): Promise<void> => {
-  const user = await prisma.user.findUnique({ where: { mobileNumber } });
-  const result: CodeResult = user
-    ? await checkCode({
-        purpose: 'verify-mobile',
-        subject: subjectOf(user.id, mobileNumber),
-        code: otp,
-        stored: user.mobileVerificationToken,
-        expiresAt: user.mobileVerificationExpires,
-        sentTo: user.mobileNumber,
-      })
-    : 'wrong';
-  if (!user || result !== 'ok') throw codeRefused();
+/**
+ * The signed-in account, when the number its page shows is still its own.
+ *
+ * Until 26 Dec 2026 anyone could ask for a number's code and use it, signed in
+ * or not. A verified number can reset the password by text, so whoever held a
+ * number could get into the account it was on: one mistyped at sign-up, or one
+ * a stranger had put on an account made with someone else's email.
+ */
+async function withOwnNumber(userId: string, mobileNumber: string): Promise<User> {
+  const user = await prisma.user.findUnique({ where: { id: userId } });
+  if (!user) throw new AppError('User not found', 404);
+  if (user.mobileNumber !== mobileNumber) {
+    throw new AppError(
+      'This isn’t the mobile number on your account any more. Reload the page and try again.',
+      400,
+      'NOT_YOUR_NUMBER'
+    );
+  }
+  return user;
+}
 
+/** Confirm the mobile number on the signed-in account with the code texted to it */
+export const verifyMobile = async (
+  userId: string,
+  mobileNumber: string,
+  otp: string
+): Promise<void> => {
+  const user = await withOwnNumber(userId, mobileNumber);
+  await requireCode({
+    purpose: 'verify-mobile',
+    subject: subjectOf(user.id, mobileNumber),
+    code: otp,
+    stored: user.mobileVerificationToken,
+    expiresAt: user.mobileVerificationExpires,
+    sentTo: mobileNumber,
+  });
   await mobileVerified(user, mobileNumber);
 };
 
@@ -1805,12 +1831,10 @@ async function mobileVerified(
 // ===============================
 // Resend Mobile OTP
 // ===============================
-export const resendMobileOtp = async (mobileNumber: string): Promise<void> => {
-  const user = await prisma.user.findUnique({ where: { mobileNumber } });
-  // The same silence for a number with no account and for one already verified
-  // (6 Dec 2026): anyone can ask, and "already verified" said the number had an
-  // account (sign-in-account.ts). Settings only asks for a number not verified yet
-  if (!user || user.isMobileVerified) return;
+export const resendMobileOtp = async (userId: string, mobileNumber: string): Promise<void> => {
+  const user = await withOwnNumber(userId, mobileNumber);
+  // Nothing to confirm: Settings only asks for a number not verified yet
+  if (user.isMobileVerified) return;
 
   // Rate-limit OTP sends per user
   await checkOtpAttempts(user.id);
@@ -1836,8 +1860,6 @@ export const resendMobileOtp = async (mobileNumber: string): Promise<void> => {
           mobileOtpLastSentAt: new Date(),
         },
       }),
-    // Anyone can ask: a number Verify refuses gets the same silence as no account
-    quietRefusal: true,
   });
 };
 

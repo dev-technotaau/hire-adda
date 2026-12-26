@@ -11,9 +11,9 @@ import { Snowflake } from 'lucide-react';
 import Logo from '@/components/common/Logo';
 import Tooltip from '@/components/ui/Tooltip';
 import { usePauseOffscreen } from '@/hooks/use-pause-offscreen';
-import { useStill } from '@/hooks/use-still';
+import { useStill, useTurnedOff } from '@/hooks/use-still';
 import { cn } from '@/lib/utils';
-import { endMotion, useArt, useWinter } from './season';
+import { turnMotion, useArt, useWinter } from './season';
 
 interface SeasonLogoProps extends Omit<ComponentProps<typeof Logo>, 'winter'> {
   /** The usual logo all the same: the staff portal has no season */
@@ -46,8 +46,8 @@ interface PageSnowProps {
 
 /**
  * Snow over the top of the page, for 20 seconds. It takes no room and no taps,
- * and scrolls away with what it falls on. Its button turns off everything of
- * the season that moves, for good.
+ * and scrolls away with what it falls on. Its button stays when the snow has
+ * gone: it turns off everything of the season that moves, and on again.
  * On a public page it goes right after the header and falls over the page; on
  * a sign-in page (`behind`) it fills the box it is in, behind the form.
  */
@@ -55,11 +55,13 @@ export function PageSnow({ behind = false, underHeader = false }: PageSnowProps)
   const winter = useWinter();
   const { art } = useArt();
   const still = useStill();
+  const turnedOff = useTurnedOff();
   const [melted, setMelted] = useState(false);
   const pauseOffscreen = usePauseOffscreen<HTMLDivElement>();
-  if (!winter || !art || still || melted) return null;
+  // Where nothing ever moves there is nothing to turn on
+  if (!winter || !art || (still && !turnedOff)) return null;
 
-  const snow = (
+  const snow = !still && !melted && (
     <div
       ref={pauseOffscreen}
       aria-hidden="true"
@@ -71,7 +73,8 @@ export function PageSnow({ behind = false, underHeader = false }: PageSnowProps)
       <art.PageFlakes onMelted={() => setMelted(true)} />
     </div>
   );
-  const offButton = (
+  const label = turnedOff ? 'Turn on the animations' : 'Turn off the animations';
+  const button = (
     <div
       className={cn(
         'absolute right-3 sm:right-5',
@@ -79,16 +82,30 @@ export function PageSnow({ behind = false, underHeader = false }: PageSnowProps)
         underHeader ? 'top-24' : 'top-4',
       )}
     >
-      <Tooltip content="Turn off the animations" position="left">
+      <Tooltip content={label} position="left">
         <button
           type="button"
-          onClick={endMotion}
-          aria-label="Turn off the animations"
+          onClick={() => {
+            // On again means all of it: the snow over this page falls once more
+            setMelted(false);
+            turnMotion(turnedOff);
+          }}
+          aria-label={label}
           data-track-area="winter"
-          data-track-cta="animations_off"
-          className="text-primary flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border)] bg-white/90 shadow-sm transition-colors hover:bg-white focus-visible:ring-2 focus-visible:ring-[var(--primary)] focus-visible:outline-none"
+          data-track-cta={turnedOff ? 'animations_on' : 'animations_off'}
+          className={cn(
+            'relative flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border)] bg-white/90 shadow-sm transition-colors hover:bg-white focus-visible:ring-2 focus-visible:ring-[var(--primary)] focus-visible:outline-none',
+            turnedOff ? 'text-[var(--text-muted)]' : 'text-primary',
+          )}
         >
           <Snowflake className="h-4 w-4" aria-hidden="true" />
+          {turnedOff && (
+            // Struck through, with a white edge to part it from the flake
+            <span
+              aria-hidden="true"
+              className="absolute h-5 w-0.5 -rotate-45 rounded-full bg-current ring-1 ring-white"
+            />
+          )}
         </button>
       </Tooltip>
     </div>
@@ -99,7 +116,7 @@ export function PageSnow({ behind = false, underHeader = false }: PageSnowProps)
       className={cn('motion-reduce:hidden print:hidden', behind ? 'contents' : 'relative z-30 h-0')}
     >
       {snow}
-      {offButton}
+      {button}
     </div>
   );
 }

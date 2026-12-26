@@ -886,8 +886,9 @@ export const verifyMobile = async (
   next: NextFunction
 ): Promise<void> => {
   try {
+    if (!req.user) throw new AppError('Not authorized', 401);
     const { mobileNumber, otp } = req.body;
-    await authService.verifyMobile(mobileNumber, otp);
+    await authService.verifyMobile(req.user.id, mobileNumber, otp);
 
     res.status(200).json({
       status: 'success',
@@ -907,8 +908,9 @@ export const resendMobileOtp = async (
   next: NextFunction
 ): Promise<void> => {
   try {
+    if (!req.user) throw new AppError('Not authorized', 401);
     const { mobileNumber } = req.body;
-    await authService.resendMobileOtp(mobileNumber);
+    await authService.resendMobileOtp(req.user.id, mobileNumber);
 
     res.status(200).json({
       status: 'success',

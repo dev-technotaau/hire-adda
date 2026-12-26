@@ -90,10 +90,14 @@ function PublicChrome({
 
   return (
     <div className="flex flex-1 flex-col">
-      {/* Until the end of January 2027 (lib/launch.ts). It takes its own room
-          above the header, so the overlay below works the same with or without it */}
-      <LaunchBar />
-      <Header />
+      {/* The launch bar (until the end of January 2027, lib/launch.ts) and the
+          header stay at the top of the screen as one block (globals.css). The
+          bar takes its own room, so the overlay below works the same with or
+          without it */}
+      <div className="public-top sticky top-0 z-50">
+        <LaunchBar />
+        <Header />
+      </div>
       <PageSnow underHeader />
       {/*
         `-mt-20` pulls the body up under the still-`sticky` header so the first

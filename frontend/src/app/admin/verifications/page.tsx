@@ -476,7 +476,7 @@ export default function AdminVerificationsPage() {
                 <p className="flex items-center gap-1 text-xs text-[var(--text-muted)]">
                   {company.companyName}
                   {company.isVerified && (
-                    <Tooltip content="Verified company">
+                    <Tooltip inline content="Verified company">
                       <span aria-label="Verified company">
                         <BadgeCheck className="h-3.5 w-3.5 text-[var(--primary)]" />
                       </span>

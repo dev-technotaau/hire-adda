@@ -30,6 +30,15 @@ const ONBOARDING: Record<string, { label: string; variant: 'success' | 'warning'
 
 function RoutingCard({ status }: { status: WaMarketingMessagesStatus }) {
   const qc = useQueryClient();
+  const blocked = status.cloudApiMarketingDisabled === true;
+  // Until the account is onboarded nothing else would send marketing, so the
+  // server refuses the block too. Lifting it is always allowed.
+  const canBlock = status.onboardingStatus === 'ONBOARDED';
+  const aboutBlock = blocked
+    ? 'Everything marketing goes through the Marketing Messages API, Hire Adda’s own messages included.'
+    : canBlock
+      ? 'Everything marketing then goes through the Marketing Messages API, Hire Adda’s own messages included. Meta closes the ordinary endpoint to marketing on 13 October 2027, so turn this on before then.'
+      : 'Available once the account is onboarded: until then nothing else can send marketing.';
   const routeMut = useMutation({
     mutationFn: (patch: Parameters<typeof svc.updateMarketingRouting>[0]) =>
       svc.updateMarketingRouting(patch),
@@ -53,7 +62,7 @@ function RoutingCard({ status }: { status: WaMarketingMessagesStatus }) {
       const ok = await confirmDialog({
         title: 'Block marketing on the ordinary endpoint?',
         message:
-          'Meta will refuse marketing templates sent the ordinary way (error 131063). This server then sends every marketing template through the Marketing Messages API. Only do this once the account is onboarded.',
+          'Meta will refuse marketing templates sent the ordinary way. Hire Adda then sends all of them through the Marketing Messages API: campaigns, and its own messages such as job alerts and the welcome message.',
         confirmLabel: 'Block',
         variant: 'warning',
       });
@@ -94,9 +103,11 @@ function RoutingCard({ status }: { status: WaMarketingMessagesStatus }) {
       />
       <Switch
         label="Block marketing templates on the ordinary endpoint (at Meta)"
-        description="Makes Meta refuse any marketing template not sent through the Marketing Messages API."
-        checked={status.cloudApiMarketingDisabled === true}
-        disabled={cloudMut.isPending || status.cloudApiMarketingDisabled === null}
+        description={aboutBlock}
+        checked={blocked}
+        disabled={
+          cloudMut.isPending || status.cloudApiMarketingDisabled === null || (!blocked && !canBlock)
+        }
         onChange={(e) => toggleCloud(e.target.checked)}
       />
     </div>

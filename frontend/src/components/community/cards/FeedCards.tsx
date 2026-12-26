@@ -72,7 +72,9 @@ export function CardRail({
       <div
         ref={box}
         className="sticky space-y-4"
-        style={{ top: `min(6rem, calc(100dvh - ${height}px - 8.5rem))` }}
+        style={{
+          top: `min(6rem + var(--launch-bar-h, 0px), 100dvh - ${height}px - 8.5rem)`,
+        }}
       >
         {cards !== 'waiting' &&
           cardsFor(RAIL_CARDS, cards.facts).map((name) => (

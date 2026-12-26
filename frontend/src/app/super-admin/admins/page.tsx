@@ -385,7 +385,7 @@ export default function ManageAdminsPage() {
                   {resendTimer > 0 ? (
                     <span className="text-[var(--text-secondary)]">Resend in {resendTimer}s</span>
                   ) : (
-                    <Tooltip content="Resend verification code to admin email">
+                    <Tooltip inline content="Resend verification code to admin email">
                       <button
                         type="button"
                         onClick={handleResendOtp}

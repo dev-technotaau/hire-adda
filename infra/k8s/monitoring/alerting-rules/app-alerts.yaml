@@ -541,7 +541,7 @@ spec:
             team: backend
           annotations:
             summary: 'Marketing templates keep being refused on /messages and resent'
-            description: '{{ $value }} templates in the last hour were refused on the ordinary endpoint (131063/131061) and resent through the Marketing Messages API. Switch routing on in WhatsApp settings.'
+            description: '{{ $value }} templates in the last hour were refused on the ordinary endpoint (131063/131061) and resent through the Marketing Messages API. Each costs two calls; the runbook says which switch saves the first.'
             runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#whatsappmarketingfallbacksteady'
 
         # ── Conversions API giving up on conversions ──

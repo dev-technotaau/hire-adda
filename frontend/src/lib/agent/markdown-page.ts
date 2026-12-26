@@ -9,7 +9,7 @@
  *
  * - The render is an HTTP request from this process to itself, like the page
  *   cache's fills, carrying the agent's address as X-Real-IP: request-guard.cjs
- *   charges it to the agent, not to the 127.0.0.1 budget the fills share.
+ *   charges it to the agent, not to this pod (127.0.0.1).
  *   It asks for HTML, so it can't come back here.
  * - Copies are kept in memory for a short while (the page cache's time for
  *   the page's group, else AGENT_MARKDOWN_TTL_SECONDS), AGENT_MARKDOWN_CACHE_MB

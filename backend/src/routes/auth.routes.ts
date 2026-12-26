@@ -379,21 +379,20 @@ router.post(
   authController.completeMfaChallenge
 );
 
+// The number on the signed-in account, never just any number (auth.service withOwnNumber)
 router.post(
   '/verify-mobile',
+  protect,
   validate(verifyMobileSchema),
-  audit('AUTH_MOBILE_VERIFY', 'User', {
-    anonymous: true,
-    actorFromResponse: true,
-    redact: ['code'],
-  }),
+  audit('AUTH_MOBILE_VERIFY', 'User', { redact: ['code'] }),
   authController.verifyMobile
 );
 
 router.post(
   '/resend-mobile-otp',
+  protect,
   validate(resendMobileOtpSchema),
-  audit('AUTH_MOBILE_OTP_RESEND', 'User', { anonymous: true }),
+  audit('AUTH_MOBILE_OTP_RESEND', 'User'),
   authController.resendMobileOtp
 );
 

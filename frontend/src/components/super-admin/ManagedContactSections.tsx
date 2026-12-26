@@ -178,7 +178,7 @@ export function ManagedEmailSection({ userId, user, invalidateUser }: ManagedCon
               {resendTimer > 0 ? (
                 <span>Resend in {resendTimer}s</span>
               ) : (
-                <Tooltip content="Resend verification code">
+                <Tooltip inline content="Resend verification code">
                   <button
                     type="button"
                     onClick={handleResend}
@@ -403,7 +403,7 @@ export function ManagedMobileSection({ userId, user, invalidateUser }: ManagedCo
                 {resendTimer > 0 ? (
                   <span>Resend in {resendTimer}s</span>
                 ) : (
-                  <Tooltip content="Resend verification code">
+                  <Tooltip inline content="Resend verification code">
                     <button
                       type="button"
                       onClick={handleResend}

@@ -1,4 +1,5 @@
 import type { MetadataRoute } from 'next';
+import { APP_SCREENSHOTS, SCREENSHOT_SIZES } from '@/constants/app-screenshots';
 
 /**
  * Enterprise-grade Progressive Web App manifest.
@@ -77,36 +78,14 @@ export default function manifest(): MetadataRoute.Manifest {
     ],
 
     // ── Screenshots ──────────────────────────────────────────────────────
-    screenshots: [
-      {
-        src: '/screenshots/home-mobile.png',
-        sizes: '390x844',
-        type: 'image/png',
-        form_factor: 'narrow',
-        label: 'Home — find jobs and opportunities tailored to you',
-      },
-      {
-        src: '/screenshots/jobs-mobile.png',
-        sizes: '390x844',
-        type: 'image/png',
-        form_factor: 'narrow',
-        label: 'Job listings with smart filters and one-tap apply',
-      },
-      {
-        src: '/screenshots/profile-mobile.png',
-        sizes: '390x844',
-        type: 'image/png',
-        form_factor: 'narrow',
-        label: 'Build a professional profile that recruiters find',
-      },
-      {
-        src: '/screenshots/home-desktop.png',
-        sizes: '1920x1080',
-        type: 'image/png',
-        form_factor: 'wide',
-        label: 'Desktop experience — the complete recruitment workflow',
-      },
-    ],
+    // Shown before the app is installed: constants/app-screenshots.ts
+    screenshots: APP_SCREENSHOTS.map(({ src, form, label }) => ({
+      src,
+      label,
+      form_factor: form,
+      sizes: SCREENSHOT_SIZES[form],
+      type: 'image/png',
+    })),
 
     // ── Home-screen shortcuts ────────────────────────────────────────────
     shortcuts: [
@@ -295,8 +274,8 @@ export default function manifest(): MetadataRoute.Manifest {
         type: 'application/json',
         screenshots: [
           {
-            src: '/screenshots/home-mobile.png',
-            sizes: '390x844',
+            src: '/screenshots/jobs-mobile.png',
+            sizes: SCREENSHOT_SIZES.narrow,
             label: 'Recent Jobs widget preview',
           },
         ],

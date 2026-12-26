@@ -53,10 +53,11 @@ export const phoneSchema = z
 
 export const urlSchema = z.string().url('Please enter a valid URL').or(z.literal(''));
 
+/** Someone's first or last name: the API asks the same (backend utils/person-name.ts) */
 export const nameSchema = z
   .string()
   .min(1, 'Name is required')
-  .max(100, 'Name must be less than 100 characters')
+  .max(50, 'Name must be at most 50 characters')
   .regex(/^[a-zA-Z\s'-]+$/, 'Name can only contain letters, spaces, hyphens, and apostrophes');
 
 /** Static default — use createOtpSchema(length) for dynamic validation */

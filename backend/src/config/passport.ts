@@ -9,6 +9,7 @@ import prisma from './prisma';
 import logger from './logger';
 import { env } from './env';
 import { oauthStateStore, requestedRoleOf } from './oauth-state';
+import { providerName } from '../utils/person-name';
 import { Role, type User } from '@prisma/client';
 
 // JWT Strategy
@@ -73,6 +74,9 @@ type SignInRefusal = 'email_not_verified' | 'account_unavailable';
  * Finding the account by email only means something if the provider says it verified
  * the address, so a sign-in without that is refused.
  *
+ * An account that never confirmed the address becomes its owner's, without the
+ * password it was made with (services/unconfirmed-account.ts).
+ *
  * An account with MFA is left as it is: socialCallback asks for its code first.
  */
 async function accountForProvider(args: {
@@ -93,8 +97,8 @@ async function accountForProvider(args: {
     const user = await prisma.user.create({
       data: {
         email,
-        firstName: args.firstName,
-        lastName: args.lastName,
+        firstName: providerName(args.firstName),
+        lastName: providerName(args.lastName),
         [args.idField]: args.providerId,
         avatar: args.avatar,
         role: args.role,
@@ -114,15 +118,20 @@ async function accountForProvider(args: {
   if (!existing.isActive || existing.isSuspended) return { refused: 'account_unavailable' };
   if (existing.mfaEnabled) return { user: existing };
 
-  const user = await prisma.user.update({
-    where: { id: existing.id },
-    data: {
-      [args.idField]: args.providerId,
-      avatar: args.avatar,
-      isEmailVerified: true,
-    },
-  });
-  return { user };
+  const google = args.idField === 'googleId';
+  const link = {
+    ...(google ? { googleId: args.providerId } : { linkedinId: args.providerId }),
+    avatar: args.avatar,
+  };
+  // Signed up for with a password, by whoever had this address to type, and
+  // never confirmed. This sign-in proves whose address it is, so that password
+  // must not open the account any more
+  if (!existing.isEmailVerified) {
+    const { takeOverUnconfirmed } = await import('../services/unconfirmed-account');
+    const provider = google ? 'Google' : 'LinkedIn';
+    return { user: await takeOverUnconfirmed(existing, { provider, link }) };
+  }
+  return { user: await prisma.user.update({ where: { id: existing.id }, data: link }) };
 }
 
 /** The role a first-time sign-up asked for; anything unexpected is a job seeker. */

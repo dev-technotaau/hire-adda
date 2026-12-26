@@ -2,7 +2,7 @@
 
 import { createContext, use, useSyncExternalStore, type ReactNode } from 'react';
 import { useLater, type Later } from '@/hooks/use-later';
-import { isStill, turnOffAnimations } from '@/hooks/use-still';
+import { isStill, turnAnimations } from '@/hooks/use-still';
 import { phaseAt, type LaunchPhase } from '@/lib/launch';
 import { everySecond } from './ticker';
 
@@ -32,13 +32,14 @@ export function usePhase(): LaunchPhase {
  */
 export const useWinter = (): boolean => usePhase() !== 'over';
 
-/** The drawings stand (NewYear.module.css) */
-const holdStill = () => document.documentElement.setAttribute('data-still-season', '');
+/** The drawings stand, or move (NewYear.module.css) */
+const standStill = (still: boolean) =>
+  void document.documentElement.toggleAttribute('data-still-season', still);
 
-/** Nothing of the season moves any more: no snow over the page, no walking robot, and drawings that stand */
-export function endMotion() {
-  turnOffAnimations();
-  holdStill();
+/** Everything of the season that moves, off or on again: the snow over the page, the walking robot, the drawings */
+export function turnMotion(on: boolean) {
+  turnAnimations(on);
+  standStill(!on);
 }
 
 /** The season's drawings (NewYear.tsx) */
@@ -47,7 +48,7 @@ const DRAWINGS: Later<Art> = {
   file: null,
   load: async () => {
     const drawings = await import('./NewYear');
-    if (isStill()) holdStill();
+    if (isStill()) standStill(true);
     return drawings;
   },
 };

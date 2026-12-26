@@ -31,6 +31,7 @@ import {
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/hooks/use-auth';
 import { useUnreadCount } from '@/hooks/use-notifications';
+import { usePageScrolled } from '@/hooks/use-page-scrolled';
 import { useUIStore } from '@/store/ui.store';
 import { ROUTES, ROLE_DASHBOARDS } from '@/constants/routes';
 import Button from '@/components/ui/Button';
@@ -193,7 +194,7 @@ export default function Header() {
   const { user, isAuthenticated, logout } = useAuth();
   const { data: unreadData } = useUnreadCount();
   const { mobileMenuOpen, setMobileMenuOpen } = useUIStore();
-  const [scrolled, setScrolled] = useState(false);
+  const scrolled = usePageScrolled();
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [pricingMenuOpen, setPricingMenuOpen] = useState(false);
   const [resourcesMenuOpen, setResourcesMenuOpen] = useState(false);
@@ -266,27 +267,6 @@ export default function Header() {
   useClickOutside(userMenuRef, () => setUserMenuOpen(false), userMenuOpen);
 
   const unreadCount = unreadData?.data?.count || 0;
-
-  useEffect(() => {
-    // Only re-render when the boolean actually flips — without this
-    // guard, every scroll event setState'd the same value and React
-    // re-rendered the entire header tree, multiplying the per-tick
-    // cost (and contributing to Lighthouse "forced reflow" warnings
-    // when combined with other scroll listeners on the page).
-    let last = false;
-    // Under the launch bar (components/launch) the header reaches the top of
-    // the screen once the bar has scrolled away: clear until then
-    const launchBar = document.getElementsByClassName('launch-bar');
-    const handleScroll = () => {
-      const next = window.scrollY > 10 + (launchBar[0]?.clientHeight ?? 0);
-      if (next !== last) {
-        last = next;
-        setScrolled(next);
-      }
-    };
-    window.addEventListener('scroll', handleScroll, { passive: true });
-    return () => window.removeEventListener('scroll', handleScroll);
-  }, []);
 
   // Close menus on route change
   useEffect(() => {

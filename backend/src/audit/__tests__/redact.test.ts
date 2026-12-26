@@ -1,7 +1,7 @@
 /**
- * What the audit trail never keeps (6 Nov 2026): credentials anywhere,
- * free text in request bodies, personal details once an account is deleted,
- * and spreadsheet formulas in exports.
+ * What the audit trail never keeps (6 Nov 2026): credentials anywhere, more
+ * than the end of an ID number, free text in request bodies, personal details
+ * once an account is deleted, and spreadsheet formulas in exports.
  */
 jest.mock('../../config/logger', () => ({
   __esModule: true,
@@ -52,6 +52,61 @@ describe('credentials', () => {
     let deep: Record<string, unknown> = { leaf: 1 };
     for (let i = 0; i < 20; i++) deep = { inner: deep };
     expect(JSON.stringify(redactCredentials(deep))).toContain('[TRUNCATED]');
+  });
+});
+
+describe('the numbers of ID papers', () => {
+  it('keep their last four characters, in bodies, details and changes', () => {
+    const body = { panNumber: 'ABCPE1234F', companyName: 'Asha Foods', passportNumber: 'M1234567' };
+    const kept = {
+      panNumber: '••••••234F',
+      companyName: 'Asha Foods',
+      passportNumber: '••••4567',
+    };
+    expect(redactRequestBody(body)).toEqual(kept);
+    const entry = sealAuditEntry({
+      action: 'PROFILE_UPDATE',
+      entity: 'CompanyProfile',
+      details: { body, checks: [{ PAN: 'abcpe1234f' }] },
+      changes: {
+        panNumber: { before: null, after: 'ABCPE1234F' },
+        gstNumber: { before: '29ABCPE1234F1ZW', after: null },
+      },
+    });
+    expect(entry.details).toEqual({ body: kept, checks: [{ PAN: '••••••234f' }] });
+    expect(entry.changes).toEqual({
+      panNumber: { before: null, after: '••••••234F' },
+      // A GSTIN is public, and which registration it was matters
+      gstNumber: { before: '29ABCPE1234F1ZW', after: null },
+    });
+  });
+
+  it('are masked once: the entry reads the same however often it is redacted', () => {
+    const once = redactRequestBody({ panNumber: ' ABCPE1234F ', aadhaarNumber: 123456789012 });
+    expect(once).toEqual({ panNumber: '••••••234F', aadhaarNumber: '••••••••9012' });
+    expect(redactCredentials(once)).toEqual(once);
+  });
+
+  it('show nothing of a few characters, and leave what is no number alone', () => {
+    expect(
+      redactCredentials({ pan: '234F', panNumber: '', passport: true, aadhaar: null })
+    ).toEqual({ pan: '••••', panNumber: '', passport: true, aadhaar: null });
+  });
+
+  it('find a PAN under any other key, never a word or an id that only looks close', () => {
+    const blocked = { type: 'PAN', value: 'abcpe1234f', reason: 'Used by ABCPE1234F, a copy.' };
+    expect(redactRequestBody(blocked)).toEqual({
+      type: 'PAN',
+      value: '••••••234f',
+      reason: 'Used by ••••••234F, a copy.',
+    });
+    const same = {
+      id: '0b8f6c1e-1d2a-4f3b-9c4d-5e6f7a8b9c0d',
+      reference: 'INT-7K2Q9MXA',
+      coupon: 'LAUNCH2027A',
+      title: 'Grade 1234A welder',
+    };
+    expect(redactCredentials(same)).toEqual(same);
   });
 });
 

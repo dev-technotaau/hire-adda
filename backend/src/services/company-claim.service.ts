@@ -46,6 +46,7 @@ import { isUniqueViolation } from '../utils/prisma-errors';
 import { emailDomainOf, isDisposableDomain } from '../utils/email-domain';
 import { isIdentityBlocked } from './company-identity.service';
 import { getIntegritySettings } from './company-integrity-settings.service';
+import { EMAIL_CONFIRMED, WAYS_IN_CLOSED, forgetDevices } from './unconfirmed-account';
 
 /**
  * Company claims: the claimant's side
@@ -1205,6 +1206,9 @@ export async function completeOnboarding(args: {
           await tx.user.update({
             where: { id: owner.id },
             data: {
+              // Every way the previous holder could get back in
+              ...WAYS_IN_CLOSED,
+              ...EMAIL_CONFIRMED,
               email,
               password: claim.pendingPasswordHash,
               firstName,
@@ -1214,33 +1218,9 @@ export async function completeOnboarding(args: {
                 claim.pendingMobile !== null && claim.pendingMobile === owner.mobileNumber
                   ? undefined
                   : false,
-              isEmailVerified: true,
-              // Every way the previous holder could get back in.
-              googleId: null,
-              linkedinId: null,
-              mfaEnabled: false,
-              mfaSecret: null,
-              mfaBackupCodes: [],
-              mfaRecoveryToken: null,
-              mfaRecoveryExpires: null,
-              passwordResetToken: null,
-              passwordResetExpires: null,
-              emailVerificationToken: null,
-              emailVerificationExpires: null,
-              mobileVerificationToken: null,
-              mobileVerificationExpires: null,
               whatsappNumber: null,
-              isWhatsappVerified: false,
-              whatsappVerificationToken: null,
-              whatsappVerificationExpires: null,
-              pendingEmail: null,
-              pendingMobileNumber: null,
-              emailOtpResendCount: 0,
-              emailOtpLastSentAt: null,
               mobileOtpResendCount: 0,
               mobileOtpLastSentAt: null,
-              loginAttempts: 0,
-              lockUntil: null,
               lastLoginAt: now,
               lastLoginIp: args.ipAddress,
             },
@@ -1257,11 +1237,7 @@ export async function completeOnboarding(args: {
             where: { userId, isRevoked: false },
             data: { isRevoked: true },
           });
-          await tx.webAuthnCredential.deleteMany({ where: { userId } });
-          await tx.mfaTrustedDevice.deleteMany({ where: { userId } });
-          await tx.knownDevice.deleteMany({ where: { userId } });
-          await tx.pushSubscription.deleteMany({ where: { userId } });
-          await tx.deviceToken.deleteMany({ where: { userId } });
+          await forgetDevices(tx, userId);
           await tx.webhookEndpoint.updateMany({ where: { userId }, data: { isActive: false } });
           if (removeTeam) {
             await tx.employerTeamMember.updateMany({

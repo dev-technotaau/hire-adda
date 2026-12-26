@@ -27,6 +27,13 @@
  *    neither X-Forwarded-For (the front door always adds it) nor X-Real-IP
  *    (a render done for a visitor, like a page as Markdown, carries theirs and
  *    is charged to them). It still counts against the pod's in-flight ceiling.
+ *  - Counted once (26 Dec 2026): a page that isn't in the page cache yet is
+ *    fetched by the pod from itself (src/lib/page-cache). The visitor waiting
+ *    for it has been counted and charged already. When that request counted as
+ *    a page of its own, each such page took two of the 16 places, "busy" began
+ *    at eight at once, and a fill turned away left the page out of the cache.
+ *    It has its own ceiling instead, as high as the pages': nothing reaches it
+ *    unless visitors leave before their page is done.
  *
  * Settings: REQUEST_GUARD=off turns it off; REQUEST_GUARD_PAGES, _API,
  * _IMAGES, _RATE and _BURST change the numbers.
@@ -84,6 +91,23 @@ function isOwnSitemapRefresh(req) {
   );
 }
 
+/** The header of the page cache's own requests: FILL_HEADER in src/lib/page-cache/index.ts */
+const PAGE_CACHE_FILL_HEADER = 'x-page-cache-fill';
+
+/**
+ * The page cache's request to its own pod, for a page a visitor is waiting for.
+ * Nobody outside can send one: the front door takes the header off and always
+ * adds X-Forwarded-For, and it comes from the pod's own loopback address.
+ */
+function isOwnPageFill(req) {
+  return (
+    Boolean(req.headers[PAGE_CACHE_FILL_HEADER]) &&
+    !req.headers['x-forwarded-for'] &&
+    !req.headers['x-real-ip'] &&
+    LOOPBACK.has(req.socket?.remoteAddress || '')
+  );
+}
+
 /** Who is asking: the ingress sets X-Real-IP to the visitor (Cloudflare's CF-Connecting-IP). */
 function addressOf(req) {
   const real = req.headers['x-real-ip'];
@@ -122,7 +146,8 @@ function install() {
   };
   const rate = setting('REQUEST_GUARD_RATE', 3);
   const burst = setting('REQUEST_GUARD_BURST', 30);
-  const inFlight = { page: 0, api: 0, image: 0 };
+  limits.fill = limits.page;
+  const inFlight = { page: 0, fill: 0, api: 0, image: 0 };
 
   /** Each address's page renders: a bucket of `burst` that refills at `rate` a second. */
   const buckets = new Map();
@@ -168,12 +193,12 @@ function install() {
     if (event !== 'request' || !req || !res || isProbe(req)) {
       return emit.apply(this, arguments);
     }
-    const kind = kindOf(req);
+    const kind = isOwnPageFill(req) ? 'fill' : kindOf(req);
     if (kind === 'file') return emit.apply(this, arguments);
 
     const now = Date.now();
     report(now);
-    // One address's page renders, link prefetches and the pod's own sitemap refresh aside
+    // One address's page renders; link prefetches and the pod's own requests to itself aside
     if (
       kind === 'page' &&
       req.headers['next-router-prefetch'] !== '1' &&
@@ -205,4 +230,11 @@ function install() {
 
 if (process.env.REQUEST_GUARD !== 'off') install();
 
-module.exports = { kindOf, isProbe, isOwnSitemapRefresh, SITEMAP_REFRESH_USER_AGENT };
+module.exports = {
+  kindOf,
+  isProbe,
+  isOwnSitemapRefresh,
+  isOwnPageFill,
+  SITEMAP_REFRESH_USER_AGENT,
+  PAGE_CACHE_FILL_HEADER,
+};

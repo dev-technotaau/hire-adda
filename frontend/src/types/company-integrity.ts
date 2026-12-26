@@ -300,6 +300,7 @@ export const REASON_LABEL: Record<string, string> = {
   CONFIRMED_DIFFERENT: 'Owner says it is different',
   SAYS_PAGE_IS_THEIRS: 'Owner says the page is theirs',
   ADMIN: 'Opened by a reviewer',
+  HELD_AT_SIGN_UP: 'Held at sign-up',
 };
 
 export function reasonLabel(code: string): string {
@@ -343,6 +344,26 @@ export interface Paged<T> {
   page: number;
   limit: number;
   pages: number;
+}
+
+/** Cases about the same companies, directly or through one another; a single case is a group of one. */
+export interface CaseGroup {
+  /** Its first case's */
+  id: string;
+  /** The one the others are compared with: verified, else the oldest */
+  main: CaseCompanyBrief;
+  /** Companies in it, the main one included */
+  companies: number;
+  /** Cases in it; `cases` holds at most the first 50 */
+  total: number;
+  cases: CaseRow[];
+}
+
+/** `total` counts groups; `cases`, every case that matches. */
+export interface CaseGroupPage extends Paged<CaseGroup> {
+  cases: number;
+  /** More match than are grouped: some are on no page */
+  partial: boolean;
 }
 
 export interface CaseSignal {
@@ -495,6 +516,8 @@ export interface SweepResult {
   pairs: number;
   opened: number;
   updated: number;
+  /** Cases nothing supports any more, closed by the check itself (since 26 Dec 2026) */
+  closed?: number;
   expiredJoinRequests: number;
   /** Held or restricted companies' live jobs paused and visible pages hidden (each is a path that slipped) */
   enforced?: { pausedJobs: number; hiddenCompanies: number };

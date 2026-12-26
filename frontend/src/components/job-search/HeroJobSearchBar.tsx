@@ -114,10 +114,12 @@ export default function HeroJobSearchBar({ destination = '/jobs', className }: P
       const isDesktop = window.matchMedia('(min-width: 1024px)').matches;
 
       // Desktop: center vertically. Mobile/tablet: anchor near the top
-      // so the keyboard doesn't cover the bar (or its dropdown).
+      // so the keyboard doesn't cover the bar (or its dropdown), but below
+      // what stays there: the header, and the launch bar above it.
+      const covered = document.querySelector('.public-top')?.clientHeight ?? 0;
       const targetY = isDesktop
         ? elTop - (viewportHeight - elHeight) / 2
-        : elTop - viewportHeight * 0.15;
+        : elTop - Math.max(viewportHeight * 0.15, covered + 16);
 
       window.scrollTo({
         top: Math.max(0, targetY),

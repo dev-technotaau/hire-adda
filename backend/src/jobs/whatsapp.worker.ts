@@ -5,11 +5,16 @@ import { redis } from '../config/redis';
 import { env } from '../config/env';
 import logger from '../config/logger';
 import { WHATSAPP_QUEUE_NAME } from './whatsapp.queue';
-import { sendWhatsAppMessage } from '../services/whatsapp.service';
+import { sendWhatsAppMessage, WhatsappApiError } from '../services/whatsapp.service';
+import { sendNoticeWithRouting } from '../services/whatsapp-marketing-messages.service';
 import { withExtractedContext, SpanKind } from '../utils/trace-propagation';
 import { oneLineParam } from '../utils/whatsapp-template-params';
 import { noticeTag } from '../utils/whatsapp-notice-tag';
-import { waNoticeSendsTotal } from '../utils/whatsapp-metrics';
+import {
+  waMarketingFallbackTotal,
+  waMarketingSendsTotal,
+  waNoticeSendsTotal,
+} from '../utils/whatsapp-metrics';
 
 interface WhatsAppJobData {
   to: string;
@@ -40,6 +45,50 @@ function paramsToComponents(params: string[]): any[] {
   ];
 }
 
+/**
+ * Send one code or notice through the endpoint that will take it. A refusal from
+ * Meta is an answer here, not a failure yet: its code can mean "use the other
+ * endpoint" (sendNoticeWithRouting). One that stands is thrown, as it always was.
+ */
+async function sendNotice(
+  data: WhatsAppJobData,
+  components: any[] | undefined,
+  tag: string | null
+): Promise<boolean> {
+  const languageCode = data.languageCode || 'en';
+  const { result, endpoint, fellBack } = await sendNoticeWithRouting(
+    {
+      templateName: data.templateName,
+      languageCode,
+      senderPhoneId: env.META_WHATSAPP_PHONE_ID || null,
+    },
+    async (marketing) => {
+      try {
+        const sent = await sendWhatsAppMessage(
+          data.to,
+          data.templateName,
+          languageCode,
+          components,
+          tag,
+          marketing
+        );
+        return { ok: true as const, sent };
+      } catch (error) {
+        if (!(error instanceof WhatsappApiError)) throw error;
+        return { ok: false as const, error };
+      }
+    }
+  );
+  // WhatsApp is switched off or not set up: nothing went to either endpoint
+  if (result.ok && !result.sent) return false;
+  // Beside the campaigns', so one alert watches the marketing endpoint for both
+  const outcome = result.ok ? 'ok' : 'error';
+  if (endpoint === 'marketing_messages') waMarketingSendsTotal.inc({ endpoint, result: outcome });
+  if (fellBack) waMarketingFallbackTotal.inc({ result: outcome });
+  if (!result.ok) throw result.error;
+  return true;
+}
+
 export function createWhatsappWorker(): Worker<WhatsAppJobData> {
   const worker = new Worker<WhatsAppJobData>(
     WHATSAPP_QUEUE_NAME,
@@ -66,13 +115,7 @@ export function createWhatsappWorker(): Worker<WhatsAppJobData> {
               (job.data.params ? paramsToComponents(job.data.params) : undefined);
 
             const sent = await Promise.race([
-              sendWhatsAppMessage(
-                job.data.to,
-                job.data.templateName,
-                job.data.languageCode || 'en',
-                components,
-                tag
-              ),
+              sendNotice(job.data, components, tag),
               new Promise<never>((_resolve, reject) =>
                 setTimeout(() => reject(new Error('WhatsApp worker timeout after 30s')), TIMEOUT_MS)
               ),

@@ -86,6 +86,7 @@ import type {
   WaSettings,
   WaTemplate,
   WaTemplateAnalytics,
+  WaTemplateKind,
   WaTemplatesPage,
   WaLibraryTemplate,
   WaAudiencePreview,
@@ -1157,7 +1158,15 @@ export const superAdminWhatsappService = {
 
   // ── Templates ──
   async listTemplates(
-    filters: { status?: string; category?: string; q?: string; page?: number; limit?: number } = {},
+    filters: {
+      status?: string;
+      category?: string;
+      q?: string;
+      /** One of the Templates page's two lists; every template when left out */
+      kind?: WaTemplateKind;
+      page?: number;
+      limit?: number;
+    } = {},
   ): Promise<ApiResponse<WaTemplatesPage>> {
     const res = await api.get(API.SUPER_ADMIN.WA_TEMPLATES, { params: filters });
     return res.data;

@@ -25,6 +25,7 @@ const prismaMock = {
     findMany: jest.fn(),
     findUnique: jest.fn(),
     update: jest.fn(),
+    updateMany: jest.fn(),
   },
   waChannelHealthSnapshot: { findFirst: jest.fn(), create: jest.fn() },
   waMarketingEvent: { createMany: jest.fn() },
@@ -91,6 +92,7 @@ import {
   pointFigures,
   recordMarketingUserActions,
   sendWithMarketingRouting,
+  setCloudApiMarketingDisabled,
   updateTemplateOptimization,
 } from '../whatsapp-marketing-messages.service';
 import { applyCapabilityUpdate } from '../whatsapp-channel.service';
@@ -619,6 +621,30 @@ describe('sendWithMarketingRouting', () => {
     expect(routed).toMatchObject({ endpoint: 'marketing_messages', fellBack: true, result: ok });
   });
 
+  it('spares the next minute’s marketing the refusal', async () => {
+    const send = jest.fn().mockResolvedValueOnce(refused('131063')).mockResolvedValue(ok);
+    const marketing = { isTemplate: true, isMarketingTemplate: true, senderPhoneId: 'P1' };
+
+    await sendWithMarketingRouting(marketing, send);
+    await sendWithMarketingRouting(marketing, send);
+
+    // Refused, resent, then straight to the marketing endpoint
+    expect(send.mock.calls.map(([to]) => to)).toEqual([null, options, options]);
+  });
+
+  it('goes back to /messages for a template Meta has since filed as utility', async () => {
+    getWaSettingsMock.mockResolvedValue(routing(true));
+    const send = jest.fn().mockResolvedValueOnce(refused('134100')).mockResolvedValueOnce(ok);
+
+    const routed = await sendWithMarketingRouting(
+      { isTemplate: true, isMarketingTemplate: true, senderPhoneId: 'P1' },
+      send
+    );
+
+    expect(send.mock.calls.map(([to]) => to)).toEqual([options, null]);
+    expect(routed).toMatchObject({ endpoint: 'cloud_api', fellBack: false, result: ok });
+  });
+
   it('does not retry a refusal that has nothing to do with the endpoint', async () => {
     const send = jest.fn().mockResolvedValue(refused('131026'));
 
@@ -641,6 +667,61 @@ describe('sendWithMarketingRouting', () => {
     );
 
     expect(send).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('setCloudApiMarketingDisabled', () => {
+  const at = (status: string | null) =>
+    graphRequestMock.mockImplementation(async ({ method, query }) =>
+      method === 'POST'
+        ? { success: true }
+        : query.fields === 'marketing_messages_onboarding_status'
+          ? { marketing_messages_onboarding_status: status }
+          : {}
+    );
+  const writes = () =>
+    graphRequestMock.mock.calls.map((c) => c[0]).filter((r) => r.method === 'POST');
+
+  beforeEach(() => {
+    getWaSettingsMock.mockResolvedValue({ mmRouteMarketing: false });
+    prismaMock.waChannel.updateMany.mockResolvedValue({ count: 1 });
+    channelWithTokenMock.mockResolvedValue({
+      channel: { id: 'ch1', wabaId: 'WABA1', phoneNumberId: 'P1' },
+      token: 'tok',
+    });
+  });
+
+  it('blocks marketing on the ordinary endpoint for an onboarded account', async () => {
+    at('ONBOARDED');
+    await setCloudApiMarketingDisabled(undefined, true);
+
+    expect(writes()).toEqual([
+      expect.objectContaining({
+        path: 'WABA1',
+        body: { disable_marketing_messages_on_cloud_api: true },
+      }),
+    ]);
+  });
+
+  it.each([
+    ['not onboarded: nothing would be left to send marketing through', 'ELIGIBLE'],
+    ['not known to be: Meta didn’t say', null],
+  ])('refuses while the account is %s', async (_why, status) => {
+    at(status);
+    await expect(setCloudApiMarketingDisabled(undefined, true)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'WA_MM_NOT_ONBOARDED',
+    });
+    expect(writes()).toEqual([]);
+  });
+
+  it('always allows it again', async () => {
+    at('ELIGIBLE');
+    await setCloudApiMarketingDisabled(undefined, false);
+
+    expect(writes()).toEqual([
+      expect.objectContaining({ body: { disable_marketing_messages_on_cloud_api: false } }),
+    ]);
   });
 });
 

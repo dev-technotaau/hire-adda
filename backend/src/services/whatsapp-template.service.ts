@@ -4,6 +4,12 @@ import { env } from '../config/env';
 import { AppError } from '../middleware/error';
 import logger from '../config/logger';
 import { templateComponentsSchema } from '../schemas/whatsapp-template-components';
+import {
+  PLATFORM_WHATSAPP_LANGUAGE,
+  PLATFORM_WHATSAPP_TEMPLATES,
+  assertNotPlatformTemplate,
+  isPlatformTemplate,
+} from '../templates/whatsapp/platform-templates';
 import { graphVersion } from './whatsapp.service';
 import { fetchNodeHealthStatus, type WaHealthStatus } from './whatsapp-channel.service';
 import { oneLineParam } from '../utils/whatsapp-template-params';
@@ -132,10 +138,30 @@ function mapQuality(q?: string): WaTemplateQuality {
   return (['GREEN', 'YELLOW', 'RED'].includes(up) ? up : 'UNKNOWN') as WaTemplateQuality;
 }
 
+/**
+ * The console's two lists: the templates Hire Adda sends itself, and everything
+ * else on the account (campaigns, automations, Meta's samples).
+ */
+export type WaTemplateKind = 'platform' | 'other';
+
+/** The platform's own templates, as a database condition */
+const PLATFORM_ROWS: Prisma.WaTemplateWhereInput = {
+  name: { in: [...PLATFORM_WHATSAPP_TEMPLATES] },
+  language: PLATFORM_WHATSAPP_LANGUAGE,
+};
+
+/** A template as the console reads it: with whether Hire Adda sends it itself */
+export const withPlatformFlag = <T extends { name: string; language: string }>(tpl: T) => ({
+  ...tpl,
+  platform: isPlatformTemplate(tpl),
+});
+
 export async function listTemplates(filters: {
   status?: WaTemplateStatus;
   category?: WaTemplateCategory;
   q?: string;
+  /** One of the console's two lists; both together when left out (the pickers) */
+  kind?: WaTemplateKind;
   page?: number;
   limit?: number;
 }) {
@@ -159,16 +185,32 @@ export async function listTemplates(filters: {
     ...(filters.category ? { category: filters.category } : {}),
     ...(filters.q ? { name: { contains: filters.q, mode: 'insensitive' } } : {}),
   };
-  const [items, total] = await Promise.all([
+  const byKind: Record<WaTemplateKind, Prisma.WaTemplateWhereInput> = {
+    platform: { AND: [where, PLATFORM_ROWS] },
+    other: { AND: [where, { NOT: PLATFORM_ROWS }] },
+  };
+  // Both counts, whichever list is open: a search that finds nothing in one tab
+  // can then say the other has it
+  const [items, platform, other] = await Promise.all([
     prisma.waTemplate.findMany({
-      where,
+      where: filters.kind ? byKind[filters.kind] : where,
       orderBy: { updatedAt: 'desc' },
       skip: (page - 1) * limit,
       take: limit,
     }),
-    prisma.waTemplate.count({ where }),
+    prisma.waTemplate.count({ where: byKind.platform }),
+    prisma.waTemplate.count({ where: byKind.other }),
   ]);
-  return { items, total, page, limit, totalPages: Math.ceil(total / limit) };
+  const counts = { platform, other };
+  const total = filters.kind ? counts[filters.kind] : platform + other;
+  return {
+    items: items.map(withPlatformFlag),
+    total,
+    counts,
+    page,
+    limit,
+    totalPages: Math.ceil(total / limit),
+  };
 }
 
 export async function getTemplate(id: string) {
@@ -361,7 +403,9 @@ export async function syncFromMeta(): Promise<{ synced: number; missing: number 
  * operator could not even recreate it under the same name, and there was no way
  * to act on the rejection reason the sync already stores.
  *
- * Editing returns the template to PENDING: Meta re-reviews every change.
+ * Editing returns the template to PENDING: Meta re-reviews every change. The
+ * templates Hire Adda sends itself are refused: their wording and variables have
+ * to match the code that fills them in.
  */
 export async function editTemplate(
   id: string,
@@ -382,6 +426,7 @@ export async function editTemplate(
       'WA_TEMPLATE_NOT_SUBMITTED'
     );
   }
+  assertNotPlatformTemplate(existing, 'edited');
 
   const { token } = metaConfig();
   const res = await fetch(`${GRAPH}/${graphVersion()}/${existing.metaId}`, {
@@ -553,10 +598,14 @@ export async function getTemplateHealthStatus(id: string): Promise<WaHealthStatu
  * References are checked first because every one of them is now a hard FK: a raw
  * delete throws an opaque P2003 rather than telling the operator which campaign,
  * variant, step, blueprint or rule is holding it.
+ *
+ * The templates Hire Adda sends itself are refused outright: no campaign or rule
+ * holds them, so nothing else here would have stopped it.
  */
 export async function deleteTemplate(id: string) {
   const tpl = await prisma.waTemplate.findUnique({ where: { id } });
   if (!tpl) throw new AppError('Template not found', 404, 'WA_TEMPLATE_NOT_FOUND');
+  assertNotPlatformTemplate(tpl, 'deleted');
 
   const [campaigns, rules, steps, scheduled, variants, blueprints] = await Promise.all([
     prisma.waCampaign.count({ where: { templateId: id } }),

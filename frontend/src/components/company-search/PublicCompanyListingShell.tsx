@@ -719,7 +719,7 @@ export default function PublicCompanyListingShell({
               list scrolls on screens tall enough to hold both. */}
           {(!isAuthenticated || role === 'CANDIDATE') && (
             <div className={isAuthenticated ? 'hidden lg:block' : undefined}>
-              <div className="space-y-4 lg:[@media(min-height:860px)]:sticky lg:[@media(min-height:860px)]:top-24">
+              <div className="space-y-4 lg:[@media(min-height:924px)]:sticky lg:[@media(min-height:924px)]:top-[calc(6rem+var(--launch-bar-h,0px))]">
                 {!isAuthenticated && (
                   <SidebarSignupCard variant="companies" headline="Save companies you like" />
                 )}

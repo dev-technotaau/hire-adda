@@ -6,7 +6,7 @@ import { BarChart3, FileText, Info } from 'lucide-react';
 import { countEvent } from '@/lib/community/api';
 import { factsLine } from '@/lib/community/format';
 import { longDay } from '@/lib/community/india-time';
-import { IMAGE_SIZES } from '@/lib/community/media';
+import { gridCanvas, IMAGE_SIZES, rowCanvas } from '@/lib/community/media';
 import { gradientOf, POST_BACKGROUNDS } from '@/lib/community/palette';
 import { hasText, parsePostHtml, postText } from '@/lib/community/post-html';
 import { PostIdContext } from '@/lib/community/reach';
@@ -340,7 +340,8 @@ function SmallPost({
           post={post}
           eager={eager}
           sizes={IMAGE_SIZES.grid}
-          className="aspect-[4/3] w-full rounded-t-xl"
+          className="w-full rounded-t-xl"
+          style={gridCanvas(post.media[0])}
         />
       )}
       <div className={cn('flex-1 space-y-2.5 p-3', !grid && '@[36rem]:px-4')}>
@@ -355,7 +356,8 @@ function SmallPost({
               post={post}
               eager={eager}
               sizes={IMAGE_SIZES.thumb}
-              className="h-20 w-20 shrink-0 rounded-lg @[28rem]:h-24 @[28rem]:w-28"
+              className="shrink-0 rounded-lg [--thumb-h:5rem] [--thumb-w:5rem] @[28rem]:[--thumb-h:6rem] @[28rem]:[--thumb-w:7rem]"
+              style={rowCanvas(post.media[0])}
             />
           )}
         </div>

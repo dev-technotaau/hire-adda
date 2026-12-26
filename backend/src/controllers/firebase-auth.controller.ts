@@ -4,6 +4,7 @@ import prisma from '../config/prisma';
 import { AppError } from '../middleware/error';
 import { generateTokens, getCurrentUser } from '../services/auth.service';
 import { startMfaChallenge } from '../services/mfa-challenge.service';
+import { takeOverUnconfirmed } from '../services/unconfirmed-account';
 
 import {} from '../kafka/producer';
 import { publishEvent } from '../kafka/producer';
@@ -11,6 +12,7 @@ import { KafkaTopics } from '../kafka/topics';
 import { trackServerEvent } from '../tracking/ingest';
 import { setTokenCookies } from '../utils/cookie-helpers';
 import { runSignInChecks } from '../utils/sign-in-checks';
+import { providerName } from '../utils/person-name';
 import logger from '../config/logger';
 import { Role } from '@prisma/client';
 
@@ -18,6 +20,15 @@ const getClientInfo = (req: Request) => ({
   userAgent: req.headers['user-agent'],
   ipAddress: req.ip || req.socket.remoteAddress,
 });
+
+/** A Firebase sign-in's provider, as people know it */
+const PROVIDERS: Record<string, string> = {
+  'google.com': 'Google',
+  'linkedin.com': 'LinkedIn',
+  'apple.com': 'Apple',
+  'microsoft.com': 'Microsoft',
+  'facebook.com': 'Facebook',
+};
 
 /**
  * POST /api/v1/auth/firebase-login
@@ -73,12 +84,13 @@ export const firebaseLogin = async (
     if (!user) {
       // Create new user from Firebase profile
       const userRole = role === 'EMPLOYER' ? Role.EMPLOYER : Role.CANDIDATE;
+      const [firstName, ...others] = (decodedToken.name ?? '').trim().split(/\s+/);
 
       user = await prisma.user.create({
         data: {
           email,
-          firstName: decodedToken.name?.split(' ')[0] || null,
-          lastName: decodedToken.name?.split(' ').slice(1).join(' ') || null,
+          firstName: providerName(firstName),
+          lastName: providerName(others.join(' ')),
           avatar: decodedToken.picture || null,
           role: userRole,
           isEmailVerified: true,
@@ -126,6 +138,14 @@ export const firebaseLogin = async (
           },
         });
         return;
+      }
+
+      // Firebase vouched for the address, so an account that never confirmed it
+      // is its owner's now, without the password it was made with
+      if (!user.isEmailVerified) {
+        user = await takeOverUnconfirmed(user, {
+          provider: PROVIDERS[decodedToken.firebase?.sign_in_provider ?? ''] ?? null,
+        });
       }
 
       // Update last login

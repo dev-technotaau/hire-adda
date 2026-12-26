@@ -3,8 +3,8 @@
 import { useSyncExternalStore } from 'react';
 
 /**
- * Set once a visitor turned the animations off. The button for it is part of
- * the winter of 2027 (components/launch/Winter.tsx); what they chose stays.
+ * Set while a visitor has the animations turned off. The button for it is part
+ * of the winter of 2027 (components/launch/Winter.tsx); what they chose stays.
  */
 const STILL_KEY = 'ha_season_still';
 let stillHere = false;
@@ -14,14 +14,16 @@ const listeners = new Set<() => void>();
 const isWeakPhone = (): boolean =>
   ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) <= 2;
 
-export function isStill(): boolean {
-  if (stillHere || isWeakPhone()) return true;
+function isTurnedOff(): boolean {
+  if (stillHere) return true;
   try {
     return localStorage.getItem(STILL_KEY) !== null;
   } catch {
     return false;
   }
 }
+
+export const isStill = (): boolean => isWeakPhone() || isTurnedOff();
 
 const onStill = (changed: () => void) => {
   listeners.add(changed);
@@ -31,12 +33,17 @@ const onStill = (changed: () => void) => {
 /** Nothing decorative moves: neither the logo's robot nor anything of the season */
 export const useStill = (): boolean => useSyncExternalStore(onStill, isStill, () => true);
 
-export function turnOffAnimations() {
+/** Because they turned it off, and can turn it on again. A weak phone stands still without that. */
+export const useTurnedOff = (): boolean => useSyncExternalStore(onStill, isTurnedOff, () => false);
+
+export function turnAnimations(on: boolean) {
+  stillHere = false;
   try {
-    localStorage.setItem(STILL_KEY, '1');
+    if (on) localStorage.removeItem(STILL_KEY);
+    else localStorage.setItem(STILL_KEY, '1');
   } catch {
-    // A browser that keeps nothing: off for this page load
-    stillHere = true;
+    // A browser that keeps nothing: for this page load
+    stillHere = !on;
   }
   listeners.forEach((changed) => changed());
 }

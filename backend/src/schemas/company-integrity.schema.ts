@@ -95,8 +95,14 @@ export const listCasesQuerySchema = z.object({
   q: z.string().trim().max(200).optional(),
   companyId: z.string().uuid().optional(),
   sort: z.enum(['newest', 'oldest', 'severity']).default('severity'),
+  /** Cases about the same companies as one row (the console since 26 Dec 2026) */
+  grouped: z
+    .enum(['0', '1'])
+    .optional()
+    .transform((v) => v === '1'),
   page: z.coerce.number().int().min(1).max(10_000).default(1),
-  limit: z.coerce.number().int().min(1).max(100).default(25),
+  // Every size the console's pager offers
+  limit: z.coerce.number().int().min(1).max(200).default(25),
 });
 
 export type ListCasesQuery = z.infer<typeof listCasesQuerySchema>;

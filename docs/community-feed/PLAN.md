@@ -270,7 +270,8 @@ If a requirement has several roles, each one opens separately, with its own open
 ### 5.5 Photos, videos and other media
 
 - **Several photos or videos:** a slider you can swipe, with arrows, dots, a "2/5" counter and keyboard control. Photos and videos can be mixed.
-- **Posters are never cropped:** the whole picture shows on a soft, blurred background, so no details are cut off. Space for it is kept from the start, so nothing jumps as it loads.
+- **Posters are never cropped, and nothing shows beside them** (changed 26 Dec 2026, your request). Each photo has a canvas of its own shape: as wide as the post, and as tall as the photo needs. Before, every photo sat in one box of a fixed shape, with a blurred copy filling the sides. In a slider, the box grows or shrinks smoothly to each photo. A photo longer than 9:16, like a phone's screenshot, is drawn narrower and centred. A tall video is kept short enough to fit the screen. Space for each is kept from the start, so nothing jumps as it loads.
+- **Small cards follow the photo too:** a compact row shows it whole, and a grid card shows all of a square or wide photo and the top of a tall poster.
 - **Full-screen viewer:** zoom, swipe, captions and alt text. Closing it returns to the same place.
 - **Videos** play when tapped, to save mobile data, and stop when swiped away. YouTube and Vimeo players load only when tapped.
 - **GIFs** have a pause button, and start paused for people who ask for less motion.

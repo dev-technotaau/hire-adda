@@ -28,6 +28,7 @@
  * @see https://schema.org/docs/full.html — full type hierarchy
  */
 
+import { APP_SCREENSHOTS } from '@/constants/app-screenshots';
 import { OG_IMAGE_VARIANTS } from '@/constants/og-images';
 import { SEO_CONFIG } from '@/constants/seo';
 
@@ -274,12 +275,7 @@ export function softwareApplicationSchema(): JsonLd {
       category: 'Free',
     },
     aggregateRating: undefined, // Populate when real ratings exist — never fake them.
-    screenshot: [
-      abs('/screenshots/home-desktop.png'),
-      abs('/screenshots/home-mobile.png'),
-      abs('/screenshots/jobs-mobile.png'),
-      abs('/screenshots/profile-mobile.png'),
-    ],
+    screenshot: APP_SCREENSHOTS.map((s) => abs(s.src)),
     inLanguage: 'en-IN',
   };
 }

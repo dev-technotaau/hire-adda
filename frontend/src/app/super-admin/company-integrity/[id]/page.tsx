@@ -98,6 +98,13 @@ const RESOLUTION_LABEL: Record<string, string> = {
   OTHER: 'Other',
 };
 
+/** Why the nightly check closed a case nobody had worked on (backend company-integrity-groups.ts). */
+const CLOSED_ITSELF: Record<string, string> = {
+  NO_LONGER_MATCHES: 'What the two companies shared was changed or removed',
+  COVERED: 'Another case asks the same',
+  NEVER_CONFIRMED: 'The account behind one of the two never confirmed its email',
+};
+
 type ModalKind =
   | 'dismiss'
   | 'resolve'
@@ -140,6 +147,9 @@ export default function IntegrityCasePage() {
   const c = data.case;
   const subject = data.subject;
   const open = c.status === 'OPEN';
+  const closedItself = !open && !c.decidedBy && c.resolution ? CLOSED_ITSELF[c.resolution] : null;
+  // Its note names the case that asks the same
+  const asks = closedItself && data.related.find((r) => c.decisionNote?.includes(r.reference));
   const canDecide = can(PERM.COMPANY_INTEGRITY_DECIDE);
   const canRestrict = can(PERM.COMPANY_INTEGRITY_RESTRICT);
   const canBlock = can(PERM.COMPANY_INTEGRITY_BLOCKLIST);
@@ -267,7 +277,25 @@ export default function IntegrityCasePage() {
         </>
       }
     >
-      {!open && (
+      {closedItself && (
+        <Notice tone="info">
+          Closed by the nightly check{c.decidedAt ? ` on ${fmtDateTime(c.decidedAt)}` : ''}.{' '}
+          {closedItself}
+          {asks && (
+            <>
+              {': '}
+              <Link
+                href={ROUTES.SUPER_ADMIN.COMPANY_INTEGRITY_CASE(asks.id)}
+                className={`${T.link} font-mono`}
+              >
+                {asks.reference}
+              </Link>
+            </>
+          )}
+          . It opens again by itself if that changes.
+        </Notice>
+      )}
+      {!open && !closedItself && (
         <Notice tone={c.status === 'RESOLVED' ? 'success' : 'info'}>
           {c.status === 'RESOLVED' ? 'Resolved' : 'Dismissed'}
           {c.resolution ? ` — ${RESOLUTION_LABEL[c.resolution] ?? c.resolution}` : ''}
@@ -304,6 +332,11 @@ export default function IntegrityCasePage() {
             </li>
           ))}
         </ul>
+        {data.matched && data.sharedNow.length === 0 && (
+          <p className="mt-3 text-xs text-[var(--text-secondary)]">
+            Shared now: nothing. What matched has been changed or removed since.
+          </p>
+        )}
         {data.sharedNow.length > 0 && (
           <div className="mt-3 flex flex-wrap items-center gap-1.5 text-xs">
             <span className="text-[var(--text-secondary)]">Shared now:</span>
@@ -397,7 +430,9 @@ export default function IntegrityCasePage() {
               <li key={e.id} className="text-sm">
                 <div className="flex flex-wrap items-baseline gap-x-2">
                   <span className="font-medium text-[var(--text)]">
-                    {EVENT_LABEL[e.type] ?? e.type}
+                    {e.type === 'REOPENED' && e.message
+                      ? 'Reopened'
+                      : (EVENT_LABEL[e.type] ?? e.type)}
                   </span>
                   <span className="text-xs text-[var(--text-muted)]">
                     {fmtDateTime(e.createdAt)}

@@ -10539,6 +10539,7 @@ model CompanyIdentityCase {
   matchedCompanyId String?
   /// One case per pair and kind ("{subject}:{matched|-}:{kind}"): new
   /// evidence on a dismissed pair reopens it instead of adding another
+  /// (caseOfPair also looks the other way round, and across the kinds)
   pairKey          String                    @unique
   /// What matched, newest last: [{ code, label, detail, at }]
   signals          Json
@@ -10558,7 +10559,8 @@ model CompanyIdentityCase {
   ownerRespondedAt DateTime?
 
   /// NOT_DUPLICATE, RESTRICTED, SUSPENDED, MERGED, JOINED_TEAM,
-  /// VERIFIED_DISTINCT, CLAIMED, RENAMED, OTHER
+  /// VERIFIED_DISTINCT, CLAIMED, RENAMED, OTHER; closed by the nightly sweep
+  /// (decidedBy null): NO_LONGER_MATCHES, COVERED, NEVER_CONFIRMED
   resolution   String?
   decidedBy    String?
   decidedAt    DateTime?

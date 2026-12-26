@@ -48,6 +48,12 @@ spec:
               - name: canary-hash
                 valueFrom:
                   podTemplateHashValue: Latest
+        # As many copies as the old version has, before they share the visitors
+        # half and half. With one copy for its half, a burst of requests got
+        # "busy" from it (request-guard.cjs) more often than from the two old
+        # ones, and the comparison took that for a fault of the new version
+        # (26 Dec 2026).
+        - setCanaryScale: { weight: 100 }
         - setWeight: 50
         - pause: { duration: 120s }
         - analysis:

@@ -318,7 +318,7 @@ export default function MobileNumberSection() {
               {resendTimer > 0 ? (
                 <span className="text-[var(--text-secondary)]">Resend in {resendTimer}s</span>
               ) : (
-                <Tooltip content="Resend verification code to your phone">
+                <Tooltip inline content="Resend verification code to your phone">
                   <button
                     type="button"
                     onClick={handleResend}

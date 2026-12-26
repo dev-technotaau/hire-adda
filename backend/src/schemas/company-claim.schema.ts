@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { CompanyClaimRelationship, CompanyClaimRequestStatus } from '@prisma/client';
 import { e164Phone, e164PhoneOptional } from './phone.schema';
+import { personName } from './name.schema';
 
 /**
  * Company claims: what a claimant sends, what a reviewer decides
@@ -119,8 +120,8 @@ export const submitClaimBodySchema = z
     companyId: z.string().uuid('Pick the company to claim'),
 
     // You
-    firstName: text(1, 50, 'First name'),
-    lastName: text(1, 50, 'Last name'),
+    firstName: personName('First name'),
+    lastName: personName('Last name'),
     email: z
       .string({ error: 'Email is required' })
       .trim()
@@ -227,8 +228,8 @@ export const infoResponseBodySchema = z.object({
 });
 
 export const startOnboardingBodySchema = z.object({
-  firstName: text(1, 50, 'First name'),
-  lastName: text(1, 50, 'Last name'),
+  firstName: personName('First name'),
+  lastName: personName('Last name'),
   email: z
     .string({ error: 'Email is required' })
     .trim()

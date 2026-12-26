@@ -506,6 +506,9 @@ export type WaTemplateStatus =
   | 'IN_APPEAL';
 export type WaTemplateQuality = 'GREEN' | 'YELLOW' | 'RED' | 'UNKNOWN';
 
+/** The Templates page's two lists: what Hire Adda sends itself, and everything else */
+export type WaTemplateKind = 'platform' | 'other';
+
 export interface WaTemplate {
   id: string;
   metaId: string | null;
@@ -520,6 +523,11 @@ export interface WaTemplate {
   lastSyncedAt: string | null;
   createdAt: string;
   updatedAt: string;
+  /**
+   * Hire Adda sends this one itself (a code, an alert, an account notice). It can
+   * be looked at and copied; the server refuses to edit or delete it.
+   */
+  platform?: boolean;
 }
 
 /**
@@ -547,6 +555,8 @@ export interface WaLibraryTemplate {
 export interface WaTemplatesPage {
   items: WaTemplate[];
   total: number;
+  /** How many match the filters in each list, whichever one is open */
+  counts?: Record<WaTemplateKind, number>;
   page: number;
   limit: number;
   totalPages: number;

@@ -599,15 +599,19 @@ describe('the sign-in’s own token, in place of a CAPTCHA (6 Dec 2026)', () => 
   });
 });
 
-describe('asking for a number’s code, as anyone may (6 Dec 2026)', () => {
-  it('says the same, and sends nothing, for a verified number as for one with no account', async () => {
+describe('asking for a number’s code in Settings', () => {
+  it('sends it to the account’s own number, while it isn’t verified', async () => {
     put(account());
-    await expect(auth.resendMobileOtp(NUMBER)).resolves.toBeUndefined();
-    await expect(auth.resendMobileOtp('+919800000099')).resolves.toBeUndefined();
+    await expect(auth.resendMobileOtp(ID, NUMBER)).resolves.toBeUndefined();
+    // Any other number, on an account or not: anyone could ask before 26 Dec 2026
+    await expect(auth.resendMobileOtp(ID, '+919800000099')).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'NOT_YOUR_NUMBER',
+    });
     expect(texts).toHaveLength(0);
 
     row().isMobileVerified = false;
-    await expect(auth.resendMobileOtp(NUMBER)).resolves.toBeUndefined();
+    await expect(auth.resendMobileOtp(ID, NUMBER)).resolves.toBeUndefined();
     expect(texts).toEqual([expect.objectContaining({ to: NUMBER })]);
   });
 });

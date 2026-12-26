@@ -252,7 +252,8 @@ export default function CandidateJobCard({
                 )}
               </p>
             )}
-            <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-[var(--text-secondary)]">
+            {/* Not a paragraph: the badges in it are blocks, and the browser would close it early */}
+            <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-[var(--text-secondary)]">
               {job.isConfidential ? (
                 <span className="text-[var(--text-muted)]">Confidential Company</span>
               ) : (
@@ -325,7 +326,7 @@ export default function CandidateJobCard({
                   )}
                 </>
               )}
-            </p>
+            </div>
 
             {/* Meta row */}
             <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--text-muted)]">

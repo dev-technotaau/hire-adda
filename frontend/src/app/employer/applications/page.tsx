@@ -256,7 +256,7 @@ export default function EmployerApplicationsDashboard() {
                       </div>
                       <div className="min-w-0">
                         <p className="font-semibold text-[var(--text)]">
-                          <Tooltip content="View candidate profile">
+                          <Tooltip inline content="View candidate profile">
                             <Link
                               href={ROUTES.EMPLOYER.CANDIDATE_DETAIL(candidate?.id || '')}
                               className="hover:text-primary transition-colors"

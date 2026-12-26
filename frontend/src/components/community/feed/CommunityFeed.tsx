@@ -455,7 +455,7 @@ export default function CommunityFeed({
       {/* Announced when it appears; it never moves the posts */}
       <div
         role="status"
-        className="pointer-events-none fixed inset-x-0 top-24 z-30 flex justify-center px-4"
+        className="pointer-events-none fixed inset-x-0 top-[calc(6rem+var(--launch-bar-h,0px))] z-30 flex justify-center px-4"
       >
         {waiting > 0 && (
           <button

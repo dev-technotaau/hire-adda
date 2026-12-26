@@ -3,6 +3,8 @@ import { API } from '@/constants/api';
 import type {
   BlockType,
   CaseDetail,
+  CaseGroup,
+  CaseGroupPage,
   CaseKind,
   CaseRow,
   CaseSource,
@@ -135,13 +137,23 @@ export const companyIdentityService = {
 const SA = API.SUPER_ADMIN_COMPANY_INTEGRITY;
 const csv = (v?: string[]) => (v?.length ? v.join(',') : undefined);
 
+/** A case on its own: what a server from before the groups sends, for the minutes a rollout takes */
+const groupOfOne = (c: CaseRow): CaseGroup => ({
+  id: c.id,
+  main: c.matched ?? c.subject,
+  companies: c.matched ? 2 : 1,
+  total: 1,
+  cases: [c],
+});
+
 export const superAdminIntegrityService = {
   async overview(): Promise<IntegrityOverview> {
     const { data } = await api.get<Envelope<IntegrityOverview>>(SA.OVERVIEW);
     return data.data;
   },
 
-  async cases(params: {
+  /** The cases, one row a group of companies. */
+  async caseGroups(params: {
     status?: CaseStatus[];
     severity?: Severity[];
     kind?: CaseKind[];
@@ -154,10 +166,11 @@ export const superAdminIntegrityService = {
     sortOrder?: 'asc' | 'desc';
     page?: number;
     limit?: number;
-  }): Promise<Paged<CaseRow>> {
-    const { data } = await api.get<Envelope<Paged<CaseRow>>>(SA.CASES, {
+  }): Promise<CaseGroupPage> {
+    const { data } = await api.get<Envelope<CaseGroupPage | Paged<CaseRow>>>(SA.CASES, {
       params: {
         ...params,
+        grouped: 1,
         status: csv(params.status),
         severity: csv(params.severity),
         kind: csv(params.kind),
@@ -165,7 +178,15 @@ export const superAdminIntegrityService = {
         q: params.q || undefined,
       },
     });
-    return data.data;
+    const page = data.data;
+    return {
+      cases: page.total,
+      partial: false,
+      ...page,
+      items: (page.items as Array<CaseGroup | CaseRow>).map((r) =>
+        'cases' in r ? r : groupOfOne(r),
+      ),
+    };
   },
 
   async detail(id: string): Promise<CaseDetail> {

@@ -101,6 +101,49 @@ export const passwordChanged = (time: string): EmailTemplate => ({
   text: `Your Hire Adda password was changed on ${time}. If you didn't do this, reset your password immediately and contact support.`,
 });
 
+/**
+ * A sign-in with Google or LinkedIn confirmed an address nobody had confirmed,
+ * on an account someone had made with a password (unconfirmed-account.ts,
+ * 26 Dec 2026). `provider` is null when it has no name to show, `mobile` when
+ * the account has no number. The account's name isn't used: a stranger may have
+ * typed it.
+ */
+export const oldSignInRemoved = (a: {
+  provider: string | null;
+  /** The account's number, all but its last digits hidden */
+  mobile: string | null;
+  settingsUrl: string;
+}): EmailTemplate => {
+  const how = a.provider ? `with ${a.provider}` : 'through another account of yours';
+  return {
+    subject: 'Your Old Password Was Removed — Hire Adda',
+    html: emailLayout(
+      `
+        ${iconCircle('&#128274;', BRAND.successLight)}
+        ${heading('Your Old Password Was Removed')}
+        ${paragraph('Hi there,')}
+        ${paragraph(`You signed in to Hire Adda ${how}, which confirmed that this email address is yours. Nobody had confirmed it before, so we can't tell who set the password on the account. It no longer works, and you don't need to do anything to stay signed in.`)}
+        ${infoBox([
+          {
+            label: 'Sign in',
+            value: a.provider ? `With ${a.provider}, as you just did` : 'As you just did',
+          },
+          ...(a.mobile
+            ? [{ label: 'Mobile number', value: `${a.mobile}: confirm it in Settings` }]
+            : []),
+        ])}
+        ${warningBox(`Please check the name${a.mobile ? ', the mobile number' : ''} and the other details on your account. They were typed when it was created. If that wasn't you, change whatever isn't yours.`)}
+        ${button('Check Your Details', a.settingsUrl)}
+        ${divider()}
+        ${smallText('Would you like a password too? Sign out, then choose “Forgot password” on the sign-in page and set your own.')}
+        ${signature()}
+    `,
+      'We removed a password that was set before your email address was confirmed.'
+    ),
+    text: `Hi there, you signed in to Hire Adda ${how}, which confirmed that this email address is yours. Nobody had confirmed it before, so we can't tell who set the password on the account. It no longer works. Please check the name and the other details on your account: they were typed when it was created.${a.mobile ? ` The mobile number (${a.mobile}) needs confirming in Settings.` : ''} ${a.settingsUrl} To set a password of your own, sign out and choose "Forgot password" on the sign-in page.`,
+  };
+};
+
 export const emailChanged = (name: string, newEmail: string): EmailTemplate => ({
   subject: 'Email Address Updated — Hire Adda',
   html: emailLayout(

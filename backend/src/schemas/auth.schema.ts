@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { e164Phone, e164PhoneOptional } from './phone.schema';
+import { personName } from './name.schema';
 import { Role } from '@prisma/client';
 
 // ===============================
@@ -13,8 +14,8 @@ export const registerSchema = z.object({
         .string()
         .min(8, 'Password must be at least 8 characters')
         .max(128, 'Password must be at most 128 characters'),
-      firstName: z.string().min(1, 'First name is required').max(50),
-      lastName: z.string().min(1, 'Last name is required').max(50),
+      firstName: personName('First name'),
+      lastName: personName('Last name'),
       role: z.enum([Role.CANDIDATE, Role.EMPLOYER]).default(Role.CANDIDATE),
       mobileNumber: e164PhoneOptional,
       companyName: z.string().min(1).max(200).optional(),
@@ -456,22 +457,8 @@ export const giveConsentSchema = z.object({
 // ===============================
 export const updateProfileSchema = z.object({
   body: z.object({
-    firstName: z
-      .string()
-      .min(1, 'First name is required')
-      .max(50, 'First name must be at most 50 characters')
-      .regex(
-        /^[a-zA-Z\s'-]+$/,
-        'First name can only contain letters, spaces, hyphens, and apostrophes'
-      ),
-    lastName: z
-      .string()
-      .min(1, 'Last name is required')
-      .max(50, 'Last name must be at most 50 characters')
-      .regex(
-        /^[a-zA-Z\s'-]+$/,
-        'Last name can only contain letters, spaces, hyphens, and apostrophes'
-      ),
+    firstName: personName('First name'),
+    lastName: personName('Last name'),
   }),
 });
 

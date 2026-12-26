@@ -4,6 +4,7 @@ import { useState, useSyncExternalStore } from 'react';
 import { ArrowRight, PartyPopper, X } from 'lucide-react';
 import IntentLink from '@/components/common/IntentLink';
 import { ROLE_DASHBOARDS, ROUTES } from '@/constants/routes';
+import { usePageScrolled } from '@/hooks/use-page-scrolled';
 import { usePauseOffscreen } from '@/hooks/use-pause-offscreen';
 import { LAUNCH_CLOSED_KEY, type LaunchPhase } from '@/lib/launch';
 import { cn } from '@/lib/utils';
@@ -49,8 +50,9 @@ const CLOSE_MS = 250;
 
 /**
  * The launch announcement above the public header (PublicLayout), so on every
- * public page and on no sign-in page or dashboard. It scrolls away with the
- * page; the header under it stays. When it goes: lib/launch.ts.
+ * public page and on no sign-in page or dashboard. It stays at the top of the
+ * screen with the header (user, 26 Dec 2026); while someone reads further
+ * down, its clock runs and its drawings rest. When it goes: lib/launch.ts.
  */
 export default function LaunchBar() {
   const phase = usePhase();
@@ -59,6 +61,7 @@ export default function LaunchBar() {
   const user = useAuthStore((s) => s.user);
   const { art, fresh } = useArt();
   const pauseOffscreen = usePauseOffscreen<HTMLDivElement>();
+  const scrolled = usePageScrolled();
 
   if (phase === 'over' || closed === phase) return null;
 
@@ -77,8 +80,9 @@ export default function LaunchBar() {
       aria-label="Hire Adda launch"
       data-nosnippet
       data-track-area="launch_bar"
-      // No z-index: the page's windows (z-50) must cover it. How the header
-      // under it makes room on a phone with a notch: globals.css.
+      data-resting={scrolled || undefined}
+      // It lies over the page together with the header (PublicLayout); the
+      // page's windows cover both. What makes room for it: globals.css.
       className={cn(
         'launch-bar grid transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none print:hidden',
         leaving === phase ? 'grid-rows-[0fr]' : 'grid-rows-[1fr]',

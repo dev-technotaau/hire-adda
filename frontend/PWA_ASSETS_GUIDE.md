@@ -1,6 +1,6 @@
 # PWA Assets Creation Guide
 
-This guide lists all the icon files and screenshots needed for the enhanced PWA manifest.
+This guide lists the icon files and screenshots of the PWA manifest.
 
 ## 📱 Required Icon Files
 
@@ -25,23 +25,31 @@ Place all icons in `frontend/public/`:
 - No transparency in edges
 - Use https://maskable.app/ to test
 
-## 📸 Required Screenshots
+## 📸 Screenshots
 
-Place in `frontend/public/screenshots/`:
+A phone or computer shows these before it installs the app. They are in
+`frontend/public/screenshots/`, listed with their labels in
+`frontend/src/constants/app-screenshots.ts`, which `app/manifest.ts` and the site's structured data
+(`lib/json-ld.ts`) both read. A new picture only needs a line there.
 
-### Mobile Screenshots (narrow form factor)
-- [ ] `home-mobile.png` - 390×844px (iPhone 14 Pro size)
-- [ ] `jobs-mobile.png` - 390×844px
-- [ ] `profile-mobile.png` - 390×844px
+- **Computer (`wide`)**: 8 pictures, 1920×1080
+- **Phone (`narrow`)**: 8 pictures, 780×1688 (a 390×844 screen, twice as sharp)
 
-### Desktop Screenshots (wide form factor)
-- [ ] `home-desktop.png` - 1920×1080px
+**The rules** (Chrome's; `constants/__tests__/app-screenshots.test.ts` checks them):
 
-**Screenshot Requirements:**
-- Should show actual app UI
-- No device frames (just the content)
-- High quality PNG
-- Representative of key features
+- PNG, each side from 320 to 3840 px, the long one at most 2.3 times the short one
+- One size for all `wide` pictures, one for all `narrow` ones
+- Chrome shows the first 8 on a computer and the first 5 on a phone: the best come first
+- Under 300 KB each
+
+**What they show:** the site's real pages and styles, in the everyday look (no launch bar, no winter),
+with invented people, jobs and companies. No real user, no device frame, no text around them. Search
+the web for a company name before it goes in: it must not be a real one.
+
+**Taking them again** (after a page changed much): `node make.js` in
+`D:\Projects\Hire Adda launch kit\Source files (for making more)\screenshots` bundles the real
+pages, answers them with a pretend server and photographs them, in about a minute. No build, no
+database.
 
 ## 🔗 Required Shortcut Icons
 
@@ -120,11 +128,9 @@ If you want to test PWA features immediately without all icons:
    done
    ```
 
-2. Create placeholder screenshots (can be any PNG for testing)
+2. Deploy and test PWA installation
 
-3. Deploy and test PWA installation
-
-4. Replace with proper assets later for production
+3. Replace with proper assets later for production
 
 ## 📚 Resources
 

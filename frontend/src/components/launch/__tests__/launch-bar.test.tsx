@@ -1,4 +1,6 @@
 /** The launch bar: its clock, the switch at midnight, closing it, and where its button leads */
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { hydrateRoot, type Root } from 'react-dom/client';
 import { renderToString } from 'react-dom/server.edge';
@@ -41,6 +43,27 @@ it('counts down, a second at a time', () => {
   act(() => jest.advanceTimersByTime(21_000));
   expect(clock()).toBe('05:13:11:59');
   expect(screen.getByText('Early access is open')).toBeInTheDocument();
+});
+
+it('stays while the page scrolls: its drawings rest, its clock runs on', () => {
+  setNow('2026-12-26T10:47:39');
+  render(page());
+  const bar = screen.getByRole('region', { name: 'Hire Adda launch' });
+  const scrollTo = (y: number) =>
+    act(() => {
+      Object.defineProperty(window, 'scrollY', { value: y, configurable: true });
+      window.dispatchEvent(new Event('scroll'));
+    });
+  expect(bar).not.toHaveAttribute('data-resting');
+  scrollTo(600);
+  expect(bar).toHaveAttribute('data-resting');
+  act(() => jest.advanceTimersByTime(1_000));
+  expect(clock()).toBe('05:13:12:20');
+  // A digit that rolls in would stand unseen on its first frame, paused with the drawings
+  const styles = readFileSync(join(process.cwd(), 'src/app/globals.css'), 'utf8');
+  expect(styles).toMatch(/\.launch-bar\[data-resting\] \.launch-digit \* \{\s*animation: none;/);
+  scrollTo(0);
+  expect(bar).not.toHaveAttribute('data-resting');
 });
 
 it('turns into "Hire Adda is live!" by itself at midnight in India', () => {

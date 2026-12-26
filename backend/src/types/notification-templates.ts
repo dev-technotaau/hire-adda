@@ -1,3 +1,8 @@
+import type {
+  PLATFORM_WHATSAPP_LANGUAGE,
+  PlatformWhatsappTemplate,
+} from '../templates/whatsapp/platform-templates';
+
 export interface EmailTemplate {
   subject: string;
   html: string;
@@ -9,8 +14,9 @@ export interface SmsTemplate {
 }
 
 export interface WhatsappTemplate {
-  templateName: string;
-  languageCode: string; // e.g., 'en'
+  /** One of the platform's own: the console locks those (templates/whatsapp/platform-templates) */
+  templateName: PlatformWhatsappTemplate;
+  languageCode: typeof PLATFORM_WHATSAPP_LANGUAGE;
   components?: any[]; // WhatsApp specific component structure
   text?: string; // Fallback or direct message
 }

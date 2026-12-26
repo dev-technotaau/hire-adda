@@ -1,6 +1,6 @@
 /** The logo: a still picture that is whole by itself, and the robot that comes to life over it */
 import { act, render, screen } from '@testing-library/react';
-import { turnOffAnimations } from '@/hooks/use-still';
+import { turnAnimations } from '@/hooks/use-still';
 import Logo from '../Logo';
 
 const motion = (ok: boolean) =>
@@ -39,7 +39,7 @@ afterEach(() => {
 // First, while no other test has fetched the robot
 it.each([
   ['wants less motion', () => motion(false)],
-  ['turned the animations off', () => turnOffAnimations()],
+  ['turned the animations off', () => turnAnimations(false)],
   ['saves data', () => device('connection', { saveData: true })],
   ['has a phone with little memory', () => device('deviceMemory', 2)],
 ])('leaves the picture whole for someone who %s', async (_, has) => {

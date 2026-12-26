@@ -35,6 +35,14 @@ import {
   CompanyCell,
   SeverityBadge,
 } from '@/components/company-integrity/admin/IntegrityBadges';
+import {
+  CaseLink,
+  GroupCases,
+  GroupCompanies,
+  GroupToggle,
+  Reasons,
+  summaryOf,
+} from '@/components/company-integrity/admin/CaseGroupRows';
 import { PERM } from '@/constants/permissions';
 import { DataTable, sortParams, type DataTableColumn } from '@/components/ui/data-table';
 import { ROUTES } from '@/constants/routes';
@@ -51,6 +59,7 @@ import {
   CASE_SOURCE_LABEL,
   reasonLabel,
   type BlockType,
+  type CaseGroup,
   type CaseKind,
   type CaseSource,
   type CaseStatus,
@@ -63,7 +72,8 @@ import DatePicker from '@/components/ui/DatePicker';
  * Super Admin → Company Integrity: duplicate and impersonating companies.
  * Cases come from the registration and profile checks, the nightly sweep,
  * verified owners ("that's not us") and public reports; reviewers decide
- * them and act on the company (hold, restrict, suspend, merge, block).
+ * them and act on the company (hold, restrict, suspend, merge, block). Those
+ * about the same companies are one row that unfolds.
  */
 
 type Tab = 'cases' | 'matches' | 'blocklist' | 'settings';
@@ -129,7 +139,7 @@ function IntegrityConsole() {
             value={overview.lastSweep ? fmtAgo(overview.lastSweep.at) : 'Never'}
             hint={
               overview.lastSweep
-                ? `${overview.lastSweep.scanned} companies · ${overview.lastSweep.opened} new case(s)`
+                ? `${overview.lastSweep.scanned} companies · ${overview.lastSweep.opened} new case(s)${overview.lastSweep.closed ? ` · ${overview.lastSweep.closed} closed` : ''}`
                 : 'Runs daily at 09:10 IST'
             }
           />
@@ -191,6 +201,8 @@ function CasesTab() {
   const [page, setPage] = useUrlNumber('page', 1);
   const [limit, setLimit] = useUrlPageSize('size', 25, PAGER_SIZES);
   const [creating, setCreating] = useState(false);
+  /** The groups unfolded, by id */
+  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
   const statuses = STATUS_TABS.find((s) => s.key === status)?.statuses ?? ['OPEN'];
 
   const { data, isLoading, error } = useQuery({
@@ -201,7 +213,7 @@ function CasesTab() {
       { status, severity, kind, source, sort, columnSort, search, page, limit },
     ],
     queryFn: () =>
-      superAdminIntegrityService.cases({
+      superAdminIntegrityService.caseGroups({
         status: statuses,
         severity: severity ? [severity as Severity] : undefined,
         kind: kind ? [kind as CaseKind] : undefined,
@@ -214,117 +226,130 @@ function CasesTab() {
       }),
     placeholderData: (prev) => prev,
   });
-  const rows = data?.items ?? [];
+  // A row is a group: a single case reads as it always did, more of them as
+  // what they come to, unfolding to each
+  const rows = (data?.items ?? []).map((group) => ({ group, sum: summaryOf(group) }));
+  type GroupRow = { group: CaseGroup; sum: ReturnType<typeof summaryOf> };
+  const only = ({ group }: GroupRow) => (group.total === 1 ? group.cases[0] : null);
+  const toggle = (id: string) =>
+    setUnfolded((was) => {
+      const next = new Set(was);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
 
-  const columns: DataTableColumn<(typeof rows)[number]>[] = [
+  const columns: DataTableColumn<GroupRow>[] = [
     {
       id: 'case',
       header: 'Case',
       sortKey: 'reference',
-      value: (r) => r.reference,
+      value: ({ group }) => group.cases.map((c) => c.reference).join(', '),
       headerClassName: T.th,
       cellClassName: T.td,
-      cell: (r) => (
-        <>
-          <Link
-            href={ROUTES.SUPER_ADMIN.COMPANY_INTEGRITY_CASE(r.id)}
-            className={`${T.link} font-mono`}
-          >
-            {r.reference}
-          </Link>
-          <div className="text-xs text-[var(--text-muted)]">
-            {CASE_SOURCE_LABEL[r.source]} · {fmtDateTime(r.createdAt)}
-          </div>
-        </>
-      ),
+      cell: (r) => {
+        const one = only(r);
+        return one ? (
+          <CaseLink row={one} />
+        ) : (
+          <GroupToggle
+            group={r.group}
+            opened={r.sum.opened}
+            open={unfolded.has(r.group.id)}
+            onToggle={() => toggle(r.group.id)}
+          />
+        );
+      },
     },
     {
       id: 'company',
       header: 'Company',
       sortKey: 'company',
-      value: (r) => r.subject?.companyName,
+      value: (r) =>
+        only(r)?.subject.companyName ??
+        (r.sum.others.length ? r.sum.others : [r.group.main]).map((c) => c.companyName).join(', '),
       headerClassName: T.th,
       cellClassName: T.td,
-      cell: (r) => <CompanyCell company={r.subject} />,
+      cell: (r) => {
+        const one = only(r);
+        if (one) return <CompanyCell company={one.subject} />;
+        // Several cases about one company and no other (reports)
+        if (!r.sum.others.length) return <CompanyCell company={r.group.main} />;
+        return <GroupCompanies others={r.sum.others} count={r.group.companies - 1} />;
+      },
     },
     {
       id: 'matched',
       header: 'Looks like',
       sortKey: 'matched',
-      value: (r) => r.matched?.companyName,
+      value: (r) => {
+        const one = only(r);
+        if (one) return one.matched?.companyName;
+        return r.sum.others.length ? r.group.main.companyName : null;
+      },
       headerClassName: T.th,
       cellClassName: T.td,
-      cell: (r) => <CompanyCell company={r.matched} />,
+      cell: (r) => {
+        const one = only(r);
+        if (one) return <CompanyCell company={one.matched} />;
+        return <CompanyCell company={r.sum.others.length ? r.group.main : null} />;
+      },
     },
     {
       id: 'kind',
       header: 'Kind',
       type: 'enum',
       sortKey: 'kind',
-      value: (r) => CASE_KIND_LABEL[r.kind],
+      value: ({ sum }) => sum.kinds.map((k) => CASE_KIND_LABEL[k]).join(', '),
       headerClassName: T.th,
       cellClassName: `${T.td} text-xs`,
-      cell: (r) => CASE_KIND_LABEL[r.kind],
+      cell: ({ sum }) => sum.kinds.map((k) => CASE_KIND_LABEL[k]).join(', '),
     },
     {
       id: 'severity',
       header: 'Severity',
       type: 'enum',
       sortKey: 'severity',
-      value: (r) => r.severity,
+      value: ({ sum }) => sum.severity,
       headerClassName: T.th,
       cellClassName: T.td,
-      cell: (r) => <SeverityBadge severity={r.severity} />,
+      cell: ({ sum }) => <SeverityBadge severity={sum.severity} />,
     },
     {
       id: 'reasons',
       header: 'What matched',
-      value: (r) =>
-        [
-          ...r.reasonCodes.map((c) => reasonLabel(c)),
-          r.ownerResponse === 'NOT_US' ? 'Owner: not us' : null,
-        ]
+      value: ({ sum }) =>
+        [...sum.reasons.map((c) => reasonLabel(c)), sum.notUs ? 'Owner: not us' : null]
           .filter(Boolean)
           .join(', '),
       headerClassName: T.th,
       cellClassName: T.td,
-      cell: (r) => (
-        <div className="flex max-w-xs flex-wrap gap-1">
-          {r.reasonCodes.slice(0, 4).map((c) => (
-            <span
-              key={c}
-              className="rounded bg-[var(--bg-tertiary)] px-1.5 py-0.5 text-[11px] text-[var(--text-secondary)]"
-            >
-              {reasonLabel(c)}
-            </span>
-          ))}
-          {r.ownerResponse === 'NOT_US' && (
-            <span className="rounded bg-red-50 px-1.5 py-0.5 text-[11px] text-red-700">
-              Owner: not us
-            </span>
-          )}
-        </div>
-      ),
+      cell: ({ sum }) => <Reasons codes={sum.reasons} notUs={sum.notUs} />,
     },
     {
       id: 'status',
       header: 'Status',
       type: 'enum',
       sortKey: 'status',
-      value: (r) => r.status,
+      value: ({ sum }) => sum.statuses.join(', '),
       headerClassName: T.th,
       cellClassName: T.td,
-      cell: (r) => <CaseStatusBadge status={r.status} />,
+      cell: ({ sum }) => (
+        <div className="flex flex-wrap gap-1">
+          {sum.statuses.map((s) => (
+            <CaseStatusBadge key={s} status={s} />
+          ))}
+        </div>
+      ),
     },
     {
       id: 'updated',
       header: 'Updated',
       type: 'date',
       sortKey: 'updatedAt',
-      value: (r) => r.updatedAt,
+      value: ({ sum }) => sum.updated,
       headerClassName: T.th,
       cellClassName: `${T.td} text-xs text-[var(--text-muted)]`,
-      cell: (r) => fmtAgo(r.updatedAt),
+      cell: ({ sum }) => fmtAgo(sum.updated),
     },
   ];
 
@@ -409,7 +434,7 @@ function CasesTab() {
         mode="server"
         data={rows}
         columns={columns}
-        rowKey={(r) => r.id}
+        rowKey={(r) => r.group.id}
         serverSort={{
           value: columnSort,
           onChange: (next) => {
@@ -419,6 +444,12 @@ function CasesTab() {
         }}
         exportCsv="integrity-cases"
         {...T_DATA_TABLE}
+        className={`${T.wrap} @container`}
+        renderAfterRow={({ group }, _index, colSpan) =>
+          group.total > 1 && unfolded.has(group.id) ? (
+            <GroupCases group={group} colSpan={colSpan} />
+          ) : null
+        }
         renderBodyState={(colSpan) =>
           (isLoading || error || rows.length === 0) && (
             <TableState
@@ -431,6 +462,14 @@ function CasesTab() {
           )
         }
       />
+      {data && data.cases > data.total && (
+        <p className="text-xs text-[var(--text-muted)]">
+          {data.cases} cases in {data.total} {data.total === 1 ? 'row' : 'rows'}: those about the
+          same companies share one.
+          {data.partial &&
+            ' There are too many to group them all: filter the list to see the rest.'}
+        </p>
+      )}
       {data && (
         <Pager
           page={data.page}
@@ -1276,7 +1315,7 @@ function SettingsTab() {
               act('sweep', () => superAdminIntegrityService.runSweep(), {
                 success: (r) => {
                   const fixed = (r.enforced?.pausedJobs ?? 0) + (r.enforced?.hiddenCompanies ?? 0);
-                  return `Sweep done: ${r.scanned} companies, ${r.opened} new case(s)${fixed ? `, ${fixed} hold(s) put right` : ''}`;
+                  return `Sweep done: ${r.scanned} companies, ${r.opened} new case(s)${r.closed ? `, ${r.closed} closed` : ''}${fixed ? `, ${fixed} hold(s) put right` : ''}`;
                 },
               })
             }

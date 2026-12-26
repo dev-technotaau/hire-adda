@@ -1,23 +1,31 @@
 'use client';
 
+import type { CSSProperties } from 'react';
 import { Images, Play } from 'lucide-react';
 import { srcSetOf } from '@/lib/community/media';
 import type { CommunityPost, PostMedia } from '@/lib/community/types';
 import { communityThumbAlt } from '@/lib/image-alt';
 import { cn } from '@/lib/utils';
-import { Backdrop } from './media/MediaItem';
+import { LoadingCopy } from './media/MediaItem';
 
-/** What a small card shows in place of its slider: the first picture, whole */
+/**
+ * What a small card shows in place of its slider: the first picture, filling
+ * the box it's given. The feed's cards give it the picture's own shape
+ * (lib/community/media gridCanvas and rowCanvas), so nothing is cut off; where
+ * the box is another shape, its top shows, which is where a poster's heading is.
+ */
 export default function PostThumb({
   post,
   sizes,
   eager = false,
   className,
+  style,
 }: {
   post: CommunityPost;
   sizes: string;
   eager?: boolean;
   className?: string;
+  style?: CSSProperties;
 }) {
   const first: PostMedia | undefined = post.media[0];
   const picture =
@@ -29,8 +37,8 @@ export default function PostThumb({
   const video = first?.kind === 'VIDEO' || (!first && post.video !== null);
   if (!first && !post.video) return null;
   return (
-    <div className={cn('relative overflow-hidden bg-slate-900', className)}>
-      {first && <Backdrop media={first} />}
+    <div className={cn('relative overflow-hidden bg-slate-900', className)} style={style}>
+      {first && <LoadingCopy media={first} />}
       {picture && (
         // Already the right sizes, so it skips our server's resizer
         // eslint-disable-next-line @next/next/no-img-element
@@ -42,7 +50,7 @@ export default function PostThumb({
           loading={eager ? 'eager' : 'lazy'}
           decoding="async"
           draggable={false}
-          className="absolute inset-0 h-full w-full object-contain"
+          className="absolute inset-0 h-full w-full object-cover object-top"
         />
       )}
       {video && (

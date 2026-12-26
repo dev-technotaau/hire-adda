@@ -13,7 +13,7 @@ import { cn } from '@/lib/utils';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
 import { LANGUAGE_OPTIONS } from '@/components/super-admin/whatsapp/TemplateBuilder';
 import MessageText from '@/components/super-admin/whatsapp/MessageText';
-import type { WaLibraryTemplate } from '@/types/whatsapp';
+import type { WaLibraryTemplate, WaTemplate } from '@/types/whatsapp';
 
 const CATEGORY_OPTIONS = [
   { value: '', label: 'All categories' },
@@ -49,7 +49,14 @@ interface ButtonInputDraft {
  * and cannot be edited here, so there is no component editor: only the name, the
  * language and the button inputs the library entry leaves blank.
  */
-export default function TemplateLibraryModal({ onClose }: { onClose: () => void }) {
+export default function TemplateLibraryModal({
+  onClose,
+  onSaved,
+}: {
+  onClose: () => void;
+  /** The template as it was created, so the page can open the list it is in */
+  onSaved?: (template: WaTemplate) => void;
+}) {
   const qc = useQueryClient();
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('');
@@ -123,9 +130,10 @@ export default function TemplateLibraryModal({ onClose }: { onClose: () => void 
             : { type: 'PHONE_NUMBER', phone_number: b.phoneNumber.trim() },
         ),
       }),
-    onSuccess: () => {
+    onSuccess: (res) => {
       showToast.success('Template created from Meta’s library');
       qc.invalidateQueries({ queryKey: ['wa-templates'] });
+      if (res.data) onSaved?.(res.data);
       onClose();
     },
     onError: (e) => showToast.error(errorMessage(e, 'Failed to create from library')),

@@ -335,9 +335,20 @@ held the message back for the recipient's engagement, not a fault.
 
 Meta keeps refusing marketing templates on the ordinary endpoint (131063:
 marketing switched off there; 131061: a template with a maximum price) and each
-one is resent through the Marketing Messages API, costing two calls. Turn on
-"Send marketing templates through the Marketing Messages API" in WhatsApp
-settings → Marketing Messages.
+one is resent through the Marketing Messages API, costing two calls. Nothing is
+lost while the second call goes through; the ones that don't are counted as
+`wa_marketing_fallback_total{result="error"}`.
+
+- Campaigns and inbox sends: turn on "Send marketing templates through the
+  Marketing Messages API" in WhatsApp settings → Marketing Messages.
+- Messages Hire Adda sends itself (job alerts, the welcome message; which ones:
+  `sum by (template) (increase(wa_notice_sends_total[1h]))`) don't follow that
+  switch, only the account's block. If marketing was blocked at Meta and not
+  here, press "Check with Meta" on that card; if Meta re-filed a template as
+  marketing, press "Sync from Meta" on the Templates page.
+- From 13 October 2027 Meta takes no marketing on `/messages` at all: turn on
+  "Block marketing templates on the ordinary endpoint" before then, and
+  everything goes the other way at the first try.
 
 ### WhatsAppCapiFailures
 

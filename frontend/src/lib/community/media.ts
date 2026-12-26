@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import type { ImageSize, PostMedia, VideoLink } from './types';
 
 /** How a post's photos, videos and files are shown (PLAN.md 5.5). */
@@ -14,19 +15,57 @@ export const IMAGE_SIZES = {
   screen: '100vw',
 } as const;
 
-/** Tall posters get a tall box, but not so tall that it fills the screen */
-const TALLEST = 4 / 5;
-const WIDEST = 1.91;
+type Sized = Pick<PostMedia, 'kind' | 'width' | 'height'>;
 
 /**
- * The shape of a post's slider: its first item's, within limits. Every item
- * is shown whole inside it, so nothing is cut off, and its space is kept
- * from the start, so nothing moves as it loads.
+ * Until 26 Dec 2026 a post's photos shared one box of a fixed shape, with a
+ * blurred copy filling what was left beside them. Now the box takes the shape
+ * of what's in it: as wide as the post, and as tall as the photo needs.
+ *
+ * A story poster (9:16) still gets the whole width. Something longer, like a
+ * phone's screenshot, is drawn narrower instead of ever taller.
  */
-export function sliderRatio(media: ReadonlyArray<Pick<PostMedia, 'width' | 'height'>>): number {
-  const first = media.find((m) => m.width && m.height);
-  if (!first?.width || !first.height) return media.length > 0 ? 16 / 9 : 1;
-  return Math.min(WIDEST, Math.max(TALLEST, first.width / first.height));
+const TALLEST = 9 / 16;
+
+/**
+ * A video has to fit the screen to be watched, with its controls, so on a wide
+ * card a tall one is drawn smaller. Set by MediaSlider: a phone has no limit.
+ */
+export const VIDEO_CAP = 'var(--video-cap)';
+
+/**
+ * The tallest an item is drawn. A photo may be longer than the screen, as a
+ * poster is read from top to bottom; its cap is only met on a tablet's very
+ * wide card, or by a story poster on its own page.
+ */
+export const capOf = (item: Sized): string => (item.kind === 'VIDEO' ? VIDEO_CAP : '75rem');
+
+/** An item's own shape: its width over its height */
+const shapeOf = ({ width, height }: Sized): number => (width && height ? width / height : 16 / 9);
+
+/** The shape of the room an item takes across the whole post */
+export const roomOf = (item: Sized): number => Math.max(TALLEST, shapeOf(item));
+
+/** The canvas an item is drawn on: exactly its own shape, so nothing shows beside it */
+export function canvasOf(item: Sized): CSSProperties {
+  const shape = shapeOf(item);
+  const width = Math.min(1, shape / TALLEST) * 100;
+  return { aspectRatio: shape, width: `min(${width}%, calc(${capOf(item)} * ${shape}))` };
+}
+
+/**
+ * The small cards' picture. In the grid it's as wide as the card and follows
+ * its photo too, but a tall poster stops at a square, with its top showing: a
+ * row's cards are all as tall as its tallest.
+ */
+export const gridCanvas = (item: Sized | undefined): CSSProperties => ({
+  aspectRatio: item ? Math.max(1, shapeOf(item)) : 16 / 9,
+});
+
+/** In a compact row: its own shape, inside the room `--thumb-w` by `--thumb-h` gives it */
+export function rowCanvas(item: Sized | undefined): CSSProperties {
+  const shape = item ? Math.min(2.5, Math.max(0.5, shapeOf(item))) : 16 / 9;
+  return { aspectRatio: shape, width: `min(var(--thumb-w), calc(var(--thumb-h) * ${shape}))` };
 }
 
 /** "1:05", "1:02:09" */

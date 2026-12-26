@@ -96,7 +96,9 @@ The module's WhatsApp work wins. Hire Adda's platform, global conventions and co
 - **Never remove a Hire-only feature:**
   - on/off-platform contacts, the platform-users page and roles;
   - the permission map and enterprise audit;
-  - the 66 notification templates and opt-in routes;
+  - the notification templates (73 by 26 Dec 2026) and opt-in routes;
+  - the lock on those templates (26 Dec 2026): `kind` and `platform` in `listTemplates`, `assertNotPlatformTemplate` in `editTemplate`, `deleteTemplate` and `updateTemplateOptimization`, and the Templates page's two tabs. The module has none of it, so a port of those files must keep it;
+  - the routing of those messages between Meta's two endpoints (26 Dec 2026): `sendNoticeWithRouting` and the way back to `/messages` in `sendOnRoute`, the onboarding check in `setCloudApiMarketingDisabled`, and `sendNotice` in `jobs/whatsapp.worker.ts`;
   - the channel CTAs;
   - Kafka publishing in WhatsApp paths.
 - **Never port module-only pieces:**
